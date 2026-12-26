@@ -57,7 +57,7 @@ private func byTheFirstThatCan(
         say(.failed("one-gate review: \(name): \(error)"))
       }
       if let status { throw Refused("ended by a signal", end: .exited(status)) }
-      end = stage.endByAnError
+      end = stage.end(by: error)
     }
     let why: String
     switch end {

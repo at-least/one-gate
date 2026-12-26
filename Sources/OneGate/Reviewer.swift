@@ -40,7 +40,9 @@ struct Agent: Equatable {
   let words: [String]
   /// Files under the home folder, copied into the reviewer's home before the review, a link's file in its place, and
   /// deleted with it: its sign-in, which an agent writes anew by a rename that a mounted file refuses, and its
-  /// instructions, which the machine's own home holds as a link to another agent's.
+  /// instructions, which the machine's own home holds as a link to another agent's. None is copied back: a sign-in that the
+  /// program renews in its sandbox is gone with that, as the reviewer runs the code of others there, which could so change what
+  /// every later review signs in with.
   let copied: [String]
   /// The variables the reviewer is given, each by the name of the variable of one-gate's own environment its value is
   /// read from, so that a sign-in given as a key stands in no file of the machine's and in no word of a command. For an
@@ -54,6 +56,9 @@ struct Agent: Equatable {
   let rangePrompt: String
   /// Words of the reviewer's output that say its quota is spent.
   let quotaSpent: String
+  /// Words of the reviewer's output that say it is not signed in, nil where the entry gives none: a review that ends by them
+  /// read nothing (`NotSignedIn`), and without them is one that failed.
+  let notSignedIn: String?
   /// The program that tells a repository's session: `{repository}` and `{message}` in its words.
   let tell: [String]
 
@@ -68,12 +73,14 @@ extension Reviewer {
   static let givenTo = "given-to"
   /// The key of the most commits of a range, which an entry may leave out.
   private static let mostCommitsOfARange = "range-commits"
+  /// The key of the words by which a reviewer is known for one that is not signed in, which an entry may leave out.
+  private static let notSignedIn = "not-signed-in"
   /// The keys of an entry of either kind.
   private static let keysOfEach = ["name", "model", "at-once", mostCommitsOfARange]
   /// Those of one that reviews on this machine.
   private static let keysOfAnAgent = [
     "program", "words", "copied", "marks", "environment", "plan-prompt", "range-prompt",
-    "quota-spent", "tell",
+    "quota-spent", notSignedIn, "tell",
   ]
 
   private static let wantedOfEach =
@@ -86,7 +93,8 @@ extension Reviewer {
     + "\"{prompt}\"], \"copied\": [\"<path under the home>\", …], \"marks\": [\"<path under the home>\", …], "
     + "\"environment\": {\"<variable>\": \"<the variable of one-gate's environment that holds it>\", …}, "
     + "\"plan-prompt\": \"<absolute path>\", \"range-prompt\": \"<absolute path>\", \"quota-spent\": \"<words of its output>\", \"tell\": [\"<program>\", …, "
-    + "\"{repository}\", \"{message}\"]} where it reviews on this machine, or {\(wantedOfEach), "
+    + "\"{repository}\", \"{message}\"]}, and, where it is to be known, \"\(notSignedIn)\": \"<words of its output that say it is "
+    + "not signed in>\", where it reviews on this machine, or {\(wantedOfEach), "
     + "\"\(givenTo)\": [\"<program>\", \"<word>\", …]} where that command is given each review, by the words of `one-gate review "
     + "one` after its own, among which {repository} is the repository's name"
 
@@ -175,7 +183,9 @@ extension Reviewer {
         Agent(
           program: try text("program"), words: words, copied: try texts("copied"),
           environment: environment, marks: try texts("marks"), planPrompt: try text("plan-prompt"),
-          rangePrompt: try text("range-prompt"), quotaSpent: try text("quota-spent"), tell: tell))
+          rangePrompt: try text("range-prompt"), quotaSpent: try text("quota-spent"),
+          notSignedIn: object[Self.notSignedIn] == nil ? nil : try text(Self.notSignedIn),
+          tell: tell))
     }
     func count(_ key: String) throws -> Int? {
       guard let given = object[key] else { return nil }

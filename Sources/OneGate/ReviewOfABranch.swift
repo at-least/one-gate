@@ -50,7 +50,8 @@ enum EndOfABranchsReview: CaseIterable {
         + "again finds that end on origin, or has the review made"
     case .notOnOrigin: "a review was made, and its end is not on origin"
     case .noReviewerStarted:
-      "no reviewer was started, as something is missing or failed that no wait mends: the lines before say what"
+      "no reviewer was started, or one that is not signed in and read nothing, as something is missing or failed that no wait "
+        + "of this command mends: the lines before say what"
     case .noLongerToBeMade:
       "the branch moved on, landed or went meanwhile, so nothing is to be reviewed of what it was"
     case .quotasSpent: "the quota of each reviewer that was asked is spent"
@@ -179,7 +180,7 @@ func reviewABranch(
       })
   } catch {
     guard hasAsked else { return ended(.refused, as: error) }
-    return ended(EndOfABranchsReview(stage.endByAnError), as: error)
+    return ended(EndOfABranchsReview(stage.end(by: error)), as: error)
   }
 }
 

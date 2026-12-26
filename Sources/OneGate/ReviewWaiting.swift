@@ -488,8 +488,8 @@ extension ReviewTurn {
       }
       return had.end
     } catch {
-      let end = stage.endByAnError
-      let known = end == .notBegun ? "; no reviewer was started" : ""
+      let end = stage.end(by: error)
+      let known = end == .notBegun && !(error is NotSignedIn) ? "; no reviewer was started" : ""
       // after a signal the points that were not told are said too, as nothing else tells anyone to send them
       if interruptingSignal == nil || error is PointsNotTold {
         say(

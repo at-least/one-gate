@@ -86,8 +86,9 @@ private let reviewer = Reviewer(
     End.pastItsBound(of: 5400), .signaled(SIGKILL), .signaled(SIGTERM), .exited(124), .exited(137),
     .exited(143), .exited(255),
   ] {
-    let end = reviewEnd(
-      ended, answer: "bound of 90 minutes", errors: "", quotaSpent: "q", pointsAre: .files)
+    let end = try reviewEnd(
+      ended, answer: "bound of 90 minutes", errors: "", quotaSpent: "q", notSignedIn: nil,
+      pointsAre: .files)
     guard case .failed(let why) = end else {
       Issue.record("\(ended) is no failure but \(end)")
       continue
@@ -95,8 +96,8 @@ private let reviewer = Reviewer(
     let noted = try #require(
       rangeNoteLine(reviewer, excluded: [a], tip: b, end: .failed(at: time, why: why)))
     #expect(RangeLine(noted)?.end == .failed(at: time, why: why), "\(noted)")
-    let answer = ReviewersAnswer(
-      ended, output: "", errors: "", quotaSpent: "q", pointsAre: .files)
+    let answer = try ReviewersAnswer(
+      ended, output: "", errors: "", quotaSpent: "q", notSignedIn: nil, pointsAre: .files)
     #expect(answer.isAtTheBound == (ended == .pastItsBound(of: 5400)), "\(ended)")
   }
 }

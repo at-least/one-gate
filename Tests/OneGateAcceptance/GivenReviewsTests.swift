@@ -38,6 +38,20 @@ import Testing
       try makeExecutable("\(home)/give")
     }
 
+    /// The reviews of `fake` given to this program itself, on a machine whose file is this one's as it stands.
+    func giveToThisProgram() throws {
+      try write(
+        [
+          "there/\(machineFile)": try String(
+            contentsOfFile: "\(home)/\(machineFile)", encoding: .utf8)
+        ], in: home)
+      try give(
+        to: """
+          shift
+          HOME="$home/there" CFFIXED_USER_HOME="$home/there" exec "\(try besideTheTests("one-gate"))" "$@"
+          """)
+    }
+
     func change(theMachinesFile change: (inout [String: Any]) throws -> Void) throws {
       let file = URL(fileURLWithPath: "\(home)/\(machineFile)")
       var machine = try #require(
@@ -109,8 +123,8 @@ import Testing
 
   private let soonAgain = ", so it is tried again in 60 minutes, or by the next run"
   private let noStart =
-    "no reviewer was started, as something is missing here, which another machine may have, or as one-gate.json of origin's "
-    + "default branch, or its list of hosts, is written wrong, which is mended there alone"
+    "no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another machine "
+    + "may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong, which is mended there alone"
   private let endsOfACommand = [
     EndOfACommand(ends: "exit 0", noted: .finished, says: ["ended with exit status 0: reviewed"]),
     EndOfACommand(
@@ -323,17 +337,7 @@ import Testing
   @Test(arguments: KindOfReview.allCases, [true, false])
   func aReviewIsMadeByTheMachineThatTheCommandGivesItTo(kind: KindOfReview, byHand: Bool) throws {
     try withOne(kind, daysAgo: 3) { one in
-      let home = one.reviewed.home
-      try write(
-        [
-          "there/\(machineFile)": try String(
-            contentsOfFile: "\(home)/\(machineFile)", encoding: .utf8)
-        ], in: home)
-      try one.reviewed.give(
-        to: """
-          shift
-          HOME="$home/there" CFFIXED_USER_HOME="$home/there" exec "\(try besideTheTests("one-gate"))" "$@"
-          """)
+      try one.reviewed.giveToThisProgram()
       let words = kind == .plan ? ["plan", one.commit] : ["range"]
       let ran =
         try byHand

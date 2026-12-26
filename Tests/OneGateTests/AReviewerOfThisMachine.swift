@@ -5,13 +5,15 @@ extension Reviewer {
   init(
     name: String, model: String, program: String, words: [String], copied: [String],
     marks: [String], environment: [String: String], planPrompt: String, rangePrompt: String,
-    quotaSpent: String, tell: [String], atOnce: Int, rangeCommits: Int = rangeCommitsBound
+    quotaSpent: String, notSignedIn: String? = nil, tell: [String], atOnce: Int,
+    rangeCommits: Int = rangeCommitsBound
   ) {
     self.init(
       name: name, model: model, atOnce: atOnce, rangeCommits: rangeCommits,
       madeBy: .agent(
         Agent(
           program: program, words: words, copied: copied, environment: environment, marks: marks,
-          planPrompt: planPrompt, rangePrompt: rangePrompt, quotaSpent: quotaSpent, tell: tell)))
+          planPrompt: planPrompt, rangePrompt: rangePrompt, quotaSpent: quotaSpent,
+          notSignedIn: notSignedIn, tell: tell)))
   }
 }

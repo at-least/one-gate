@@ -75,10 +75,12 @@ private func endedByItself(_ end: End) -> Bool {
 /// which has to be that of its points where they are `headings`, and 0 beside no line that begins as a heading of any form;
 /// else a spent quota where it ended by itself and the last lines of either stream say so, as which one an agent says it
 /// on is its own; else a failure in OneGate's words. Any answer may quote the words of a spent quota, so they are read in
-/// none that was cut short by a bound or a signal, and on the errors alone where the answer had begun its points.
+/// none that was cut short by a bound or a signal, and on the errors alone where the answer had begun its points. The words
+/// `notSignedIn` are read there too, and are no end of a review: `NotSignedIn` is thrown by them.
 func reviewEnd(
-  _ ended: End, answer: String, errors: String, quotaSpent: String, pointsAre place: PointsOfAReview
-) -> ReviewEnd {
+  _ ended: End, answer: String, errors: String, quotaSpent: String, notSignedIn: String?,
+  pointsAre place: PointsOfAReview
+) throws(NotSignedIn) -> ReviewEnd {
   func linesSaid(_ text: String) -> [Substring] {
     text.split(separator: "\n").filter { !$0.allSatisfy(\.isWhitespace) }
   }
@@ -105,10 +107,13 @@ func reviewEnd(
     return .points(points)
   }
   // the last thing such a reviewer says, while a review quotes the words of its plan anywhere
-  let saysSo = [begunPoints == 0 ? said : [], linesSaid(errors)].contains { stream in
-    stream.suffix(3).contains { $0.contains(quotaSpent) }
+  let lastSaid = (begunPoints == 0 ? said : []).suffix(3) + linesSaid(errors).suffix(3)
+  if endedByItself(ended) {
+    if lastSaid.contains(where: { $0.contains(quotaSpent) }) { return .quotaSpent }
+    if let notSignedIn, let line = lastSaid.last(where: { $0.contains(notSignedIn) }) {
+      throw NotSignedIn(line: String(line))
+    }
   }
-  if endedByItself(ended), saysSo { return .quotaSpent }
   guard ended == .exited(0) else { return .failed("the reviewer ended with \(ended.whatHappened)") }
   guard !last.isEmpty else {
     return .failed(
@@ -117,6 +122,20 @@ func reviewEnd(
           ? ", nor on standard error" : ": what it wrote is on standard error alone"))
   }
   return .failed("its answer does not end with the line Points raised: <n>")
+}
+
+/// The reviewer's program was started and says that it is not signed in, by `Agent.notSignedIn`. It read nothing, so that this is
+/// no end of a review, and nothing of it is noted, written as a finding or told to a session: it is a fault of the machine, or
+/// of that one sandbox alone.
+struct NotSignedIn: Error, Equatable, CustomStringConvertible {
+  /// The line of its output that says so.
+  let line: String
+
+  var description: String {
+    "the reviewer was started and read nothing, as it says that it is not signed in: "
+      + "\(cutWithoutKeys(line, to: .firstCharacters(400)).text): look at whether its sign-in on this machine still serves, by "
+      + "starting its program there by hand; where it does, nothing is to be mended, as the copy in this one sandbox alone did not"
+  }
 }
 
 /// The prompt: the machine's words, then what is reviewed and how to answer, which OneGate reads.
@@ -240,6 +259,7 @@ func answerOnAPlan(
         say: say)
     } catch {
       try refuseIfInterrupted()
+      if error is NotSignedIn { throw error }
       // the note is on origin, which may be public, and an error's words may name the machine's folders
       return try failed(as: "OneGate could not run it or read its answer", told: "\(error)")
     }

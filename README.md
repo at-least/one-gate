@@ -253,7 +253,13 @@ below).
   those of a long answer by its beginning and its file, and its answer
   alone is kept, as `~/.cache/one-gate/reviews/<repository>/<commit>-plan-<reviewer>.txt`. The answer is what the
   reviewer's program writes on standard output; what it writes on standard error is kept after it where the review did
-  not finish. A spent quota, which a reviewer that ended by itself says in the last lines of either, of standard error
+  not finish. Of the files that `copied` names none is written back to the machine: a sign-in that the reviewer's program
+  renews in its sandbox is gone with that, as the reviewer runs the code of others there, which could so change what every later
+  review signs in with. An entry may have `not-signed-in`, beside `quota-spent`: words that the program prints where it is not
+  signed in, read where those of a spent quota are. A review that ends by them read nothing, so it is noted nowhere, is no
+  finding and no turn of a part, and answers nothing on a plan: the run fails with the reviewer's line and what to look at on
+  the machine, tries it again as whatever came before a reviewer was started, and gives that entry its other reviews meanwhile.
+  Without the key it is a review that failed. A spent quota, which a reviewer that ended by itself says in the last lines of either, of standard error
   alone where its answer had begun its points, is noted so and holds no work back; any other failure is noted in
   OneGate's words; either is noted once a review of the plan finished or no entry is left to ask, so that a spent quota lets
   no work go on while another reviewer could still read the plan: where `--reviewer` left one unasked, it is noted nowhere,
@@ -323,7 +329,7 @@ below).
   (`ReviewsUnderWay` in Sources/OneGate/ReviewsUnderWay.swift says each case). Each line of a review names its
   repository and its reviewer. One that a command by hand has under way is waited for by another of the same repository, or
   of the same plan, and the other way round. What an error ended is tried again in the same run: after an hour where no
-  reviewer had been started, and where a review was made and its
+  reviewer had been started, or one that is not signed in, and where a review was made and its
   end is on origin nowhere, as long after as one that failed (`RestsAfterAnError` in Sources/OneGate/ReviewsUnderWay.swift);
   the next run, which knows nothing of it, tries it at once. What a run does know by the one before is what a command left
   open that a review was given to ("Reviews given to a command", below). A plan pushed during a run waits for a look and a free place, never for the run's end: a run
@@ -1989,7 +1995,7 @@ an answer, so it is for the program that asked the reviewers to note it, once no
 | 81 | the review failed, and the failure is on origin, but for one of a branch, whose failure the lines before say and origin does not |
 | 82 | reviewed and noted, but a plan's points, or what is left unread of a part, did not reach the session, or may not have: the lines before say what to send to whom |
 | 75 | reviewed, but its end is not on origin |
-| 77 | no reviewer was started, as something is missing here, which another machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong, which is mended there alone: the lines before say which |
+| 77 | no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong, which is mended there alone: the lines before say which |
 | 1 | the words, or the machine's file as it is written, are refused |
 | 128 and a signal's number | a signal ended it, and the last lines say what of it is on origin |
 
@@ -2048,7 +2054,7 @@ refused for want of one.
 | 1 | refused before any reviewer was asked: the words, the task, the branch, the machine's file, or a fetch that failed |
 | 5 | the review was started where a command had it made, or may have been, and its end did not come back: the same command again finds that end on origin, or has the review made |
 | 75 | a review was made, and its end is not on origin |
-| 77 | no reviewer was started, as something is missing or failed that no wait mends: the lines before say what |
+| 77 | no reviewer was started, or one that is not signed in and read nothing, as something is missing or failed that no wait of this command mends: the lines before say what |
 | 79 | the branch moved on, landed or went meanwhile, so nothing is to be reviewed of what it was |
 | 80 | the quota of each reviewer that was asked is spent |
 | 81 | the review failed, or came to its bound before the branch was read whole, whose points until then are findings; nothing of it is noted |

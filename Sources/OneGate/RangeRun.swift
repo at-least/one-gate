@@ -648,8 +648,8 @@ struct RangeUnderReview {
   /// What a branch's commits were written for (`taskOfTheRange`), nil for a range of the default branch.
   let task: Data?
 
-  /// The reviewer run on the range; any error but a signal's is the range's failure, or, once the reviewer was ended at the
-  /// bound, that end with no point kept.
+  /// The reviewer run on the range; any error but a signal's and `NotSignedIn` is the range's failure, or, once the reviewer
+  /// was ended at the bound, that end with no point kept.
   func answered(
     shown: [String], home: String, folder: String, bound: Int, reaches: (StageOfATurn) -> Void,
     say: (Line) -> Void
@@ -724,6 +724,7 @@ struct RangeUnderReview {
       }
     } catch {
       try refuseIfInterrupted()
+      if error is NotSignedIn { throw error }
       answered =
         isAtTheBound || (error as? EndedUnread)?.isAtTheBound == true
         ? answered.atTheBound(

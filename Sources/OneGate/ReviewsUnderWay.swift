@@ -76,7 +76,8 @@ enum EndOfATurn: Equatable, Sendable {
   /// The review failed, which is noted: it is due again a day later.
   case failed
   case quotaSpent
-  /// An error came before a reviewer was started, as of a fetch that met no origin.
+  /// Nothing was read: an error came before a reviewer was started, as of a fetch that met no origin, or the one that was
+  /// started says that it is not signed in (`NotSignedIn`).
   case notBegun
   /// The review was made and its end is not on origin, so it would be due at once again.
   case notNoted
@@ -129,9 +130,10 @@ enum StageOfATurn: Equatable, Sendable {
     }
   }
 
-  /// How a turn ended that an error ended here.
-  var endByAnError: EndOfATurn {
-    switch self {
+  /// How a turn ended that `error` ended here.
+  func end(by error: any Error) -> EndOfATurn {
+    if error is NotSignedIn { return .notBegun }
+    return switch self {
     case .beforeTheReviewer, .writing(isOfAReviewer: false): .notBegun
     case .withACommand: .noEndCame
     case .reviewing, .writing(isOfAReviewer: true): .notNoted
@@ -148,7 +150,7 @@ let quotaRest: TimeInterval = 60 * 60
 /// How long a run leaves alone what an error ended, in seconds, which a test makes small. A run goes on for days, so what
 /// it left to the next one would wait for days.
 struct RestsAfterAnError: Equatable, Sendable {
-  /// Where no reviewer was started: such an error, as of a network that was gone, is over soon and cost seconds, and each
+  /// Where no reviewer was started, or one that is not signed in: such an error, as of a network that was gone, is over soon and cost seconds, and each
   /// try that meets it again says it again, so that an hour, as after a spent quota, is little beside the day a range waits.
   var ofNoReview: TimeInterval = 60 * 60
   /// Where the review was made and its end is not on origin, or a command said that it is there and it is not: it is made anew,

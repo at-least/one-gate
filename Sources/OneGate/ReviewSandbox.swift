@@ -383,12 +383,13 @@ struct ReviewersAnswer {
 
   /// `output` and `errors` are what the program wrote on each stream.
   init(
-    _ ended: End, output: String, errors: String, quotaSpent: String,
+    _ ended: End, output: String, errors: String, quotaSpent: String, notSignedIn: String?,
     pointsAre place: PointsOfAReview
-  ) {
+  ) throws(NotSignedIn) {
     isAtTheBound = ended.isAtABound
-    end = reviewEnd(
-      ended, answer: output, errors: errors, quotaSpent: quotaSpent, pointsAre: place)
+    end = try reviewEnd(
+      ended, answer: output, errors: errors, quotaSpent: quotaSpent, notSignedIn: notSignedIn,
+      pointsAre: place)
     let answer =
       output.isEmpty
       ? "(the reviewer wrote nothing on standard output, where its answer is read)" : output
@@ -427,7 +428,7 @@ struct EndedUnread: Error, CustomStringConvertible {
 /// reviewer that was ended at the bound has come to it all the same, whatever failed after that, and its points can be read. Nothing
 /// that it wrote is looked at here, nor to be read by the caller, unless the sandbox's unit runs no more (`EndedUnread`): it is
 /// stopped once, as the program has ended, however it did. Where either is past `reviewersStreamBound` the review failed, and
-/// nothing of the two is kept.
+/// nothing of the two is kept. One that says it is not signed in gave no answer: `NotSignedIn` is thrown.
 func runReviewer(
   _ reviewer: String, as agent: Agent, prompt: String, shown: [String], closed: ClosedHosts?,
   mounts: [Mount], workdir: String,
@@ -535,8 +536,9 @@ func runReviewer(
       "its \(stream) held the value of \(name), which it was given, so nothing it wrote is kept"
     return ReviewersAnswer(ended, keepingNothingAs: why)
   }
-  return ReviewersAnswer(
-    ended, output: output, errors: errors, quotaSpent: agent.quotaSpent, pointsAre: place)
+  return try ReviewersAnswer(
+    ended, output: output, errors: errors, quotaSpent: agent.quotaSpent,
+    notSignedIn: agent.notSignedIn, pointsAre: place)
 }
 
 /// The most bytes of each of a reviewer's two streams that are read, as each is held whole in memory and nothing else bounds

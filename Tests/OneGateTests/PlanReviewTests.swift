@@ -107,11 +107,42 @@ private let noPointsAndAHeading =
           + "wrote is on standard error alone")
     ),
   ])
-func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, end: ReviewEnd) {
-  #expect(
-    reviewEnd(
-      ended, answer: answer, errors: errors, quotaSpent: "QUOTA SPENT", pointsAre: .headings) == end
-  )
+func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, end: ReviewEnd)
+  throws
+{
+  let its = try reviewEnd(
+    ended, answer: answer, errors: errors, quotaSpent: "QUOTA SPENT", notSignedIn: "SIGN IN",
+    pointsAre: .headings)
+  #expect(its == end)
+  // the words of a reviewer that is not signed in are read as those of a spent quota are, and nowhere else
+  func with(_ text: String) -> String { text.replacing("QUOTA SPENT", with: "SIGN IN") }
+  let read = Result { () throws(NotSignedIn) in
+    try reviewEnd(
+      ended, answer: with(answer), errors: with(errors), quotaSpent: "QUOTA SPENT",
+      notSignedIn: "SIGN IN", pointsAre: .headings)
+  }
+  switch read {
+  case .success(let its): #expect(its == end)
+  case .failure(let none):
+    #expect(end == .quotaSpent, "\(none)")
+    #expect(none.line.contains("SIGN IN"), "\(none)")
+  }
+}
+
+/// Without the key such an end is a review that failed, as it was before there was one.
+@Test func aReviewerWithNoWordsOfASignInFailsByThem() throws {
+  let end = try reviewEnd(
+    .exited(1), answer: "", errors: "SIGN IN", quotaSpent: "QUOTA SPENT", notSignedIn: nil,
+    pointsAre: .files)
+  #expect(end == .failed("the reviewer ended with exit status 1"))
+}
+
+/// The turn of one that is not signed in is as one that did not begin, though its reviewer was started, and every other error
+/// from there on is of a review whose end is lost.
+@Test func aReviewerThatIsNotSignedInHadNoTurn() {
+  let stage = StageOfATurn.reviewing
+  #expect(stage.end(by: NotSignedIn(line: "SIGN IN")) == .notBegun)
+  #expect(stage.end(by: Refused("no")) == .notNoted)
 }
 
 /// The machine's reviewer is refused with what to write where a key is missing or unknown, where a name
@@ -136,6 +167,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
   #expect(refusal { _ in } == "no refusal")
   for (said, change) in [
     ("gives no name", { (object: inout [String: Any]) in object["name"] = nil }),
+    ("gives no not-signed-in", { object in object["not-signed-in"] = "" }),
     ("gives no range-prompt", { object in object["range-prompt"] = nil }),
     ("a model of letters, digits", { object in object["model"] = "a model" }),
     ("has the key modle", { object in object["modle"] = "m" }),
@@ -216,7 +248,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
   }
   for key in [
     "program", "words", "copied", "marks", "environment", "plan-prompt", "range-prompt",
-    "quota-spent", "tell",
+    "quota-spent", "not-signed-in", "tell",
   ] {
     let refused = try refusal(of: key, "a")
     #expect(

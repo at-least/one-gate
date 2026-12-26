@@ -141,7 +141,7 @@ func filesNotRead(_ answer: String, of files: [String], repository: String) thro
 }
 
 extension PartUnderReview {
-  /// The reviewer run on the part. Any error but a signal's is the turn's failure, and one from the reviewer's start on
+  /// The reviewer run on the part. Any error but a signal's and `NotSignedIn` is the turn's failure, and one from the reviewer's start on
   /// leaves each file unread. The points of a turn that was cut short are kept, each that can be read.
   func answered(
     shown: [String], home: String, folder: String, bound: Int, say: (Line) -> Void
@@ -241,6 +241,7 @@ extension PartUnderReview {
       }
     } catch {
       try refuseIfInterrupted()
+      if error is NotSignedIn { throw error }
       return failed(as: error, hasRun: hasRun || error is EndedUnread)
     }
   }
