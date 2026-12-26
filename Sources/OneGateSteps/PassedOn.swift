@@ -43,24 +43,23 @@ package struct LinesOfBlocks {
 private let mostBytesOfAPipe = 1 << 20
 
 /// Runs the program `words` and gives `take` each line it prints as it comes, those of its output and of its errors in the
-/// order it writes them, however long it runs and prints (`LinesOfBlocks`): its end, with any status. Past `seconds` it is
-/// asked to end, and that is `.stopped`; at a signal to this process it is asked too, and this throws. Either way what it
-/// prints until it has ended is given too. Where it has not after `grace` seconds it is killed, and what it started has as long
+/// order it writes them, however long it runs and prints (`LinesOfBlocks`): its end, with any status. Past `bound` it is
+/// asked to end, and that is `.stoppedByThisProcess`; at a signal to this process it is asked too, and this throws. Either way what it
+/// prints until it has ended is given too. Where it has not after `grace` it is killed, and what it started has as long
 /// again. What a program that ended left running is not waited for, though that may hold its output open and write there
-/// on. `begun` is called once it has started: what is thrown before that is why it has not. The file `input` is its standard
-/// input.
+/// on. `begun` is called once it has started, also where its start is refused then: what is thrown before that is why it has
+/// not. The file `input` is its standard input.
 package func passingOn(
   whatIsPrintedBy words: [String], in folder: String, input: String = "/dev/null",
-  stoppingAfter seconds: Int, endingWithin grace: Int, begun: () -> Void,
+  stoppingAfter bound: Duration, endingWithin grace: Duration, begun: () -> Void,
   take: (_ line: String) -> Void
 ) throws -> End {
   try inFolder { scratch in
     let (pipe, descriptor) = try pipeToRead(in: scratch, whatIsPrintedBy: words)
     defer { close(descriptor) }
-    let program = try Running(
-      words, in: folder, input: input, output: .file(pipe), errors: .file(pipe), endingWithin: grace
-    )
-    begun()
+    var program = try Running(
+      words, in: folder, input: input, output: .file(pipe), errors: .file(pipe),
+      endingWithin: grace, begun: begun)
     var lines = LinesOfBlocks()
     var block = [UInt8](repeating: 0, count: bytesReadAtOnce)
     /// Takes what is there to be read, at most a block of it: how many bytes that was, 0 at the end, where each that could write
@@ -83,22 +82,22 @@ package func passingOn(
       while left > 0, let count = try takeABlock(), count > 0 { left -= count }
       lines.end(take)
     }
-    var limit = ContinuousClock.now + .seconds(seconds)
+    var limit = ContinuousClock.now + bound
     var isAskedToEnd = false
     var isPastItsBound = false
     var isToBeKilled = false
     while !isToBeKilled, !program.hasEnded() {
-      if isInterrupted, !isAskedToEnd {
+      if interruptingSignal != nil, !isAskedToEnd {
         // by the signal, which each program of the work's is sent on
         isAskedToEnd = true
-        limit = .now + .seconds(grace)
+        limit = .now + grace
       } else if ContinuousClock.now > limit {
         if isAskedToEnd {
           isToBeKilled = true
         } else {
           program.askToEnd()
           (isAskedToEnd, isPastItsBound) = (true, true)
-          limit = .now + .seconds(grace)
+          limit = .now + grace
         }
       }
       switch try takeABlock() {
@@ -111,13 +110,16 @@ package func passingOn(
       }
     }
     if isToBeKilled {
-      try program.killAlone()
+      let stop = try program.stopByAKill()
       try takeTheRest()
       try refuseIfInterrupted()
-      return .stopped(after: seconds)
+      return stop.past(bound)
     }
     try takeTheRest()
-    let end = try program.wait(stoppingAfter: 0)
-    return isPastItsBound ? .stopped(after: seconds) : end
+    if isPastItsBound { return try program.stop().past(bound) }
+    switch try program.wait(upTo: .zero) {
+    case .ended(let end): return end
+    case .running(let still): return .stoppedByThisProcess(try still.stop())
+    }
   }
 }

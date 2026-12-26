@@ -296,6 +296,19 @@ private let loop = #"for c in scalars { if c == "'" { out += "'\\''" } }"#
   "func f() {\n  switch a { case 1: let scalars: String = b; default: \(loop) }\n}",
   // Swift takes the name for another's up to where the function declares it
   "func f() {\n  \(loop)\n  let scalars: String = b\n}",
+  // of a text's name another thing is told in a block, a condition or a clause around the loop
+  "func f(scalars: String) {\n  if a { let scalars = b; \(loop) }\n}",
+  "func f(scalars: String) {\n  if let scalars = b { \(loop) }\n}",
+  "func f(scalars: String) {\n  while case .some(let scalars) = b { \(loop) }\n}",
+  "func f(scalars: String) {\n  guard let scalars = b else { return }\n  \(loop)\n}",
+  "func f(scalars: String) {\n  for scalars in b { \(loop) }\n}",
+  "func f(scalars: String) {\n  switch a { case .b(let scalars): \(loop); default: break }\n}",
+  "func f(scalars: String) {\n  do { try g() } catch let scalars { \(loop) }\n}",
+  "func f(scalars: String) {\n  g { scalars in \(loop) }\n}",
+  "func f(scalars: String) {\n  g { [scalars = b] in \(loop) }\n}",
+  "let scalars = \"a\"\nvar g: Int { get { 1 } set(scalars) { \(loop) } }",
+  "func f(scalars: [Character]) {\n  if let scalars: String = b { g(scalars) } else { \(loop) }\n}",
+  "func f(scalars: [Character]) {\n  guard let scalars: String = b else { \(loop); return }\n}",
 ])
 func aNameDeclaredWhereTheLoopCannotSeeItIsNotTheLoops(text: String) {
   #expect(found(in: "\(text)\n") == [], "\(text)")
@@ -313,6 +326,19 @@ func aNameDeclaredWhereTheLoopCannotSeeItIsNotTheLoops(text: String) {
   "func f() {\n  g { (scalars: String) in \(loop) }\n}",
   "var g: Int {\n  let scalars = \"a\"\n  \(loop)\n}",
   "func f() { \(loop) }\nlet scalars: String = b",
+  "#if os(Linux)\n  func f() { \(loop) }\n  let scalars: String = b\n#endif",
+  // of two of one name the inner one, and the outer one where the inner does not stand
+  "func f(scalars: String) {\n  if a { let scalars: String = b; \(loop) }\n}",
+  "func f(scalars: [Character]) {\n  if a { let scalars: String = b; \(loop) }\n}",
+  "func f(scalars: [Character]) {\n  g { (scalars: String) in \(loop) }\n}",
+  "func f(scalars: String) {\n  if let scalars = b { g(scalars) } else { \(loop) }\n}",
+  "func f(scalars: String) {\n  if let scalars = b { g(scalars) } else if a { \(loop) }\n}",
+  "func f(scalars: String) {\n  guard let scalars = b else { \(loop); return }\n}",
+  "func f(scalars: String) {\n  g { [scalars] in \(loop) }\n}",
+  "func f(scalars: String) {\n  let scalars = { \(loop) }()\n}",
+  "func f() {\n  guard let scalars: String = b else { return }\n  \(loop)\n}",
+  "func f() {\n  if let scalars: String = b, g({ \(loop) }) {}\n}",
+  "func f() {\n  #if os(Linux)\n    let scalars = \"a\"\n  #else\n    let scalars = \"b\"\n  #endif\n  \(loop)\n}",
 ])
 func aNameDeclaredWhereTheLoopSeesItIsTheLoops(text: String) {
   #expect(found(in: "\(text)\n").count == 1, "\(text)")
@@ -585,7 +611,7 @@ private func readBack(_ bodies: [String], after imported: String = "") throws ->
     return try atOnce(Array(bodies.indices)) { body in
       try texts.indices.map { text in
         let script = try answer(["\(folder)/main", "\(body)", "\(text)"], in: folder)
-        return try attempt(["/bin/sh", "-c", script], in: folder).text.asOneLog
+        return try attemptInOneLog(["/bin/sh", "-c", script], in: folder).log
       }
     }
   }

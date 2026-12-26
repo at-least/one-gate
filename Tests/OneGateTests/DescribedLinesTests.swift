@@ -90,6 +90,32 @@ private func refusal(_ lines: DescribedLines) -> String? {
   }
 }
 
+/// The system follows it nowhere, as it does a dangling one, and gives another error for it: that says nothing of this
+/// process's rights.
+@Test func aLinkThatLeadsRoundInACircleIsAFileOfNoText() throws {
+  try inFolder { folder in
+    try write(["text": "a\n"], in: folder)
+    for (link, destination) in [("itself", "itself"), ("one", "other"), ("other", "one")] {
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(folder)/\(link)", withDestinationPath: destination)
+    }
+    let files = ["itself", "one", "other", "text"]
+    let refused = #expect(throws: Refused.self) {
+      try DescribedLines(pattern: "b", among: ["."]).refuse(in: files, of: folder, fix: "f")
+    }
+    #expect(
+      refused?.description.hasPrefix(
+        """
+        \(folder)/itself is a link to itself, which leads round in a circle
+        \(folder)/one is a link to other, which leads round in a circle
+        \(folder)/other is a link to one, which leads round in a circle
+        whether the files above hold what b takes cannot be told
+        """) == true, "\(String(describing: refused))")
+    try DescribedLines(pattern: "b", among: ["."], except: ["itself", "one", "other"]).refuse(
+      in: files, of: folder, fix: "f")
+  }
+}
+
 /// Taken for one that is gone, it would be passed over with whatever it holds.
 @Test(
   .enabled(

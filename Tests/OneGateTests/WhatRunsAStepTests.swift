@@ -301,7 +301,7 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
     try commit("ours", in: repository)
     let merged = try gitAttempt(
       ["merge", "--quiet", "--no-ff", "--no-commit", "side"], in: repository)
-    try #require(merged.end == .exited(1), "\(merged.text.asOneLog)")
+    try #require(merged.end == .exited(1), "\(merged.log)")
     // their hash, and a sentence of the merge's own, by which the table is neither side's
     try write(["\(folder)/\(table)": "\(theirs)\nof both\n"], in: repository)
     try commit("merge", in: repository)
@@ -329,7 +329,7 @@ private func inACopy(_ work: (_ root: String) throws -> Void) throws {
       ["\(folder)/Ours.swift": "ours\n", "\(folder)/\(table)": "\(ours)\n"], in: repository)
     try commit("ours", in: repository)
     let picked = try gitAttempt(["cherry-pick", "--no-commit", "side"], in: repository)
-    try #require(picked.end == .exited(1), "\(picked.text.asOneLog)")
+    try #require(picked.end == .exited(1), "\(picked.log)")
     try write(["\(folder)/\(table)": "\(theirs)\n"], in: repository)
     try commit("theirs, picked", in: repository)
     func shown(_ command: String) throws -> String {

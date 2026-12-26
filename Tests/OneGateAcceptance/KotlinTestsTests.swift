@@ -69,6 +69,27 @@ private func report(_ tests: Int, failures: Int = 0, skipped: Int = 0, errors: I
   }
 }
 
+/// No test need have failed then, nor be one that Gradle did not find.
+@Test func aGradleRunStoppedAtItsBoundNamesTheKeyThatGivesItLongerAndNoTestToMend() throws {
+  for (reports, tells) in [
+    ([], "Gradle wrote no JUnit report, and ended with its stop past its bound of 1 s: "),
+    ([report(2)], "; the test files declare 3 tests "),
+    (["<html>"], ", and a report given holds no <testsuite> tag "),
+  ] as [([String], String)] {
+    let refused = try #require(
+      throws: Refused.self,
+      performing: {
+        try refuseKotlinTestsOtherThan(3, end: .pastItsBound(of: 1), output: "", reports: reports)
+      })
+    let said = "\(refused)"
+    #expect(said.contains(tells), "\(said)")
+    #expect(said.contains(", or give it longer (\"stops-after\")"), "\(said)")
+    for untrue in ["mend what the lines above say", "is one Gradle did not compile or find"] {
+      #expect(!said.contains(untrue), "\(said)")
+    }
+  }
+}
+
 @Test func testFilesThatDeclareNoTestAreRefusedThoughTheRunPassed() {
   #expect {
     try refuseKotlinTestsOtherThan(0, end: .exited(0), output: "", reports: [report(0)])

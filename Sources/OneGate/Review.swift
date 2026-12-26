@@ -277,12 +277,12 @@ private func closingRead(_ words: [String], in root: String, say: (Line) -> Void
     }
     // on origin, so that the finding names a commit others can read, which no amend or rebase takes away
     let fetched = try holdingTheRefsOfReviews(of: root, say: say) {
-      try attempt(
+      try attemptInOneLog(
         gitThatWritesRefs(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
     }
     guard fetched.end == .exited(0) else {
       throw Refused(
-        "nothing closed: git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text.asOneLog)); the commit "
+        "nothing closed: git fetch origin in \(root) ended with \(fetched.end.whatHappened): \(why(fetched.log)); the commit "
           + "is looked for on origin, so mend the fetch and run the command again")
     }
     let holding = try answer(
@@ -387,11 +387,12 @@ struct FindingsClone {
     self.origin = origin
     self.clone = clone
     if !FileManager.default.fileExists(atPath: "\(clone)/.git") {
-      let cloned = try attempt(
-        gitThatMakesARepository(.cloned, ["--no-checkout", origin, clone]), stoppingAfter: 120)
+      let cloned = try attemptInOneLog(
+        gitThatMakesARepository(.cloned, ["--no-checkout", origin, clone]),
+        stoppingAfter: .seconds(120))
       guard cloned.end == .exited(0) else {
         throw Refused(
-          "git clone \(origin) ended with \(cloned.end): \(why(cloned.text.asOneLog)); look at the address `findings` in the "
+          "git clone \(origin) ended with \(cloned.end.whatHappened): \(why(cloned.log)); look at the address `findings` in the "
             + "machine's file ~/\(reviewFileInHome), and at this machine's sign-in to it")
       }
     }
@@ -403,7 +404,7 @@ struct FindingsClone {
     }
     _ = try answer(
       git(["-C", clone, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"]),
-      stoppingAfter: 120)
+      stoppingAfter: .seconds(120))
     // forced, so that a file a killed run wrote, which origin has changed since, does not stop the checkout
     _ = try answer(
       git(["-C", clone, "checkout", "--quiet", "--force", "-B", "main", "origin/main"]))
@@ -539,10 +540,11 @@ struct FindingsClone {
         git(own + ["add", "--force", "--pathspec-from-file=\(paths)", "--pathspec-file-nul"]))
       _ = try answer(git(own + ["commit", "--quiet", "--file", words]))
     }
-    let pushed = try attempt(
-      git(own + ["push", "--quiet", "origin", "HEAD:refs/heads/main"]), stoppingAfter: 120)
+    let pushed = try attemptInOneLog(
+      git(own + ["push", "--quiet", "origin", "HEAD:refs/heads/main"]), stoppingAfter: .seconds(120)
+    )
     return pushed.end == .exited(0)
-      ? nil : "ended with \(pushed.end): \(why(pushed.text.asOneLog))"
+      ? nil : "ended with \(pushed.end.whatHappened): \(why(pushed.log))"
   }
 }
 

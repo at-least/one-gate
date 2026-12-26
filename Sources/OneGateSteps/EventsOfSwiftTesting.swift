@@ -274,15 +274,15 @@ func skippedOfSwiftTestsThatPassed(
   let said: String
   if end != .exited(0) || failedWithNoError {
     said =
-      "swift test ended with \(end)"
-      + (end != .exited(0)
-        ? ""
-        : events.saysATestFailed
-          ? " and a test failed"
-          : ", and its output says what its event stream\(events.amiss.map { ", which \($0)," } ?? "") does not know, "
-            + "\(namedInPart(failedByTheOutput))")
-      + ": mend what failed, as each test target's tests were to run and pass, "
-      + counts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+      saidOfASwiftTest(
+        endedWith: end,
+        but: end != .exited(0)
+          ? ""
+          : events.saysATestFailed
+            ? " and a test failed"
+            : ", and its output says what its event stream\(events.amiss.map { ", which \($0)," } ?? "") does not know, "
+              + "\(namedInPart(failedByTheOutput))",
+        aTestFailed: events.saysATestFailed || !failedByTheOutput.isEmpty, counts: counts)
       + (end == .exited(0)
         ? ""
         : saidOf("the tests started and not ended", events.startedAndNotEnded(of: listed))

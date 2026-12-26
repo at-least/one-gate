@@ -70,13 +70,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "c27eff891aae390ec84aac7e2eeea28428e07caeaefe22fca1824f5a09f84750"
+package let hashOfWhatRunsAStep = "33aa3696b082fc7c52b5c24f36c4fb2b1fd9370b7e1fc7459cadb53123d3c10b"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "c27eff89: "
+  "33aa3696: "
   + "a line that waits for room at an output waits by select and not by poll, which on macOS tells nothing of the end of a pipe with a name: a run whose reader was gone waited there without end, and goes on as one with a pipe of no name does, so no step that passed is run or judged otherwise; "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
@@ -124,6 +124,12 @@ package let whyNoOtherCountIsRaised =
   + "how deep the removal of a folder goes may be read by the test that holds it, and nothing else changed there; "
   + "a question to the machine after a step's work, and one for the version of a tool, is given ten minutes where it had one, and the refusal of one that is ended all the same says the load of the machine: what the answers are judged by is as before, so no sound step fails by a longer wait, and a run that the time of a busy machine refused may pass; "
   + "the names in a folder are asked of the system and not of Foundation, whose error on macOS is several lines: a folder that is not read is told in one line with its path and the words of the system, one whose names may be read and whose files may not be looked at has its names read on macOS as on Linux, where it was refused, and why a failure is kept nowhere is told so too: no step that passed met one; "
+  + "the library that starts programs is of a later version, by whose words an end is told with no advice that names arguments of its calls, and a program whose processes cannot be looked for as it is ended keeps its end, where it had none: a step's program has the bounds it had, a step that is ended at one is refused as before, and no log of a step's own program is bounded in length; what a tool of a step prints (detekt, git, java) is refused past 64 MiB, which none comes near in a run that passes; "
+  + "what a signal's last line says of a program that may still run is told apart: that program, what it had started, or one whose end was taken elsewhere: no step is judged by a line of a run that a signal ended; "
+  + "of a run that hung, the cause for which the system's processes could not be read is said once: it is refused as before, in fewer words; "
+  + "a program of the cleanup is ended in the time that a signal leaves the gate, and one that is asked to end there is killed 1 s later: no step is judged by a cleanup, and one that no signal shortens has its bounds as before; "
+  + "the refusal of a step of any kind that was stopped at its bound names what it may wait for and \"stops-after\", and no test to mend where none is known to have failed; a tool that printed past 64 MiB is refused in other words, and a folder of what a program printed is kept whatever its path holds: each is refused as before; "
+  + "what else may run on is named beside a program that a signal killed: no step is judged by that line; "
   + "a record of a \"swift-test\"'s event stream that is longer than is held is passed over where its kind is one of which nothing is read, as a case's with a long argument: such a stream is whole, so its run is judged by it as the count of \"swift-test\" is raised for, and no longer by what was printed, and a record that is read is judged as before; "
   + "the removal of a folder goes down by a list of the folders it is in and by no call of itself, so a deep one ends no thread of a small stack: the same is removed, left and told in the same order, and no step is judged by it; "
   + "a line of macOS's log that comes twice, by the same writer of the same process and time, tells of one crash, where the whole log was refused as not read: the crashes of an \"xcodebuild-test\" are then judged by the log and no longer by their reports alone, as in each run whose log gives the line once; "
@@ -132,4 +138,16 @@ package let whyNoOtherCountIsRaised =
   + "a file whose \"ships\" names an entry of the other system alone, that has a / behind the name of a file, or whose \"refuse-lines\" reads no file is refused as one-gate.json is read, the last in other words than before: no step has begun then, and none is run or judged otherwise; "
   + "a plugin that swift package dump-package writes in a form that is not known is refused, where it was taken for none: Swift 6.4.3 writes no such form, so no step that passed met one; "
   + "whoever waits for a lock says where its lines are told, where they went to the output unless something else was said: the same lines are told of the same waits, and those of a run by hand where its others are; "
-  + "the counting of a package's tests that the tests of this repository alone called is taken out: no step was run or judged by it"
+  + "the counting of a package's tests that the tests of this repository alone called is taken out: no step was run or judged by it; "
+  + "the library that starts programs is of its next version, which gives more of a refusal as values and lets each call name a file that the program reads: no word of a refusal changes by it and no program is run otherwise; "
+  + "the folder that is left with what a program printed is taken from a value of the refusal and not looked for in its words: the same folder is kept and told of; "
+  + "two calls that start a program take the path of a file that it reads, and no step gives them one: each program of a step reads what it read; "
+  + "how a program ended whose answer is not given is known where that is not why, so a log of macOS that is too long is read once for the simctl that hang in a cleanup; and exit status 0 of a git whose start was refused is no longer taken for its no: no step is judged by the first, and one that met the second is refused where it was judged by an answer that git had not given; "
+  + "why the processes of a run that hung could not be named is compared with the cause that its stop gives as a value, and no longer by the words: it is said once for one cause as before; "
+  + "a program counts as begun also where its start is refused once it runs: so the making of a simulator that was asked for so is waited for as one with no answer, and no step is judged by it; "
+  + "the names of a folder that another program fills are read up to a bound, which the reading of a review's answer alone asks for: no step reads one so; "
+  + "what a program printed is read by one reading whether its length has a bound or none, and one that no bound is given for, as each step's is, is read whole as before; the end of a program is told to a caller that may refuse there, as a review's does and no step's; a file that cannot be read back is refused as it was, in fewer words; "
+  + "what macOS guards of a run's folder is noted as told only where it was told: the note is of what the next run says, and fails no step; "
+  + "a link that leads round in a circle is a file of no text, which \"except\" may name, where the gate ended with an error at each such link: what was looked at before is judged as it was; "
+  + "the names of a folder that another program fills may be gone through one by one too, with none held, which the reading of a review's answer alone does: no step does; "
+  + "an opening or a read of a file or a folder that a signal interrupts is made again after a signal that asks the run to end too, and that of a pipe or a device alone is given up then: it is the cleanup that reads so, and no step is judged by it"

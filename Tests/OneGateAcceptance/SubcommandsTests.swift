@@ -8,20 +8,20 @@ import Testing
     let alone = try oneGate(in: empty)
     #expect(alone.end == .exited(1))
     #expect(
-      alone.text.asOneLog.hasPrefix("one-gate: its subcommands are one-gate test [--all "),
-      "\(alone.text.asOneLog)")
+      alone.log.hasPrefix("one-gate: its subcommands are one-gate test [--all "),
+      "\(alone.log)")
     // the one whose name does not tell that it takes as long as the whole gate
     #expect(
-      alone.text.asOneLog.contains(
+      alone.log.contains(
         ", one-gate reads [--give-way] [--note] (runs every check and step of the gate, under strace), "
       ),
-      "\(alone.text.asOneLog)")
+      "\(alone.log)")
     let version = try oneGate("version", in: empty)
-    #expect(version.end == .exited(0), "\(version.text.asOneLog)")
+    #expect(version.end == .exited(0), "\(version.log)")
     #expect(
-      version.text.asOneLog.wholeMatch(of: /\d+\.\d+\.\d+/) != nil, "\(version.text.asOneLog)")
+      version.log.wholeMatch(of: /\d+\.\d+\.\d+/) != nil, "\(version.log)")
     let word = try oneGate("version", "x", in: empty)
-    #expect(word.text.asOneLog == "one-gate: one-gate version takes no x: one-gate version")
+    #expect(word.log == "one-gate: one-gate version takes no x: one-gate version")
   }
 }
 
@@ -33,7 +33,7 @@ import Testing
       describedStep("unit", "true"),
       describedStep("held", "grep -q 1 src/a || { : >../held; sleep 900; }")),
   ]) { folder in
-    let sender = try attempt(
+    let sender = try attemptInOneLog(
       [
         "bash", "-c",
         // job control, as a background job of a script that has none starts with SIGINT ignored, which it keeps
@@ -49,7 +49,7 @@ import Testing
     let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
     // its last line, as macOS's bash may say before it that its child's own setpgid was refused
     let sent = try #require(
-      sender.text.asOneLog.firstMatch(of: /(?:^|\n)(process \d+): 130$/), "\(sender)\n\(said)")
+      sender.log.firstMatch(of: /(?:^|\n)(process \d+): 130$/), "\(sender)\n\(said)")
     #expect(said.contains("gate: SIGINT, sent by \(sent.output.1) (bash -c "), "\(said)")
     let last = try #require(said.split(separator: "\n").last)
     #expect(last.hasPrefix("gate: ended by SIGINT, exit status 130, "), "\(last)")
@@ -65,25 +65,25 @@ import Testing
   try inFolder { home in
     let none = ["HOME": home, "PATH": "\(home)/empty"]
     let program = try besideTheTests("one-gate")
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [program, "test"], in: home, environment: .ofThisProcess(adding: none))
     #expect(end == .exited(1))
     #expect(
-      text.asOneLog
+      text
         == "one-gate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)",
-      "\(text.asOneLog)")
+      "\(text)")
     for name in ["private-names", "running", "version"] {
-      let without = try attempt(
+      let without = try attemptInOneLog(
         [program, name], in: home, environment: .ofThisProcess(adding: none))
       #expect(
-        !without.text.asOneLog.contains("no swift on the PATH"), "\(name): \(without.text.asOneLog)"
+        !without.log.contains("no swift on the PATH"), "\(name): \(without.log)"
       )
       #expect(
-        !without.text.asOneLog.contains("no git repository"), "\(name): \(without.text.asOneLog)")
+        !without.log.contains("no git repository"), "\(name): \(without.log)")
     }
-    let version = try attempt(
+    let version = try attemptInOneLog(
       [program, "version"], in: home, environment: .ofThisProcess(adding: none))
-    #expect(version.end == .exited(0), "\(version.text.asOneLog)")
+    #expect(version.end == .exited(0), "\(version.log)")
   }
 }
 
@@ -94,10 +94,10 @@ import Testing
   /// Whether this process is in a sandbox already, in which macOS makes no other. Any other end of the look is an error, as
   /// the test would else ask from no sandbox and pass.
   private func isInASandbox() throws -> Bool {
-    let (end, text) = try attempt(sandboxOfItsOwn + ["true"])
+    let (end, text) = try attemptInOneLog(sandboxOfItsOwn + ["true"])
     if end == .exited(0) { return false }
-    guard text.asOneLog.contains("sandbox_apply: Operation not permitted") else {
-      throw Refused("sandbox-exec makes no sandbox, \(end): \(text.asOneLog)")
+    guard text.contains("sandbox_apply: Operation not permitted") else {
+      throw Refused("sandbox-exec makes no sandbox, \(end): \(text)")
     }
     return true
   }
@@ -117,7 +117,7 @@ import Testing
   try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
     // the step by its name, as no other gate of the machine has it
     let (end, text) = try oneGate("test", "--step", "src/asks", in: folder)
-    #expect(end == .exited(0), "\(text.asOneLog)")
+    #expect(end == .exited(0), "\(text)")
     let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
     #expect(
       said.split(separator: "\n").contains { $0.hasSuffix("one-gate test --step src/asks") },
@@ -152,13 +152,13 @@ import Testing
       }
       var environment = ["HOME": home, "PATH": bin]
       for variable in variables { environment[variable] = "/bogus/\(variable)" }
-      let (end, text) = try attempt(
+      let (end, text) = try attemptInOneLog(
         [try besideTheTests("one-gate"), "test", "src"], in: "\(folder)/sub",
         environment: .ofThisProcess(adding: environment))
-      #expect(end == .exited(0), "\(text.asOneLog)")
+      #expect(end == .exited(0), "\(text)")
       let expected = ["\(swiftly)/swift"] + variables.map { "\($0)=UNSET" }
       let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
-      #expect(said == expected.joined(separator: "\n") + "\n", "\(text.asOneLog)")
+      #expect(said == expected.joined(separator: "\n") + "\n", "\(text)")
     }
   }
 }
@@ -170,10 +170,10 @@ import Testing
     let refused = try oneGateOnAMachineOfItsOwn("test", in: "\(folder)/moved")
     #expect(refused.end == .exited(1))
     #expect(
-      refused.text.asOneLog.hasPrefix("one-gate: no git repository holds "),
-      "\(refused.text.asOneLog)")
+      refused.log.hasPrefix("one-gate: no git repository holds "),
+      "\(refused.log)")
     #expect(
-      refused.text.asOneLog.contains("fatal: not a git repository"), "\(refused.text.asOneLog)")
+      refused.log.contains("fatal: not a git repository"), "\(refused.log)")
   }
 }
 
@@ -182,7 +182,7 @@ import Testing
     "src/a": "1", "one-gate.json": describedGate(describedStep("held", ": >../held; sleep 900")),
   ]) { folder in
     let program = try besideTheTests("one-gate")
-    let (_, text) = try attempt(
+    let (_, text) = try attemptInOneLog(
       [
         "bash", "-c",
         """
@@ -195,7 +195,7 @@ import Testing
         """, program,
       ], in: folder)
     let found = try #require(
-      text.asOneLog.firstMatch(of: /^status 0\nprocess (\d+)$/), "\(text.asOneLog)")
+      text.firstMatch(of: /^status 0\nprocess (\d+)$/), "\(text)")
     let line = "\(found.output.1) \(program) test src"
     let running = try String(contentsOfFile: "\(folder)/../running", encoding: .utf8)
     #expect(running.split(separator: "\n").contains(line[...]), "\(running)")
@@ -230,7 +230,7 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
       func look(_ path: String) throws -> (end: End, said: String) {
         let ran = try oneGate(
           "private-names", "--commit", "HEAD", in: folder, environment: ["PATH": path])
-        return (ran.end, ran.text.asOneLog)
+        return (ran.end, ran.log)
       }
       let old = try look("\(home)/bin:\(path)")
       #expect(old.end == .exited(1), "\(old.said)")
@@ -325,57 +325,57 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
     try write(["good/old.sh": "echo  'an agent is at work'\n"], in: clones)
     let seen = try gitAnswer(["status", "--porcelain"], in: "\(clones)/good")
     let (end, text) = try oneGate("standard", "--each", "clones", in: home)
-    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(end == .exited(1), "\(text)")
     #expect(
-      text.asOneLog.contains(
+      text.contains(
         "gate: good: no .github/workflows/gate.yml stands, and none is asked for, as origin is no"),
-      "\(text.asOneLog)")
+      "\(text)")
     #expect(
-      text.asOneLog.contains(/gate: good: main at [0-9a-f]{12} meets the standard/),
-      "\(text.asOneLog)")
+      text.contains(/gate: good: main at [0-9a-f]{12} meets the standard/),
+      "\(text)")
     #expect(
-      text.asOneLog.contains(/gate: bad: main at [0-9a-f]{12} does not meet the standard:/),
-      "\(text.asOneLog)")
-    #expect(text.asOneLog.contains("old.sh"), "\(text.asOneLog)")
+      text.contains(/gate: bad: main at [0-9a-f]{12} does not meet the standard:/),
+      "\(text)")
+    #expect(text.contains("old.sh"), "\(text)")
     #expect(
-      text.asOneLog.contains("gate: plain: left out, as its main has no one-gate.json"),
-      "\(text.asOneLog)")
+      text.contains("gate: plain: left out, as its main has no one-gate.json"),
+      "\(text)")
     #expect(
-      text.asOneLog.contains(
+      text.contains(
         "gate: former: left out, as it has not moved to one-gate yet: its main has onegate.json\n"),
-      "\(text.asOneLog)")
+      "\(text)")
     #expect(
-      text.asOneLog.contains(
+      text.contains(
         "gate: both: left out, as it has moved to one-gate: its main has one-gate.json, and onegate.json still: put"
       ),
-      "\(text.asOneLog)")
+      "\(text)")
     #expect(
-      text.asOneLog.contains("gate: unpublished: left out, as it has no origin"), "\(text.asOneLog)"
+      text.contains("gate: unpublished: left out, as it has no origin"), "\(text)"
     )
-    #expect(text.asOneLog.contains(" refuses bad, for what each says above"), "\(text.asOneLog)")
+    #expect(text.contains(" refuses bad, for what each says above"), "\(text)")
     #expect(try gitAnswer(["status", "--porcelain"], in: "\(clones)/good") == seen)
 
     try FileManager.default.removeItem(atPath: "\(clones)/bad")
     let met = try oneGate("standard", "--each", clones, in: home)
-    #expect(met.end == .exited(0), "\(met.text.asOneLog)")
+    #expect(met.end == .exited(0), "\(met.log)")
     // one that cannot be looked at is no clone that meets it
     try FileManager.default.removeItem(atPath: "\(home)/origins/good")
     let unseen = try oneGate("standard", "--each", clones, in: home)
-    #expect(unseen.end == .exited(1), "\(unseen.text.asOneLog)")
-    #expect(unseen.text.asOneLog.contains("gate: good: not looked at: "), "\(unseen.text.asOneLog)")
+    #expect(unseen.end == .exited(1), "\(unseen.log)")
+    #expect(unseen.log.contains("gate: good: not looked at: "), "\(unseen.log)")
     for left in ["good", "unpublished"] {
       try FileManager.default.removeItem(atPath: "\(clones)/\(left)")
     }
     let noneHeld = try oneGate("standard", "--each", clones, in: home)
-    #expect(noneHeld.end == .exited(0), "\(noneHeld.text.asOneLog)")
+    #expect(noneHeld.end == .exited(0), "\(noneHeld.log)")
     #expect(
-      noneHeld.text.asOneLog.hasSuffix(
+      noneHeld.log.hasSuffix(
         "gate: none of both former plain was held to the standard, as each was left out for what is said of it above"
       ),
-      "\(noneHeld.text.asOneLog)")
+      "\(noneHeld.log)")
     let none = try oneGate("standard", "--each", in: home)
     #expect(none.end == .exited(1))
-    #expect(none.text.asOneLog.contains("is given no folder of clones"), "\(none.text.asOneLog)")
+    #expect(none.log.contains("is given no folder of clones"), "\(none.log)")
   }
 }
 
@@ -395,28 +395,28 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
     }
     let found = "Sources/A.swift:1: the declaration of state names Mutex"
     let here = try oneGate("standard", "--coming", in: "\(home)/clones/kite")
-    #expect(here.end == .exited(1), "\(here.text.asOneLog)")
-    #expect(here.text.asOneLog.contains(found), "\(here.text.asOneLog)")
+    #expect(here.end == .exited(1), "\(here.log)")
+    #expect(here.log.contains(found), "\(here.log)")
     let none = try oneGate("standard", "--coming", in: "\(home)/clones/lark")
-    #expect(none.end == .exited(0), "\(none.text.asOneLog)")
+    #expect(none.end == .exited(0), "\(none.log)")
 
     let each = try oneGate(
       "standard", "--coming", "--each", "clones", "--repository", "wing", in: home)
-    #expect(each.end == .exited(1), "\(each.text.asOneLog)")
+    #expect(each.end == .exited(1), "\(each.log)")
     for name in ["kite", "wing"] {
       let refused = try Regex("gate: \(name): main at [0-9a-f]{12} does not meet the standard")
-      #expect(each.text.asOneLog.contains(refused), "\(each.text.asOneLog)")
+      #expect(each.log.contains(refused), "\(each.log)")
     }
-    #expect(each.text.asOneLog.contains(found), "\(each.text.asOneLog)")
+    #expect(each.log.contains(found), "\(each.log)")
     #expect(
-      each.text.asOneLog.contains(/gate: lark: main at [0-9a-f]{12} meets the standard/),
-      "\(each.text.asOneLog)")
+      each.log.contains(/gate: lark: main at [0-9a-f]{12} meets the standard/),
+      "\(each.log)")
     let noFolder = try oneGate("standard", "--coming", "--each", in: home)
     #expect(noFolder.end == .exited(1))
     #expect(
-      noFolder.text.asOneLog.contains(
+      noFolder.log.contains(
         "one-gate standard --coming --each is given no folder of clones"),
-      "\(noFolder.text.asOneLog)")
+      "\(noFolder.log)")
   }
 }
 
@@ -459,29 +459,29 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
       try makeExecutable("\(tools)/\(tool)")
     }
     let path = try #require(ProcessInfo.processInfo.environment["PATH"])
-    func each(_ words: String...) throws -> (end: End, text: OutputAndErrors) {
-      try attempt(
+    func each(_ words: String...) throws -> (end: End, log: String) {
+      try attemptInOneLog(
         [program, "standard", "--each", "clones"] + words, in: home,
         environment: .ofThisProcess(adding: [
           "PATH": "\(tools):\(path)", "GIT_SSH_COMMAND": "\(tools)/ssh",
         ]))
     }
     let (end, text) = try each("--repository", "elsewhere/out")
-    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(end == .exited(1), "\(text)")
     for name in ["in", "out"] {
       #expect(
-        text.asOneLog.contains(".github/workflows/gate.yml is of o/\(name), a private repository"),
-        "\(text.asOneLog)")
+        text.contains(".github/workflows/gate.yml is of o/\(name), a private repository"),
+        "\(text)")
     }
     #expect(
-      text.asOneLog.contains("o/open is not among the private repositories GitHub lists"),
-      "\(text.asOneLog)")
+      text.contains("o/open is not among the private repositories GitHub lists"),
+      "\(text)")
     #expect(
-      text.asOneLog.contains("write .github/workflows/gate.yml, as\nname: gate\n"),
-      "\(text.asOneLog)")
-    #expect(text.asOneLog.contains("old.sh"), "\(text.asOneLog)")
+      text.contains("write .github/workflows/gate.yml, as\nname: gate\n"),
+      "\(text)")
+    #expect(text.contains("old.sh"), "\(text)")
     #expect(
-      text.asOneLog.contains(" refuses in open out, for what each says above"), "\(text.asOneLog)")
+      text.contains(" refuses in open out, for what each says above"), "\(text)")
     #expect(try String(contentsOfFile: "\(home)/asked", encoding: .utf8) == "asked\n")
 
     // as the program names it: on macOS a temporary folder's path is a link's, and its folder's own begins with /private
@@ -492,9 +492,10 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
       (["--repository"], "takes one folder of clones and after it each clone elsewhere"),
       (["elsewhere"], "takes one folder of clones and after it each clone elsewhere"),
     ] {
-      let refused = try attempt([program, "standard", "--each", "clones"] + words, in: home)
-      #expect(refused.end == .exited(1), "\(refused.text.asOneLog)")
-      #expect(refused.text.asOneLog.contains(refusal), "\(refused.text.asOneLog)")
+      let refused = try attemptInOneLog(
+        [program, "standard", "--each", "clones"] + words, in: home)
+      #expect(refused.end == .exited(1), "\(refused.log)")
+      #expect(refused.log.contains(refusal), "\(refused.log)")
     }
   }
 }
@@ -523,13 +524,13 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
       ], in: beside)
     try makeExecutable("\(beside)/gh")
     let path = try #require(ProcessInfo.processInfo.environment["PATH"])
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [
         "sh", "-c",
         "\"$0\" private-names --text ../beside/report.md --replaced-by X >../beside/out 2>../beside/err",
         program,
       ], in: folder, environment: .ofThisProcess(adding: ["PATH": "\(beside):\(path)"]))
-    #expect(end == .exited(0), "\(text.asOneLog)")
+    #expect(end == .exited(0), "\(text)")
     #expect(try String(contentsOfFile: "\(beside)/out", encoding: .utf8) == "X, kite, X and X\n")
     let told = try String(contentsOfFile: "\(beside)/err", encoding: .utf8)
     #expect(told.contains(#""names":{"heron":1,"lark":1,"plover":1},"replaced":3,"#), "\(told)")
@@ -541,10 +542,10 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
     let refused = try oneGate("private-names", in: folder)
     #expect(refused.end != .exited(0))
     #expect(
-      refused.text.asOneLog.hasPrefix(
+      refused.log.hasPrefix(
         "one-gate private-names: takes --commit <commit>…, --commit --stdin alone, or --text <file> [--replaced-by <words>]"
       ),
-      "\(refused.text.asOneLog)")
+      "\(refused.log)")
   }
 }
 
@@ -553,8 +554,8 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
   try inRepository(["a": "1"]) { folder in
     let refused = try oneGate(madeUpToken, in: folder)
     #expect(refused.end != .exited(0))
-    #expect(refused.text.asOneLog.contains("<a GitHub token>"), "\(refused.end)")
-    #expect(!showsAnyOfTheToken(refused.text.asOneLog))
+    #expect(refused.log.contains("<a GitHub token>"), "\(refused.end)")
+    #expect(!showsAnyOfTheToken(refused.log))
   }
 }
 
@@ -568,7 +569,7 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
       "n=0; until [ -e \(file) ]; do n=$((n + 1)); [ $n -lt \(20 * seconds) ] || exit 3; sleep 0.05; done"
     }
     // nobody waits for the program of `left` any more by then: a traced run is ended after three times that bound
-    let pastEveryRun = 6 * programBound
+    let pastEveryRun = 6 * Int(programTimeBound / .seconds(1))
     let steps = [
       ("whole", "cat a"), ("misses", "cat a b"),
       (
@@ -598,22 +599,22 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
       try FileManager.default.moveItem(atPath: made, toPath: folder)
       defer { try? FileManager.default.moveItem(atPath: folder, toPath: made) }
       let (end, text) = try oneGate("reads", in: folder)
-      #expect(end == .exited(1), "\(text.asOneLog)")
+      #expect(end == .exited(1), "\(text)")
       #expect(
-        text.asOneLog.contains(
+        text.contains(
           "p/misses reads files its reads do not name:\n  b, which it opened\n"),
-        "\(text.asOneLog)")
+        "\(text)")
       #expect(
-        text.asOneLog.contains(
+        text.contains(
           "p/left reads files its reads do not name:\n  late, which it opened\n"),
-        "\(text.asOneLog)")
+        "\(text)")
       let native = try #require(
-        text.asOneLog.range(of: "p/native reads files its reads do not name:\n"))
+        text.range(of: "p/native reads files its reads do not name:\n"))
       #expect(
-        text.asOneLog[native.upperBound...].contains("  kit/Tests/KitTests/KitTests.swift, "),
-        "\(text.asOneLog)")
-      #expect(!text.asOneLog.contains("p/whole reads"))
-      #expect(!text.asOneLog.contains("p/made reads"))
+        text[native.upperBound...].contains("  kit/Tests/KitTests/KitTests.swift, "),
+        "\(text)")
+      #expect(!text.contains("p/whole reads"))
+      #expect(!text.contains("p/made reads"))
       // the program left running is not waited for
       #expect(!FileManager.default.fileExists(atPath: "\(folder)/.build/outlived"))
       let records = try gitAnswer(
@@ -650,13 +651,13 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
         for file in files { try write(file, at: 1_400_000_000) }
       }
       let (end, text) = try oneGate("reads", in: folder)
-      #expect(end == .exited(1), "\(text.asOneLog)")
-      #expect(!text.asOneLog.contains("p/asks reads files"), "\(text.asOneLog)")
+      #expect(end == .exited(1), "\(text)")
+      #expect(!text.contains("p/asks reads files"), "\(text)")
       for step in ["reads", "through"] {
         #expect(
-          text.asOneLog.contains(
+          text.contains(
             "p/\(step) reads files its reads do not name:\n  b, which it opened\n"),
-          "\(text.asOneLog)")
+          "\(text)")
       }
     }
   }
@@ -674,8 +675,8 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
     ]) { folder in
       func firstLine() throws -> String {
         let (end, text) = try oneGate("reads", in: folder)
-        #expect(end == .exited(0), "\(text.asOneLog)")
-        return String(text.asOneLog.split(separator: "\n").first ?? "")
+        #expect(end == .exited(0), "\(text)")
+        return String(text.split(separator: "\n").first ?? "")
       }
       let runs =
         "gate: every check and step of the gate that Linux runs is run now, under strace, whatever passed; "
@@ -688,7 +689,7 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
       let all = try oneGate(
         "test", "--all", in: folder,
         environment: ["ONE_GATE_CONTAINER": "a test", "GITHUB_ACTIONS": onGitHub])
-      #expect(all.end == .exited(0), "\(all.text.asOneLog)")
+      #expect(all.end == .exited(0), "\(all.log)")
       let known = try firstLine()
       #expect(
         known.hasPrefix("\(runs)untraced, the last run of them all that passed took "), "\(known)")
@@ -706,8 +707,8 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
   @Test(.startsAStrace) func readsThatJudgedNothingNamesTheEndOfTheTracedRun() throws {
     func lastLine(in folder: String) throws -> String {
       let (end, text) = try oneGate("reads", in: folder)
-      #expect(end == .exited(69), "\(text.asOneLog)")
-      return String(text.asOneLog.split(separator: "\n").last ?? "")
+      #expect(end == .exited(69), "\(text)")
+      return String(text.split(separator: "\n").last ?? "")
     }
     try inRepository([
       ".gitignore": "/data/\n", "a": "1",
@@ -738,17 +739,17 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
       "one-gate.json": describedGate(
         describedStep("s", ": >../ran", reads: "a"), part: "p", systems: ["linux"]),
     ]) { folder in
-      let (end, text) = try attempt(
+      let (end, text) = try attemptInOneLog(
         ["strace", "-f", "-o", "/dev/null", "env"] + onThisMachine() + [
           try besideTheTests("one-gate"), "reads",
         ], in: folder)
-      #expect(end == .exited(69), "\(text.asOneLog)")
+      #expect(end == .exited(69), "\(text)")
       #expect(
-        text.asOneLog.wholeMatch(
+        text.wholeMatch(
           of:
             /gate: one-gate reads ran no step: this process is traced by process [0-9]+ \(strace\), and a process has one tracer only, so the strace it runs the steps under cannot start\. Run one-gate reads outside of that, .*/
-        ) != nil, "\(text.asOneLog)")
-      #expect(!FileManager.default.fileExists(atPath: "\(folder)/../ran"), "\(text.asOneLog)")
+        ) != nil, "\(text)")
+      #expect(!FileManager.default.fileExists(atPath: "\(folder)/../ran"), "\(text)")
     }
   }
 
@@ -773,38 +774,38 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
         }
         // the changed steps, and as in the container the whole, which records a pass of the tree
         for (count, words) in [(1, ["test"]), (2, ["test", "--all"])] {
-          let (end, text) = try attempt(
+          let (end, text) = try attemptInOneLog(
             ["strace", "-f", "-o", "/dev/null", "env"]
               + (words.count > 1 ? ["ONE_GATE_CONTAINER=a test"] : onThisMachine())
               + [program] + words, in: folder)
-          #expect(end == .exited(0), "\(text.asOneLog)")
-          let said = text.asOneLog.matches(
+          #expect(end == .exited(0), "\(text)")
+          let said = text.matches(
             of:
               /gate: no .*, as this process is traced by process [0-9]+ \(strace\), and tests .* under a tracer.*; run it where nothing traces it to have its passes recorded\n/
           )
-          #expect(said.count == 1, "\(text.asOneLog)")
-          #expect(ran("\(folder)/../ran") == count, "\(text.asOneLog)")
+          #expect(said.count == 1, "\(text)")
+          #expect(ran("\(folder)/../ran") == count, "\(text)")
           // they are not those of the steps, which a tracer slows
           let times = "\(folder)/.git/gate-records/times"
-          #expect(!FileManager.default.fileExists(atPath: times), "\(text.asOneLog)")
+          #expect(!FileManager.default.fileExists(atPath: times), "\(text)")
           #expect(
-            text.asOneLog.contains("gate: how long each step took is kept nowhere, as ")
-              == words.contains("--all"), "\(text.asOneLog)")
+            text.contains("gate: how long each step took is kept nowhere, as ")
+              == words.contains("--all"), "\(text)")
         }
         // a shell that a gate of another tracer left running holds that one's name
-        let (end, text) = try attempt(
+        let (end, text) = try attemptInOneLog(
           ["strace", "-f", "-o", "/dev/null", "env"] + onThisMachine()
             + ["ONE_GATE_TRACED_GATE=1 1", program, "test"], in: folder)
-        #expect(end == .exited(0), "\(text.asOneLog)")
+        #expect(end == .exited(0), "\(text)")
         #expect(
-          text.asOneLog.contains(", as this process is traced by process "), "\(text.asOneLog)")
+          text.contains(", as this process is traced by process "), "\(text)")
         // the gate inside passed once for its files, in the first
         #expect(ran("\(inner)/../inner-ran") == 1)
         let untraced = try oneGate("test", in: folder)
-        #expect(untraced.end == .exited(0), "\(untraced.text.asOneLog)")
-        #expect(ran("\(folder)/../ran") == 4, "\(untraced.text.asOneLog)")
+        #expect(untraced.end == .exited(0), "\(untraced.log)")
+        #expect(ran("\(folder)/../ran") == 4, "\(untraced.log)")
         let again = try oneGate("test", in: folder)
-        #expect(ran("\(folder)/../ran") == 4, "\(again.text.asOneLog)")
+        #expect(ran("\(folder)/../ran") == 4, "\(again.log)")
       }
     }
   }
@@ -824,15 +825,15 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
       try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
       defer { try? FileManager.default.removeItem(atPath: worktree) }
       let (end, text) = try oneGate("reads", in: worktree)
-      #expect(end == .exited(0), "\(text.asOneLog)")
+      #expect(end == .exited(0), "\(text)")
       let here = try answer(["realpath", worktree])
       #expect(
-        text.asOneLog.contains(
+        text.contains(
           "gate: \(here)/data \(here)/rom.bin linked to the clone's main checkout "),
-        "\(text.asOneLog)")
+        "\(text)")
       #expect(
-        text.asOneLog.contains("gate: 1 test steps opened no file that their reads do not name"),
-        "\(text.asOneLog)")
+        text.contains("gate: 1 test steps opened no file that their reads do not name"),
+        "\(text)")
       // the links stay, for the later runs here
       let main = try answer(["realpath", folder])
       #expect(
@@ -840,12 +841,12 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
           == "\(main)/data")
       // and a run of the changed steps there, on the machine itself
       let tested = try oneGate("test", in: worktree)
-      #expect(tested.end == .exited(0), "\(tested.text.asOneLog)")
-      #expect(tested.text.asOneLog.contains("p: data passed"), "\(tested.text.asOneLog)")
+      #expect(tested.end == .exited(0), "\(tested.log)")
+      #expect(tested.log.contains("p: data passed"), "\(tested.log)")
       #expect(try gitAnswer(["status", "--porcelain"], in: worktree) == "")
       #expect(
-        !tested.text.asOneLog.contains(" linked to the clone's main checkout "),
-        "\(tested.text.asOneLog)")
+        !tested.log.contains(" linked to the clone's main checkout "),
+        "\(tested.log)")
     }
   }
 
@@ -871,7 +872,7 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
       let (end, text) = try oneGate("test", "--all", in: folder, environment: environment)
       #expect(end == .exited(1))
       #expect(
-        text.asOneLog.contains("this user needs to be in the group docker"), "\(text.asOneLog)")
+        text.contains("this user needs to be in the group docker"), "\(text)")
     }
   }
 
@@ -885,12 +886,12 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
       """
     ) { folder, environment in
       let (end, text) = try oneGate("test", "--all", in: folder, environment: environment)
-      #expect(end == .exited(1), "\(text.asOneLog)")
-      #expect(text.asOneLog.contains("ERROR: the planted service is away"), "\(text.asOneLog)")
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("ERROR: the planted service is away"), "\(text)")
       #expect(
-        text.asOneLog.contains(
+        text.contains(
           "ended with exit status 0 and answered nothing: docker does not answer"),
-        "\(text.asOneLog)")
+        "\(text)")
       let calls = try String(contentsOfFile: "\(folder)/fakebin/calls", encoding: .utf8)
       #expect(calls == "info\n")
     }
@@ -899,15 +900,15 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
   /// One that is there and hangs is stopped at the bound of the question, and the refusal says what mends that.
   @Test func aDockerThatHangsIsRefusedAtTheBoundOfTheQuestion() throws {
     try withFakeDocker("exec sleep 900") { folder, environment in
-      let (end, text) = try attempt(
+      let (end, text) = try attemptInOneLog(
         [try besideTheTests("interrupted-gate"), "asks-docker", "1"], in: folder,
         environment: .ofThisProcess(adding: environment))
-      #expect(end == .exited(1), "\(text.asOneLog)")
+      #expect(end == .exited(1), "\(text)")
       #expect(
-        text.asOneLog.contains("gave no answer in 1 s and was stopped: docker does not answer"),
-        "\(text.asOneLog)")
-      #expect(text.asOneLog.contains("start it anew where it is there"), "\(text.asOneLog)")
-      #expect(!text.asOneLog.contains("answered nothing"), "\(text.asOneLog)")
+        text.contains("gave no answer in 1 s and was stopped: docker does not answer"),
+        "\(text)")
+      #expect(text.contains("start it anew where it is there"), "\(text)")
+      #expect(!text.contains("answered nothing"), "\(text)")
     }
   }
 
@@ -929,11 +930,11 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
     try withFakeDocker(script) { folder, environment in
       let (_, text) = try oneGate("test", "--all", in: folder, environment: environment)
       #expect(
-        text.asOneLog.contains(" reads Swift's libraries from this machine ("), "\(text.asOneLog)")
-      #expect(text.asOneLog.contains("is not deleted: No such container"), "\(text.asOneLog)")
-      #expect(text.asOneLog.contains("is not deleted: image is being used"), "\(text.asOneLog)")
+        text.contains(" reads Swift's libraries from this machine ("), "\(text)")
+      #expect(text.contains("is not deleted: No such container"), "\(text)")
+      #expect(text.contains("is not deleted: image is being used"), "\(text)")
       // not of a folder: those are the machine's own, where a run that was killed may have left one for this to delete
-      #expect(!text.asOneLog.contains("gate: deleted the "), "\(text.asOneLog)")
+      #expect(!text.contains("gate: deleted the "), "\(text)")
     }
   }
 #endif
@@ -949,11 +950,11 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
       let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
       let (end, text) = try oneGate(
         "reads", in: folder, environment: ["PATH": "\(programs):\(path)"])
-      #expect(end == .exited(69), "\(text.asOneLog)")
+      #expect(end == .exited(69), "\(text)")
       #expect(
-        text.asOneLog.contains("strace --version ended with exit status 3, so it ran no step: "),
-        "\(text.asOneLog)")
-      #expect(text.asOneLog.contains("cannot load a library"), "\(text.asOneLog)")
+        text.contains("strace --version ended with exit status 3, so it ran no step: "),
+        "\(text)")
+      #expect(text.contains("cannot load a library"), "\(text)")
     }
   }
 #endif

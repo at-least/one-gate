@@ -85,6 +85,27 @@ private func isThere(_ path: String) -> Bool { FileManager.default.fileExists(at
   }
 }
 
+/// What macOS guards is told once, and a subcommand that has nowhere to tell it did not: the next gate does. Here what a
+/// removal on macOS answers is given, as no other system guards anything.
+@Test func whatMacOSGuardsIsNotedAsToldWhereItWasToldAlone() throws {
+  try inFolder { folder in
+    let files = try FilesOfTheRuns(in: PlacesOfARun(temporary: "\(folder)/T", cache: nil))
+    defer { close(files.descriptor) }
+    func isNotedAsTold(_ say: ((String) -> Void)?) throws -> Bool {
+      let its = try files.newFolder()
+      defer { close(its.lock) }
+      tell(of: .success(.guarded("it is guarded")), its, of: files, say: say)
+      let noted = try String(contentsOfFile: "\(files.path)/\(its.name)", encoding: .utf8)
+      return noted.hasSuffix("\ntold\n")
+    }
+    var said: [String] = []
+    #expect(try isNotedAsTold { said.append($0) })
+    try #require(said.count == 1, "\(said)")
+    #expect(said[0].contains(": it is guarded: this is told once"), "\(said)")
+    #expect(try !isNotedAsTold(nil))
+  }
+}
+
 /// The system makes the one in the cache folder again for the next program that asks, and the run would leave that. The
 /// step that removed it fails, and the next is refused by its name.
 @Test(arguments: [false, true])

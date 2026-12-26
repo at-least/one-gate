@@ -36,14 +36,14 @@ package func runOnASimulator(
   } catch {
     try refuseIfInterrupted()
     guard let ended else { throw error }
-    throw Refused("\(named(program)) had ended with \(ended) before this: \(error)")
+    throw Refused("\(named(program)) had ended with \(ended.whatHappened) before this: \(error)")
   }
   switch end {
   case .exited(let status): return status
   case .signaled(let signal): return 128 + signal
-  case .stopped(let seconds):
+  case .stoppedByThisProcess(let stop):
     throw Refused(
-      "\(program.joined(separator: " ")) ran for \(seconds) s and was ended, with all it started: one-gate simulator gives "
+      "\(program.joined(separator: " ")) ended with \(stop.whatHappened): one-gate simulator gives "
         + "a program no longer, so split it, or end what it waited for")
   }
 }

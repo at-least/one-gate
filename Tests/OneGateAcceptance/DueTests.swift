@@ -59,14 +59,14 @@ private func memoryHeld(ofAMainOf commits: Int, itsFirstPassed: Bool) throws -> 
         try git(["notes", "--ref=\(ref)", "add", "--message", note, first], in: origin)
       }
     }
-    let ran = try attempt(
+    let ran = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "due", "--each", "\(folder)/clones"], in: folder)
-    try #require(ran.end == .exited(0), "\(ran.text.asOneLog)")
+    try #require(ran.end == .exited(0), "\(ran.log)")
     let last = itsFirstPassed ? first : "none"
-    try #require(ran.text.asOneLog.contains(#""lastPassed":"\#(last)""#), "\(ran.text.asOneLog)")
-    let said = try #require(ran.text.asOneLog.split(separator: "\n").last)
+    try #require(ran.log.contains(#""lastPassed":"\#(last)""#), "\(ran.log)")
+    let said = try #require(ran.log.split(separator: "\n").last)
     held = try #require(
-      Int(said.replacing("held at most ", with: "", maxReplacements: 1)), "\(ran.text.asOneLog)")
+      Int(said.replacing("held at most ", with: "", maxReplacements: 1)), "\(ran.log)")
   }
   return held
 }
@@ -123,20 +123,20 @@ func theMemoryOfALookAtWhatIsDueDoesNotFollowMainsLength(itsFirstPassed: Bool) t
     try note(
       "-- Linux\none-gate test --all --note --unattended, OneGate 0.45.1\ngate: failed at src/unit",
       "gate-failed", on: failed)
-    let ran = try attempt(
+    let ran = try attemptInOneLog(
       ["\(try folderOfOneGate())/one-gate", "due", "--each", "\(folder)/clones"], in: folder)
-    #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
-    #expect(ran.text.asOneLog.contains(#""lastPassed":"\#(first)""#), "\(ran.text.asOneLog)")
-    let lines = ran.text.asOneLog.split(separator: "\n")
+    #expect(ran.end == .exited(0), "\(ran.log)")
+    #expect(ran.log.contains(#""lastPassed":"\#(first)""#), "\(ran.log)")
+    let lines = ran.log.split(separator: "\n")
     for (commit, told) in [
       (failed, #""failedOnOwnMachine":"failed at src/unit""#),
       (undecided, #""undecidedOnOwnMachine":"failed at src/late""#),
     ] {
       #expect(
         lines.contains { $0.contains(told) && $0.contains(#""commit":"\#(commit)""#) },
-        "\(told): \(ran.text.asOneLog)")
+        "\(told): \(ran.log)")
     }
-    #expect(!ran.text.asOneLog.contains(#""run":"one-gate reads"#), "\(ran.text.asOneLog)")
+    #expect(!ran.log.contains(#""run":"one-gate reads"#), "\(ran.log)")
   }
 }
 
@@ -154,17 +154,17 @@ func theMemoryOfALookAtWhatIsDueDoesNotFollowMainsLength(itsFirstPassed: Bool) t
           "-- Linux\none-gate test --all --note --unattended, OneGate 0.45.1\ngate: failed at \(step)",
           commit,
         ], in: origin)
-      let ran = try attempt(
+      let ran = try attemptInOneLog(
         ["\(try folderOfOneGate())/one-gate", "due", "--each", "\(folder)/clones"], in: folder)
-      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
-      let failures = ran.text.asOneLog.split(separator: "\n").filter {
+      #expect(ran.end == .exited(0), "\(ran.log)")
+      let failures = ran.log.split(separator: "\n").filter {
         $0.contains(#""failedOnOwnMachine""#)
       }
-      #expect(failures.count == 1, "\(ran.text.asOneLog)")
+      #expect(failures.count == 1, "\(ran.log)")
       #expect(
         failures.first?.contains(
           #""commit":"\#(commit)","failedOnOwnMachine":"failed at \#(step)""#)
-          == true, "\(ran.text.asOneLog)")
+          == true, "\(ran.log)")
     }
   }
 }
@@ -175,9 +175,9 @@ func aFolderOfClonesThatIsNoFolderIsRefusedWithWhatIsWanted(command: [String], p
 {
   try inFolder { folder in
     try write(["file": ""], in: folder)
-    let ran = try attempt(
+    let ran = try attemptInOneLog(
       ["\(try folderOfOneGate())/one-gate"] + command + ["--each", path], in: folder)
-    let text = ran.text.asOneLog
+    let text = ran.log
     let called = "one-gate \(command.joined(separator: " ")) --each"
     #expect(ran.end == .exited(1), "\(text)")
     #expect(
@@ -201,9 +201,9 @@ func aFolderOfClonesThatMayNotBeReadIsToldInTheSystemsWords(command: String) thr
     defer {
       try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: closed)
     }
-    let ran = try attempt(
+    let ran = try attemptInOneLog(
       ["\(try folderOfOneGate())/one-gate", command, "--each", closed], in: folder)
-    let text = ran.text.asOneLog
+    let text = ran.log
     #expect(ran.end == .exited(1), "\(text)")
     #expect(
       text.contains("/closed was not read, as the system answered Permission denied: "), "\(text)")
@@ -220,7 +220,7 @@ func aFolderOfClonesThatMayNotBeReadIsToldInTheSystemsWords(command: String) thr
     try FileManager.default.createDirectory(atPath: kept, withIntermediateDirectories: true)
     try Data([0x46, 0xE9, 0x0A]).write(to: URL(fileURLWithPath: "\(kept)/manifest"))
     let ran = try oneGate("shipped", "\(folder)/out", in: folder)
-    let text = ran.text.asOneLog
+    let text = ran.log
     #expect(ran.end == .exited(1), "\(text)")
     #expect(
       text.contains("the system gave an error OneGate has no refusal for, so it knows no fix"),

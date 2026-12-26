@@ -173,6 +173,17 @@ private let whatIsRemovedByWhoHasTheRight =
 private func remove(
   _ its: FilesOfTheRuns.Held, of files: FilesOfTheRuns, say: ((String) -> Void)?
 ) {
+  tell(
+    of: Result { try files.remove(its.name, its.folders.all.map(\.identity)) }, its, of: files,
+    say: say)
+}
+
+/// Tells what became of this run's folder, which was to be `removed`. Without `say` that is told in a signal's last line alone,
+/// so where no signal came of what macOS guards nothing is told, nor noted as told: the next `one-gate test` tells it.
+func tell(
+  of removed: Result<FilesOfTheRuns.Removed, any Error>, _ its: FilesOfTheRuns.Held,
+  of files: FilesOfTheRuns, say: ((String) -> Void)?
+) {
   let folder = its.folders.temporary.path
   func tell(left: String, later: String = "") {
     guard let say else { return tellOfTheEnd(left: left) }
@@ -183,11 +194,12 @@ private func remove(
     }
   }
   do {
-    switch try files.remove(its.name, its.folders.all.map(\.identity)) {
+    switch try removed.get() {
     case .gone: tellOfTheEnd(deleted: "the run's temporary folder \(folder)")
     case .kept: break
     case .another(let paths): tell(left: saidOfOthers(at: paths))
     case .guarded(let why):
+      if say == nil, interruptingSignal == nil { return }
       try files.noteAsTold(its.name)
       tell(
         left: "the run's temporary folder \(folder), which cannot be removed whole: \(why)",
@@ -418,7 +430,7 @@ struct FilesOfTheRuns {
     var (begun, removed) = (0, 0)
     do {
       try eachName(inFolderOf: descriptor) { bytes in
-        if isInterrupted { return false }
+        if interruptingSignal != nil { return false }
         let name = text(ofName: bytes)
         // another program's file there is no run's
         guard FolderOfTheRun.isAName(name) else { return true }

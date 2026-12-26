@@ -97,7 +97,7 @@ package func inOneTurnForSimulators<Result>(
         + "whose id \(udidWord) stands for in the step's words and in those after -- of one-gate simulator, and start "
         + "no one-gate simulator inside. Work that needs another simulator is a step of its own")
   }
-  guard try attempt(["xcrun", "--find", "simctl"]).end == .exited(0) else {
+  guard try attemptInOneLog(["xcrun", "--find", "simctl"]).end == .exited(0) else {
     try refuseIfInterrupted()
     throw Refused(
       "this Mac's developer folder has no simctl, as the command line tools alone have none: install Xcode, then run "
@@ -273,7 +273,7 @@ private func deleteHalfMade(heldIn holds: String, say: (Line) -> Void) throws {
   let half = Set(try listedSimulators(say: say).map(\.name)).filter {
     $0.hasPrefix(settledSimulatorPrefix) && $0.hasSuffix(halfMadeSuffix)
   }
-  for name in half.sorted() where !isInterrupted {
+  for name in half.sorted() where interruptingSignal == nil {
     // one held is being made by a running gate
     guard let hold = try SimulatorHold("\(holds)/\(name.dropLast(halfMadeSuffix.count))") else {
       continue
@@ -433,28 +433,24 @@ private func deviceTool(
     let all = ["xcrun", "simctl"] + words
     let bound = given ?? (words.first == "clone" ? cloneBound : deviceToolBound)
     let unsaid = min(secondsUnsaid, bound)
+    let isOfTheCleanup = atASignal == .runsAsCleanup
+    if isOfTheCleanup { try refuseACleanupWithNoTimeLeft(all) }
     let running = try Running(
-      starting: all, output: .file(output), errors: .file(errors), atASignal: atASignal)
-    started()
-    let end: End
-    var mayStillRun = ""
-    switch try running.wait(upTo: Double(unsaid)) {
-    case .ended(let ended): end = ended
-    case .running(let still):
+      starting: all, output: .file(output), errors: .file(errors),
+      endingWithin: isOfTheCleanup ? timeACleanupHasToEnd : Running.timeToEnd, atASignal: atASignal,
+      begun: started)
+    var isSaid = false
+    let end = try running.waitInTurns(stoppingAfter: .seconds(bound)) { ran in
+      guard !isSaid, ran >= .seconds(unsaid) else { return }
+      isSaid = true
       say(
         .passed(
           "simulator: \(all.joined(separator: " ")) has run for \(unsaid)s and is waited for, at most \(bound)s"
         ))
-      // stopped at the bound said above, counted from the start, not from this second wait
-      let (rest, refused) = try still.waitTellingWhatMayStillRun(stoppingAfter: bound - unsaid)
-      end = if case .stopped = rest { .stopped(after: bound) } else { rest }
-      if let refused {
-        mayStillRun = "\nof its second wait, after the first of \(unsaid)s: \(refused)"
-      }
     }
     guard end == .exited(0) else {
       let hung =
-        if case .stopped = end {
+        if case .stoppedByThisProcess = end {
           ": \(whySimctlHangs(atASignal: atASignal, say: say))"
         } else { "" }
       // how it ended is told also where no file is left to open its words with
@@ -463,7 +459,7 @@ private func deviceTool(
         wrote = "what simctl wrote as its errors cannot be read: \(error)"
       }
       throw Refused(
-        "\(wrote)\n\(all.joined(separator: " ")) ended with \(end)\(hung)\(mayStillRun)", end: end)
+        "\(wrote)\n\(all.joined(separator: " ")) ended with \(end.whatHappened)\(hung)", end: end)
     }
     return try printed(by: all, to: output, whichEndedWith: end)
   }
@@ -488,7 +484,7 @@ private func made(
 func isAnAnswer(_ end: End?) -> Bool {
   switch end {
   case .exited: true
-  case .signaled, .stopped, nil: false
+  case .signaled, .stoppedByThisProcess, nil: false
   }
 }
 
@@ -551,6 +547,8 @@ func deleteAll(
       last += "\nno further try is made, as \(attempt) took \(seconds(since: began))s"
       break
     }
+    // the last try's words say what else kept it, or that no time was left for one
+    if attempt > 0, (try? refuseACleanupWithNoTimeLeft(["xcrun", "simctl"])) == nil { break }
     if attempt > 1 { sleep(1) }
     do {
       let there = try listedSimulators(
@@ -605,7 +603,7 @@ private func delete(
   }
   var (wasThere, left) = deleteAll(named: name, say: say)
   // the service may end the making that a signal took simctl from
-  for _ in 0..<5 where isInterrupted && !wasThere && left == nil && mayCome {
+  for _ in 0..<5 where interruptingSignal != nil && !wasThere && left == nil && mayCome {
     sleep(1)
     (wasThere, left) = deleteAll(named: name, say: say)
   }
@@ -660,7 +658,7 @@ private func deleteAbandoned(heldIn holds: String, say: (Line) -> Void) {
   do throws(NotRead) { all = try names(inFolder: holds) } catch {
     return notLookedAt(holds, error.why)
   }
-  for name in all.sorted() where !isInterrupted {
+  for name in all.sorted() where interruptingSignal == nil {
     let hold: SimulatorHold
     do {
       // one held is a running gate's

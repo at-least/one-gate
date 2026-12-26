@@ -130,12 +130,12 @@ func reviewPlan(
   let root = try Repository(holding: folder).root
   let repository = try reviewedName(of: root)
   let fetched = try holdingTheRefsOfReviews(of: root, say: say) {
-    try attempt(
+    try attemptInOneLog(
       gitThatWritesRefs(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
   }
   guard fetched.end == .exited(0) else {
     throw Refused(
-      "git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text.asOneLog)); a plan is reviewed as origin "
+      "git fetch origin in \(root) ended with \(fetched.end.whatHappened): \(why(fetched.log)); a plan is reviewed as origin "
         + "holds it, so mend the fetch and run the command again")
   }
   let plan = try PlanToReview(given, in: root, of: repository)

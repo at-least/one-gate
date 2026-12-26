@@ -152,13 +152,14 @@ private func refuseWhatShellcheckReports(_ shell: [String], repository: String) 
       "--exclude=\(shellcheckLeftOut.joined(separator: ","))",
     ]
   let comments = try portions(of: shell.map(asAPath), after: words).flatMap { some in
-    let (end, output, errors) = try attemptWithErrorsApart(words + some, in: repository)
+    let (end, output, errors) = try attempt(words + some, in: repository)
     guard let start = output.firstIndex(of: "{"),
       let report = try? JSONDecoder().decode(Report.self, from: Data(output[start...].utf8)),
       !report.comments.isEmpty || end == .exited(0)
     else {
       throw Refused(
-        "\(output)\n\(errors)\nshellcheck ended with \(end) and no finding it reports as JSON")
+        "\(output)\n\(errors)\nshellcheck ended with \(end.whatHappened) and no finding it reports as JSON"
+      )
     }
     return report.comments
   }

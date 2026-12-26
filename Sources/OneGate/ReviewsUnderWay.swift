@@ -543,7 +543,7 @@ struct ReviewsUnderWay: Equatable {
     if let at = turns.firstIndex(of: turn) { turns.remove(at: at) }
     if let at = place(ofThePlanOf: turn) {
       plans[at].answers[reviewer] = end.answerOnAPlan
-      if end.answerOnAPlan == nil { plans[at].ofNoEnd.insert(reviewer) }
+      if end == .noEndCame { plans[at].ofNoEnd.insert(reviewer) }
     }
     func leaveAlone(
       by one: String?, _ what: LeftAlone.What, for rest: TimeInterval,

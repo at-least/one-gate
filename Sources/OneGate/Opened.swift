@@ -283,15 +283,19 @@ func rootStraceCanTrace(in repository: Repository) throws -> String {
           + "strace it runs the steps under cannot start. Run one-gate reads outside of that, where nothing traces it: a "
           + "step of a gate does not run it, as one-gate reads traces every step itself")
     }
-    guard let (end, said) = try attemptWhereItIsFound(["strace", "--version"]) else {
+    let (end, said): (End, String)
+    do { (end, said) = try attemptInOneLog(["strace", "--version"]) } catch let refused as Refused
+      where refused.notOnThePath != nil
+    {
+      try refuseIfInterrupted()
       throw NotJudged(
         description: "one-gate reads needs strace on the PATH: sudo apt-get install strace")
     }
     guard end == .exited(0) else {
       throw NotJudged(
         description:
-          "one-gate reads runs the steps under strace, and strace --version ended with \(end), so it ran no step: mend the "
-          + "strace that command -v strace names, as what it printed says: \(why(said.asOneLog))")
+          "one-gate reads runs the steps under strace, and strace --version ended with \(end.whatHappened), so it ran no step: mend the "
+          + "strace that command -v strace names, as what it printed says: \(why(said))")
     }
     let root = try answer(["realpath", repository.root])
     if !isWrittenAsItIs(root) {
@@ -391,7 +395,7 @@ func refuseReadsThatMissAFile(
         let own = ended.flatMap { $0.ends.isEmpty ? nil : " (\($0.ends.joined(separator: "; ")))" }
         throw NotJudged(
           description:
-            "the run ended with \(end)\(own ?? "") before any test step ran, so no reads are judged: the lines above say "
+            "the run ended with \(end.whatHappened)\(own ?? "") before any test step ran, so no reads are judged: the lines above say "
             + "why, and one-gate test --all says whether it ends so untraced")
       }
       let size = try FileManager.default.attributesOfItem(atPath: log)[.size] as? Int ?? 0
@@ -413,7 +417,7 @@ func refuseReadsThatMissAFile(
         ended.map {
           $0.ends.filter { $0.hasPrefix("stopped at ") || $0.hasPrefix(TracedEnd.refused) }
         }
-        ?? ["ended with \(end)"]
+        ?? ["ended with \(end.whatHappened)"]
       if let ended, !ended.ends.isEmpty {
         say(
           .passed(
@@ -489,31 +493,44 @@ private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws
   ) throws -> (End, TracedEnd?) {
     var running = try Running(
       starting: words, in: folder, output: .ofThisProcess, errors: .ofThisProcess,
-      endingWithin: secondsAGateHasToEnd)
-    let limit = ContinuousClock.now + .seconds(3 * programBound)
+      endingWithin: timeAGateHasToEnd)
+    let limit = ContinuousClock.now + programTimeBound * 3
     while true {
       let ended = try TracedEnd.read(beside: noted)
       // the gate itself has only to exit then
-      switch try running.wait(upTo: ended == nil ? 0.5 : 5) {
+      switch try running.wait(upTo: ended == nil ? .milliseconds(500) : .seconds(5)) {
       case .ended(let end): return (end, try TracedEnd.read(beside: noted))
       case .running(let still):
         if let ended {
           // which holds a signal back until every process it traces is gone, and takes them with it (--kill-on-exit)
-          do { try still.killAlone() } catch let refused as Refused {
+          var mayStillRun: MayStillRun?
+          do { mayStillRun = try still.stopByAKill().mayStillRun } catch let refused as Refused
+            where refused.mayStillRun != nil
+          {
             try refuseIfInterrupted()
-            // the traced gate's end is known and stands: the system ends what strace traced, looked for or not
-            say(
-              .passed(
-                "gate: the processes could not be looked through as strace was ended. Nothing need be looked for, as strace's "
-                  + "--kill-on-exit ends all it traced: what follows says why they could not be, and its advice to look for "
-                  + "what may still run does not hold here: \(refused)"
-              ))
+            mayStillRun = refused.mayStillRun
           }
+          // the traced gate's end is known and stands
+          if let mayStillRun { say(.passed(saidOfStraceEnded(leaving: mayStillRun))) }
           return (.exited(ended.ends.isEmpty ? 0 : 1), ended)
         }
-        if ContinuousClock.now > limit { return (.stopped(after: 3 * programBound), nil) }
+        if ContinuousClock.now > limit { return (try still.stop().past(programTimeBound * 3), nil) }
         running = still
       }
     }
+  }
+
+  /// What is said where not all that strace had started is known to be ended, by the cause that it was. All that strace traces the
+  /// system ends with it (--kill-on-exit), so only what is known to be there still is to be looked at.
+  func saidOfStraceEnded(leaving mayStillRun: MayStillRun) -> String {
+    if !mayStillRun.groups.isEmpty { return "gate: strace was ended. \(mayStillRun)" }
+    let cause =
+      mayStillRun.isEndTakenElsewhere
+      ? "another wait of this process took strace's end before this one did"
+      : "the system's processes could not be read"
+        + (mayStillRun.notKnown.map { " (\($0.why))" } ?? "")
+    return
+      "gate: strace was ended, and what it had started was not looked for, as \(cause). Nothing need be looked for, as "
+      + "strace's --kill-on-exit ends all it traced"
   }
 #endif

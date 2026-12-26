@@ -296,7 +296,7 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
     try commit("of kite\r\nand\rreed\r\n", in: folder)
     let merged = try gitAttempt(["merge", "--quiet", "--no-commit", "side"], in: folder)
     // the conflict's status
-    try #require(merged.end == .exited(1), "\(merged.text.asOneLog)")
+    try #require(merged.end == .exited(1), "\(merged.log)")
     try write(["both": "1\n2\nof reed and kite\n", "reed.md": "kite\n"], in: folder)
     try commit("merge", in: folder)
     try git(["rm", "--quiet", "kite.md"], in: folder)

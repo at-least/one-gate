@@ -5,7 +5,8 @@
 
   /// Whether this user may make a mount of its own, as one on Ubuntu may not.
   private let mayMount =
-    (try? attempt(["unshare", "--user", "--map-root-user", "--mount", "true"]).end) == .exited(0)
+    (try? attemptInOneLog(["unshare", "--user", "--map-root-user", "--mount", "true"]).end)
+    == .exited(0)
 
   /// What a killed run left holds a folder and a file of the same disk and a folder in memory, each mounted there: the next
   /// run removes all but them, says so, and neither touches what they hold nor its rights. Another subcommand than `test`
@@ -41,12 +42,12 @@
       let folder = try answer(["realpath", beside], in: repository)
       let its = "\(folder)/temporary/og-killed"
       let later = ": the next run of one-gate removes what then can be"
-      let ran = try attempt(
+      let ran = try attemptInOneLog(
         [
           "unshare", "--user", "--map-root-user", "--mount", "sh", "-c", script, "sh",
           "\(folder)/machines", its, "\(folder)/temporary", try programUnderTest(),
         ], in: repository)
-      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(ran.end == .exited(0), "\(ran.log)")
       for said in [
         "\(its)/bound: a mount, of which nothing is removed: umount '\(its)/bound'",
         "\(its)/deep/memory: a mount, of which nothing is removed: umount '\(its)/deep/memory'",
@@ -57,7 +58,7 @@
         later, "removed 1 temporary folder of runs that have ended",
         "then [\(folder)/temporary: one-gate-runs-0  \(folder)/temporary/one-gate-runs-0: ]",
       ] {
-        #expect(ran.text.contains(said), "\(said): \(ran.text)")
+        #expect(ran.log.contains(said), "\(said): \(ran.log)")
       }
       #expect(try String(contentsOfFile: "\(folder)/machines/in/file", encoding: .utf8) == "kept")
       // else the test's own folder could not be deleted
@@ -89,17 +90,17 @@
         """
       let folder = try answer(["realpath", beside], in: repository)
       let its = "\(folder)/temporary/og-killed"
-      let ran = try attempt(
+      let ran = try attemptInOneLog(
         [
           "unshare", "--user", "--map-root-user", "--mount", "sh", "-c", script, "sh", its,
           "\(folder)/temporary", try programUnderTest(),
         ], in: repository)
-      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(ran.end == .exited(0), "\(ran.log)")
       for said in [
         "\(its)/mounted: a mount, of which nothing is removed: umount '\(its)/mounted'",
         "left [2200] beside [mounted] file [kept]",
       ] {
-        #expect(ran.text.contains(said), "\(said): \(ran.text)")
+        #expect(ran.log.contains(said), "\(said): \(ran.log)")
       }
     }
   }
@@ -129,19 +130,19 @@
           "\(temporary)/one-gate-runs-\(getuid())",
         ],
         output: .ofThisProcess, errors: .ofThisProcess)
-      let ran = try attempt(
+      let ran = try attemptInOneLog(
         [try programUnderTest(), "test"], in: repository,
         environment: .ofThisProcess(adding: ["TMPDIR": temporary]))
       for file in ["a", "b"] {
         #expect(
-          ran.text.contains(
+          ran.log.contains(
             "\(its)/roots/\(file): Permission denied, as it is the user's of number 0; "),
-          "\(ran.text)")
+          "\(ran.log)")
       }
       #expect(
-        ran.text.contains("; once nothing is mounted in it, sudo rm -rf '\(its)' removes it"),
-        "\(ran.text)")
-      #expect(ran.text.components(separatedBy: "sudo rm -rf").count == 2, "\(ran.text)")
+        ran.log.contains("; once nothing is mounted in it, sudo rm -rf '\(its)' removes it"),
+        "\(ran.log)")
+      #expect(ran.log.components(separatedBy: "sudo rm -rf").count == 2, "\(ran.log)")
     }
   }
 #endif

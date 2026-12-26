@@ -250,32 +250,26 @@ private final class QuotesEscaped: SyntaxVisitor {
     return .visitChildren
   }
 
-  /// Whether the syntax tells that it is a String or a Substring: `self` in an extension of one, or a name that a
-  /// function or a closure around it, or the file itself, declares once where the loop sees it, with its type written or a
-  /// literal given.
+  /// Whether the syntax tells that it is a String or a Substring: `self` in an extension of one, or a name whose innermost
+  /// declaration that stands where the loop does, in the functions and closures around it or in the file itself, has its type
+  /// written or a literal given.
   private func isAText(_ expression: ExprSyntax) -> Bool {
     guard let name = expression.as(DeclReferenceExprSyntax.self)?.baseName.text else {
       return false
     }
-    var above = expression.parent
-    while let here = above {
-      above = here.parent
+    var inside = Syntax(expression)
+    while let here = inside.parent {
       if name == "self" {
         if let extended = here.as(ExtensionDeclSyntax.self)?.extendedType {
           return textTypes.contains(chainOnOneLine(extended))
         }
         if here.asProtocol((any DeclGroupSyntax).self) != nil { return false }
-        continue
+      } else {
+        if here.is(MemberBlockSyntax.self) { return false }
+        let areTexts = Declarations(of: name).nearest(in: here, seenFrom: inside)
+        if !areTexts.isEmpty { return areTexts.allSatisfy { $0 } }
       }
-      if here.is(MemberBlockSyntax.self) { return false }
-      guard
-        here.is(FunctionDeclSyntax.self) || here.is(InitializerDeclSyntax.self)
-          || here.is(ClosureExprSyntax.self) || here.is(AccessorBlockSyntax.self)
-          || here.is(SourceFileSyntax.self)
-      else { continue }
-      let declarations = Declarations(of: name, seenFrom: expression)
-      declarations.walk(here)
-      if !declarations.areTexts.isEmpty { return declarations.areTexts == [true] }
+      inside = here
     }
     return false
   }
@@ -285,72 +279,165 @@ private let textTypes: Set = [
   "String", "Substring", "Swift.String", "Swift.Substring", "StringProtocol", "some StringProtocol",
 ]
 
-/// Each declaration of a name within a node that a loop over `looped` sees, and whether it is seen to be of a text: none
-/// that stands in a function, a type or a block beside the loop.
-private final class Declarations: SyntaxAnyVisitor {
-  private(set) var areTexts: [Bool] = []
+/// The declarations of a name, each by whether it is seen to be of a text.
+private struct Declarations {
   private let name: String
-  private let looped: AbsolutePosition
-  /// All that the loop stands in.
-  private let around: Set<SyntaxIdentifier>
 
-  init(of name: String, seenFrom looped: ExprSyntax) {
-    self.name = name
-    self.looped = looped.position
-    around = Set(sequence(first: Syntax(looped), next: \.parent).map(\.id))
-    super.init(viewMode: .sourceAccurate)
+  init(of name: String) { self.name = name }
+
+  /// The nearest that `here` itself gives to its child `inside`, none where only what is around `here` may give one: a
+  /// variable stands behind its declaration, what a condition binds in the conditions after it and in the branch that they
+  /// open, and a parameter in the body. They are several where `#if` tells one or another.
+  func nearest(in here: Syntax, seenFrom inside: Syntax) -> [Bool] {
+    func inBody(_ body: (some SyntaxProtocol)?, _ declared: @autoclosure () -> [Bool]) -> [Bool] {
+      body.map { $0.id == inside.id } == true ? declared() : []
+    }
+    if let statements = here.as(CodeBlockItemListSyntax.self) {
+      // one of the file itself is seen in all of it, and Swift takes the name of another for that of what is around it up to
+      // there
+      let isTheFiles = around(here).is(SourceFileSyntax.self)
+      return last(of: isTheFiles ? statements[...] : statements.prefix { $0.id != inside.id }) {
+        given(by: $0)
+      }
+    }
+    if let conditions = here.as(ConditionElementListSyntax.self) {
+      return last(of: conditions.prefix { $0.id != inside.id }) { bound(by: $0) }
+    }
+    if let bindings = here.as(PatternBindingListSyntax.self) {
+      return last(of: bindings.prefix { $0.id != inside.id }) { declared(by: $0) }
+    }
+    if let one = here.as(IfExprSyntax.self) {
+      return inBody(one.body, last(of: one.conditions) { bound(by: $0) })
+    }
+    if let one = here.as(WhileStmtSyntax.self) {
+      return inBody(one.body, last(of: one.conditions) { bound(by: $0) })
+    }
+    if let one = here.as(ForStmtSyntax.self) {
+      let element = named(in: one.pattern, one.typeAnnotation?.type)
+      return inBody(one.body, element) + inBody(one.whereClause, element)
+    }
+    if let one = here.as(SwitchCaseSyntax.self) {
+      guard case .case(let label) = one.label else { return [] }
+      return inBody(one.statements, label.caseItems.flatMap { named(in: $0.pattern) })
+    }
+    if let one = here.as(SwitchCaseItemSyntax.self) {
+      return inBody(one.whereClause, named(in: one.pattern))
+    }
+    if let one = here.as(CatchClauseSyntax.self) {
+      return inBody(
+        one.body, one.catchItems.flatMap { item in item.pattern.map { named(in: $0) } ?? [] })
+    }
+    if let one = here.as(CatchItemSyntax.self), let pattern = one.pattern {
+      return inBody(one.whereClause, named(in: pattern))
+    }
+    if let one = here.as(FunctionDeclSyntax.self) {
+      return inBody(one.body, parameters(one.signature.parameterClause))
+    }
+    if let one = here.as(InitializerDeclSyntax.self) {
+      return inBody(one.body, parameters(one.signature.parameterClause))
+    }
+    if let one = here.as(AccessorDeclSyntax.self) {
+      // its type is written elsewhere
+      return inBody(one.body, one.parameters?.name.text == name ? [false] : [])
+    }
+    if let one = here.as(ClosureExprSyntax.self), let signature = one.signature {
+      return inBody(one.statements, given(by: signature))
+    }
+    return []
   }
 
-  /// Whether what is declared in it is seen in it alone.
-  private func isAScope(_ node: Syntax) -> Bool {
-    node.is(FunctionDeclSyntax.self) || node.is(InitializerDeclSyntax.self)
-      || node.is(ClosureExprSyntax.self) || node.is(AccessorBlockSyntax.self)
-      || node.is(MemberBlockSyntax.self) || node.is(CodeBlockSyntax.self)
-      || node.is(SwitchCaseSyntax.self) || node.is(CatchClauseSyntax.self)
-      || node.is(IfExprSyntax.self) || node.is(ForStmtSyntax.self) || node.is(WhileStmtSyntax.self)
+  /// What holds the statements, whatever `#if` they stand in.
+  private func around(_ statements: Syntax) -> Syntax {
+    guard let holding = statements.parent else { return statements }
+    return holding.is(IfConfigClauseSyntax.self) || holding.is(IfConfigClauseListSyntax.self)
+      || holding.is(IfConfigDeclSyntax.self) || holding.is(CodeBlockItemSyntax.self)
+      || holding.is(CodeBlockItemListSyntax.self)
+      ? around(holding) : holding
   }
 
-  override func visitAny(_ node: Syntax) -> SyntaxVisitorContinueKind {
-    isAScope(node) && !around.contains(node.id) ? .skipChildren : .visitChildren
+  private func last<Items: BidirectionalCollection>(
+    of items: Items, _ areTexts: (Items.Element) -> [Bool]
+  ) -> [Bool] {
+    for item in items.reversed() {
+      let declared = areTexts(item)
+      if !declared.isEmpty { return declared }
+    }
+    return []
   }
 
-  /// Whether it is a variable's of a function or a closure, declared behind the loop: up to there Swift takes the name for
-  /// that of another, and one of the file itself is seen in all of it.
-  private func isDeclaredTooLate(_ node: IdentifierPatternSyntax) -> Bool {
-    node.position > looped
-      && sequence(first: Syntax(node), next: \.parent).contains(where: isAScope)
+  /// Those of a statement that stand behind it.
+  private func given(by statement: CodeBlockItemSyntax) -> [Bool] {
+    if let variable = statement.item.as(VariableDeclSyntax.self) {
+      return last(of: variable.bindings) { declared(by: $0) }
+    }
+    if let one = statement.item.as(GuardStmtSyntax.self) {
+      return last(of: one.conditions) { bound(by: $0) }
+    }
+    if let either = statement.item.as(IfConfigDeclSyntax.self) {
+      return either.clauses.flatMap { clause -> [Bool] in
+        guard case .statements(let statements)? = clause.elements else { return [] }
+        return last(of: statements) { given(by: $0) }
+      }
+    }
+    return []
   }
 
-  private func add(_ declared: TokenSyntax, _ type: TypeSyntax?) {
-    guard declared.text == name else { return }
+  private func declared(by binding: PatternBindingSyntax) -> [Bool] {
+    named(in: binding.pattern, binding.typeAnnotation?.type, binding.initializer?.value)
+  }
+
+  private func bound(by condition: ConditionElementSyntax) -> [Bool] {
+    switch condition.condition {
+    case .optionalBinding(let one): named(in: one.pattern, one.typeAnnotation?.type)
+    case .matchingPattern(let one): named(in: one.pattern)
+    default: []
+    }
+  }
+
+  private func parameters(_ clause: FunctionParameterClauseSyntax) -> [Bool] {
+    clause.parameters.filter { ($0.secondName ?? $0.firstName).text == name }.map {
+      $0.ellipsis == nil && isAText($0.type)
+    }
+  }
+
+  /// The parameters of a closure, or else what it captures by a value of its own.
+  private func given(by signature: ClosureSignatureSyntax) -> [Bool] {
+    let parameters: [Bool] =
+      switch signature.parameterClause {
+      case .simpleInput(let names)?: names.filter { $0.name.text == name }.map { _ in false }
+      case .parameterClause(let clause)?:
+        clause.parameters.filter { ($0.secondName ?? $0.firstName).text == name }.map {
+          isAText($0.type)
+        }
+      case nil: []
+      }
+    if !parameters.isEmpty { return parameters }
+    return (signature.capture?.items.map { $0 } ?? []).compactMap { item in
+      guard item.name.text == name, let value = item.initializer?.value else { return nil }
+      return value.is(StringLiteralExprSyntax.self)
+    }
+  }
+
+  /// Whether `pattern` is the name, or holds it, as one that takes a value apart, which says nothing of its type.
+  private func named(
+    in pattern: PatternSyntax, _ type: TypeSyntax? = nil, _ value: ExprSyntax? = nil
+  ) -> [Bool] {
+    if let one = pattern.as(IdentifierPatternSyntax.self) {
+      guard one.identifier.text == name else { return [] }
+      return [type.map { isAText($0) } ?? (value?.is(StringLiteralExprSyntax.self) == true)]
+    }
+    return isBound(in: Syntax(pattern)) ? [false] : []
+  }
+
+  private func isBound(in node: Syntax) -> Bool {
+    node.as(IdentifierPatternSyntax.self)?.identifier.text == name
+      || node.children(viewMode: .sourceAccurate).contains { isBound(in: $0) }
+  }
+
+  private func isAText(_ type: TypeSyntax?) -> Bool {
     // inout, borrowing and their like stand before the type
     let bare = type?.as(AttributedTypeSyntax.self)?.baseType ?? type
-    areTexts.append(bare.map { textTypes.contains(chainOnOneLine($0)) } ?? false)
-  }
-
-  override func visit(_ node: IdentifierPatternSyntax) -> SyntaxVisitorContinueKind {
-    if isDeclaredTooLate(node) { return .visitChildren }
-    let binding = node.parent?.as(PatternBindingSyntax.self)
-    if node.identifier.text == name, binding?.typeAnnotation == nil,
-      binding?.initializer?.value.is(StringLiteralExprSyntax.self) == true
-    {
-      areTexts.append(true)
-    } else {
-      add(node.identifier, binding?.typeAnnotation?.type)
-    }
-    return .visitChildren
-  }
-  override func visit(_ node: FunctionParameterSyntax) -> SyntaxVisitorContinueKind {
-    add(node.secondName ?? node.firstName, node.ellipsis == nil ? node.type : nil)
-    return .visitChildren
-  }
-  override func visit(_ node: ClosureParameterSyntax) -> SyntaxVisitorContinueKind {
-    add(node.secondName ?? node.firstName, node.type)
-    return .visitChildren
-  }
-  override func visit(_ node: ClosureShorthandParameterSyntax) -> SyntaxVisitorContinueKind {
-    add(node.name, nil)
-    return .visitChildren
+    return bare.map { textTypes.contains(chainOnOneLine($0)) } ?? false
   }
 }
 

@@ -815,6 +815,21 @@ import Testing
 }
 
 /// The memory held by what passes on the lines of a program that prints `script`, whose lines and bytes are counted.
+#if os(Linux)
+  /// The system may refuse a start once the program runs, as this process cannot be given its score back. The program may have
+  /// done its work by then: the message may be sent, and is not to be told again, and the review that was given may be made.
+  @Test func aProgramWhoseStartIsRefusedOnceItRunsIsTakenForOneThatHasBegun() throws {
+    let (end, text) = try attemptInOneLog(
+      [try besideTheTests("interrupted-gate"), "starts-refused-once-the-program-runs"],
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(0), "\(text)")
+    let why =
+      "sleep 900 was started and is ended again, and may have done some of its work by then: "
+    #expect(text.contains("told: notKnown(why: \"\(why)"), "\(text)")
+    #expect(text.contains("passed on: had begun: \(why)"), "\(text)")
+  }
+#endif
+
 private func memoryHeld(passingOn script: String, lines: Int, bytes: Int) throws -> Int {
   let text = try answer([
     try besideTheTests("interrupted-gate"), "passed-on", "600", "10", "sh", "-c", script,

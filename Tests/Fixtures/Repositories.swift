@@ -33,8 +33,8 @@ public func gitAnswer(_ words: [String], in folder: String) throws -> String {
 /// How a git ended that is to stop with work left, as at a conflict.
 package func gitAttempt(
   _ words: [String], in folder: String
-) throws -> (end: End, text: OutputAndErrors) {
-  try attempt(gitWords(words, in: folder), in: folder)
+) throws -> (end: End, log: String) {
+  try attemptInOneLog(gitWords(words, in: folder), in: folder)
 }
 
 private func gitWords(_ words: [String], in folder: String) -> [String] {

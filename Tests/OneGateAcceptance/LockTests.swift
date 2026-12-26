@@ -198,11 +198,11 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
     #expect(
       said(in: "\(folder)/third").contains("; 3 others wait before this run. "),
       "\(said(in: "\(folder)/third"))")
-    try killed.killAlone()
+    _ = try killed.stopByAKill()
     #expect(flock(held, LOCK_UN) == 0)
-    #expect(try first.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(0))
-    #expect(try second.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(0))
-    #expect(try third.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(0))
+    #expect(try first.wait(stoppingAfter: .seconds(secondsUntilATestGivesUp)) == .exited(0))
+    #expect(try second.wait(stoppingAfter: .seconds(secondsUntilATestGivesUp)) == .exited(0))
+    #expect(try third.wait(stoppingAfter: .seconds(secondsUntilATestGivesUp)) == .exited(0))
     #expect(said(in: "\(folder)/took") == "first\nsecond\nthird\n")
   }
 }
@@ -234,15 +234,15 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
     let second = try begin("second")
     let third = try begin("third")
     #expect(flock(held, LOCK_UN) == 0)
-    #expect(try second.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(0))
+    #expect(try second.wait(stoppingAfter: .seconds(secondsUntilATestGivesUp)) == .exited(0))
     #expect(said(in: "\(folder)/took").hasPrefix("second\n"))
     #expect(
       said(in: "\(folder)/second").contains(
         "one that began to wait before this run is passed over"),
       "\(said(in: "\(folder)/second"))")
     #expect(kill(process, SIGCONT) == 0)
-    #expect(try first.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(0))
-    #expect(try third.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(0))
+    #expect(try first.wait(stoppingAfter: .seconds(secondsUntilATestGivesUp)) == .exited(0))
+    #expect(try third.wait(stoppingAfter: .seconds(secondsUntilATestGivesUp)) == .exited(0))
     #expect(
       Set(said(in: "\(folder)/took").split(separator: "\n")) == ["first", "second", "third"])
   }
@@ -301,11 +301,11 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
   try inFolder { folder in
     let held = try takeTheLock("\(folder)/kite.lock")
     defer { close(held) }
-    let (end, said) = try attempt(
+    let (end, said) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "signalled-as-it-waits", "\(folder)/kite.lock"],
-      stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(128 + SIGTERM), "\(said.asOneLog)")
-    let last = try #require(said.asOneLog.split(separator: "\n").last)
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(128 + SIGTERM), "\(said)")
+    let last = try #require(said.split(separator: "\n").last)
     #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(last)")
     #expect(last.contains(" s into the wait for the kite. "), "\(last)")
   }
@@ -351,9 +351,9 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
       wait $pid
       """
     let said = "\(folder)/said"
-    let (end, _) = try attempt(
+    let (end, _) = try attemptInOneLog(
       ["bash", "-c", script, "bash", try besideTheTests("interrupted-gate"), name, said],
-      stoppingAfter: secondsUntilATestGivesUp)
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
     #expect(
       end == .exited(128 + SIGTERM),
       "\((try? String(contentsOfFile: said, encoding: .utf8)) ?? "")")

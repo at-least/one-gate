@@ -67,7 +67,7 @@ import Testing
       #expect(
         text.contains(
           "port/ went from \"not-reviewed\" in \(opened.prefix(12)) and is read whole as it stood there: 3 of 3 parts "
-            + "open, the next due at "), "\(text)")
+            + "open, the next due for fake at "), "\(text)")
       #expect(try reviewed.promptGiven()?.contains("/review/part") == false)
       #expect(try reviewed.parts(on: opened) == [])
 
@@ -330,7 +330,7 @@ import Testing
         "waiting", "--each", reviewed.folder, by: readsItsPart)
       #expect(end == .exited(0), "\(text)")
       #expect(try reviewed.parts(on: opened) == [], "\(text)")
-      #expect(text.contains("1 of 1 part open, the next due at "), "\(text)")
+      #expect(text.contains("1 of 1 part open, the next due for fake at "), "\(text)")
     }
   }
 

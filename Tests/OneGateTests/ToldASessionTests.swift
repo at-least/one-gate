@@ -15,20 +15,21 @@ import Testing
       "not known: ended with exit status 75: no answer yet: see the inbox"
     ),
     ("echo 'broken pipe'; exit 255", "not known: ended with exit status 255: broken pipe"),
-    ("echo 'on its way'; kill -9 $$", "not known: ended with signal 9: on its way"),
+    ("echo 'on its way'; kill -9 $$", "not known: ended with signal 9 (SIGKILL): on its way"),
   ])
 func aMessageCountsAsNotSentOnlyWhereNothingWasSent(program: String, known: String) throws {
-  #expect(said(ToldASession(by: ["sh", "-c", program], stoppingAfter: 600)) == known)
+  #expect(said(ToldASession(by: ["sh", "-c", program], stoppingAfter: .seconds(600))) == known)
 }
 
 /// The bound is over at once, before or after the shell has run its first line.
 @Test func aMessageWhoseProgramIsEndedByItsBoundMayHaveBeenSent() {
-  let told = said(ToldASession(by: ["sh", "-c", "exec sleep 900"], stoppingAfter: 0))
-  #expect(told.hasPrefix("not known: ended with \(End.stopped(after: 0))"), "\(told)")
+  let told = said(ToldASession(by: ["sh", "-c", "exec sleep 900"], stoppingAfter: .seconds(1)))
+  #expect(
+    told.hasPrefix("not known: ended with \(End.pastItsBound(of: 1).whatHappened)"), "\(told)")
 }
 
 @Test func aMessageWhoseProgramDidNotStartIsNotSent() {
-  let told = said(ToldASession(by: ["/none/tell"], stoppingAfter: 600))
+  let told = said(ToldASession(by: ["/none/tell"], stoppingAfter: .seconds(600)))
   #expect(told.hasPrefix("not sent: "), "\(told)")
 }
 

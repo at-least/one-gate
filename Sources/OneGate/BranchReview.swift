@@ -111,12 +111,12 @@ func rangeOfTheBranch(_ branch: String, in clone: String) throws -> NamedRange {
 /// have no history together.
 func mergeBases(_ one: String, _ other: String, in clone: String) throws -> [String] {
   let words = git(["merge-base", "--all", one, other])
-  let (end, commits, errors) = try attemptWithErrorsApart(words, in: clone)
+  let (end, commits, errors) = try attempt(words, in: clone)
   // git ends with 1 where there is none
   if end == .exited(1), commits.isEmpty, errors.isEmpty { return [] }
   guard end == .exited(0) else {
     throw Refused(
-      "\(OneGate.named(words)) in \(clone) ended with \(end): \(errors)\n\(try mendOfWhatIsLacking(in: clone))",
+      "\(OneGate.named(words)) in \(clone) ended with \(end.whatHappened): \(errors)\n\(try mendOfWhatIsLacking(in: clone))",
       end: end)
   }
   return commits.split(separator: "\n").map(String.init)

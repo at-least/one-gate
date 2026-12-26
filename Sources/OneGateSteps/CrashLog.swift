@@ -50,8 +50,11 @@ enum ReporterOfCrashes: Equatable {
           + "(\(onOneLineWithoutKeys(why)))")
     }
     let ended: End
-    let text: OutputAndErrors
-    do { (ended, text) = try attempt(words, stoppingAfter: questions.secondsForAnAnswer) } catch {
+    let text: String
+    do {
+      (ended, text) = try attemptInOneLog(
+        words, stoppingAfter: .seconds(questions.secondsForAnAnswer))
+    } catch {
       self = try noAnswer(as: "\(error)")
       return
     }
@@ -60,9 +63,9 @@ enum ReporterOfCrashes: Equatable {
     // what pgrep ends with where it finds none
     case .exited(1): self = .none
     default:
-      let text = text.asOneLog
       self = try noAnswer(
-        as: "it ended with \(ended)\(text.isEmpty ? "" : ": \(text)")\(saidOfTheLoad(where: ended))"
+        as:
+          "it ended with \(ended.whatHappened)\(text.isEmpty ? "" : ": \(text)")\(saidOfTheLoad(where: ended))"
       )
     }
   }
@@ -165,7 +168,7 @@ extension CrashesInTheLog {
         whatIsPrintedBy: [
           "log", "show", "--start", "@\(Int(start.timeIntervalSince1970))", "--style", "ndjson",
           "--predicate", "process == \"\(reportWriter)\"",
-        ], in: "/", stoppingAfter: questions.secondsForAnAnswer
+        ], in: "/", stoppingAfter: .seconds(questions.secondsForAnAnswer)
       ) { try crashes(toldBy: &$0, of: questions.user) }
     }
   }

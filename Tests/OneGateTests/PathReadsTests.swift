@@ -134,7 +134,7 @@ private let day: TimeInterval = 24 * 60 * 60
   let part = RangePart(index: 1, of: 2)
   func open(
     after ends: [PartEnd], ofOther: [PartEnd] = [], isNobodys: (String) -> Bool = { _ in false }
-  ) throws -> (open: [OpenPart], finished: Int) {
+  ) throws -> (open: [OpenPart], finished: Int, ofNobody: [[String]]) {
     let turns = try (ends.map { ("fake", $0) } + ofOther.map { ("other", $0) }).map { name, end in
       try #require(
         PartLine(
@@ -271,4 +271,122 @@ private let day: TimeInterval = 24 * 60 * 60
       atPath: "\(folder)/.git/objects/\(tree.prefix(2))/\(tree.dropFirst(2))")
     #expect(throws: Refused.self) { try pathsNotReviewed(at: head, in: folder) }
   }
+}
+
+/// A path that stands still, is reviewed for a while, stands still again and is reviewed once more, in a repository with a
+/// commit for each, `reviewed` by turns: the commits of a turn that `entry` says are `not-reviewed` with the entries it gives.
+private struct PathThatComesAndGoes {
+  let folder: String
+
+  /// The commit of `files`, whose description names `paths` as not reviewed, as origin's last.
+  func made(_ files: [String: String], notReviewing paths: [String]) throws -> String {
+    let entries = paths.map { "{ \"path\": \"\($0)\", \"why\": \"it stands still\" }" }
+    let description =
+      "{ \"not-reviewed\": [\(entries.joined(separator: ", "))], \"parts\": [] }\n"
+    try write(files.merging(["one-gate.json": description]) { $1 }, in: folder)
+    try OneGateFixtures.git(["add", "--all"], in: folder)
+    try OneGateFixtures.git(
+      ["commit", "--quiet", "--allow-empty", "--message", "a commit"], in: folder)
+    let made = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let branch = "refs/remotes/origin/main"
+    try OneGateFixtures.git(["update-ref", branch, made], in: folder)
+    try OneGateFixtures.git(["symbolic-ref", "refs/remotes/origin/HEAD", branch], in: folder)
+    return made
+  }
+}
+
+/// No line says that the entry went the first time, as it went between two reviewers' ranges. It is known all the same once
+/// it went again later, so the commits that were read whole then are not given a second time.
+@Test func whatWasReadBetweenTwoRangesIsNotGivenAgainOnceThePathGoesLater() throws {
+  try inRepository(["port/a": "0\n"]) { folder in
+    let path = PathThatComesAndGoes(folder: folder)
+    let start = try path.made([:], notReviewing: ["port/"])
+    let first = try path.made(["port/a": "1\n"], notReviewing: ["port/"])
+    let opened = try path.made(["port/a": "2\n"], notReviewing: [])
+    let closed = try path.made([:], notReviewing: ["port/"])
+    let after = try path.made([:], notReviewing: [])
+    try noted("fake m start \(start)", on: start, in: folder)
+    try noted("fake m range \(start)..\(closed) 0", on: closed, in: folder)
+    try noted("fake m not-reviewed \(start)..\(closed) 1 port/", on: closed, in: folder)
+    try noted("other m range \(opened)..\(after) 0", on: after, in: folder)
+    let whole = try #require(try pathsBeingRead(in: folder).reads.first)
+    #expect(whole.commit == after)
+    #expect(try CommitsPassedOver(of: ["port/a"], in: whole, in: folder).commits.contains(first))
+    try noted("other m read-part-1-of-1 port/ \(after) 0", on: after, in: folder)
+
+    let again = try path.made([:], notReviewing: ["port/"])
+    let second = try path.made(["port/a": "3\n"], notReviewing: ["port/"])
+    let last = try path.made([:], notReviewing: [])
+    try noted("fake m range \(after)..\(second) 0", on: second, in: folder)
+    try noted("fake m not-reviewed \(after)..\(second) 1 port/", on: second, in: folder)
+    try noted("fake m range \(second)..\(last) 0", on: last, in: folder)
+    try noted("fake m not-reviewed-went \(second)..\(last) port/", on: last, in: folder)
+    #expect(!again.isEmpty)
+    let reads = try pathsBeingRead(in: folder).reads
+    #expect(reads.map(\.commit) == [last])
+    let read = try #require(reads.first)
+    #expect(try CommitsPassedOver(of: ["port/a"], in: read, in: folder).commits == [second])
+  }
+}
+
+/// A part whose files went again later is read there. It is none that nobody reads, though another part of the path is.
+@Test func aPartThatIsReadAtALaterCommitIsNoneThatNobodyReads() throws {
+  try inRepository(["app": "0\n"]) { folder in
+    let path = PathThatComesAndGoes(folder: folder)
+    let large = String(repeating: "a line of the port\n", count: 13_000)
+    let start = try path.made(
+      ["port/a": large, "port/b": large], notReviewing: ["port/"])
+    let opened = try path.made([:], notReviewing: [])
+    let closed = try path.made([:], notReviewing: ["port/a", "port/b"])
+    let last = try path.made([:], notReviewing: ["port/b"])
+    try noted("fake m start \(start)", on: start, in: folder)
+    for (from, to) in [(start, opened), (opened, closed), (closed, last)] {
+      try noted("fake m range \(from)..\(to) 0", on: to, in: folder)
+    }
+    try noted("fake m not-reviewed-went \(start)..\(opened) port/", on: opened, in: folder)
+    try noted("fake m not-reviewed-went \(closed)..\(last) port/a", on: last, in: folder)
+    let reads = try pathsBeingRead(in: folder).reads
+    // they come in the order of their notes, which is that of the commits' hashes
+    try #require(reads.map(\.path).sorted() == ["port/", "port/a"])
+    let port = try #require(reads.first { $0.path == "port/" })
+    let alone = try #require(reads.first { $0.path == "port/a" })
+    #expect(port.parts.count == 2)
+    #expect(port.open.isEmpty)
+    #expect(port.ended == 1)
+    #expect(alone.parts.count == 1)
+    #expect(alone.open.count == 1)
+    #expect(alone.ended == 0)
+    #expect(
+      saidOfTheParts(of: [port], for: ["fake"]).first?.contains(
+        ", and 1 of its 2 parts is read by nobody, as \"not-reviewed\" names its files again")
+        == true)
+  }
+}
+
+/// A reviewer that failed a turn waits a day, and another may have it at once: the line says whose time it tells, and that
+/// of one that failed none where that is earlier.
+@Test func theLineOfAPathSaysForWhomItsNextPartIsDue() throws {
+  let failed = try #require(rangeLineTime("2026-12-21T00:44:05+0800"))
+  let firstDue = failed.addingTimeInterval(-day)
+  func said(failedBy names: [String], for reviewers: [String]) throws -> String {
+    let part = OpenPart(
+      part: RangePart(index: 1, of: 1), files: ["port/a"], firstDue: firstDue,
+      failedAt: Dictionary(uniqueKeysWithValues: names.map { ($0, failed) }),
+      cutShort: names.count)
+    let read = PathBeingRead(
+      path: "port/", commit: commit, parts: [["port/a"]], finished: 0, open: [part], ended: 0)
+    let line = try #require(saidOfTheParts(of: [read], for: reviewers).first)
+    return line.components(separatedBy: " open, ").last ?? ""
+  }
+  func time(_ date: Date) -> String { reviewTimeFormat().string(from: date) }
+  let (early, late) = (time(firstDue), time(failed.addingTimeInterval(day)))
+  #expect(try said(failedBy: [], for: ["fake"]) == "the next due for fake at \(early)")
+  #expect(
+    try said(failedBy: [], for: ["fake", "other"]) == "the next due for fake and other at \(early)")
+  #expect(
+    try said(failedBy: ["fake"], for: ["fake", "other"]) == "the next due for other at \(early)")
+  #expect(
+    try said(failedBy: ["fake"], for: ["fake"])
+      == "the next due for fake at \(late), and for a reviewer that failed no turn of it at \(early)"
+  )
 }

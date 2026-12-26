@@ -21,11 +21,11 @@ private func memoryHeld(ofATextOf blocks: Int, isCommitted: Bool, isOnOneLine: B
     try file.write(contentsOf: Data(" \(madeUpToken)\n".utf8))
     try file.close()
     if isCommitted { try commit("Data\n\nGate: none\nUntested: none", in: folder) }
-    let ran = try attempt(
+    let ran = try attemptInOneLog(
       ["env"] + onThisMachine() + [
         try besideTheTests("interrupted-gate"), "memory-of-one-gate", "test",
       ], in: folder)
-    let text = ran.text.asOneLog
+    let text = ran.log
     try #require(ran.end == .exited(1), "\(text)")
     let line = isOnOneLine ? 1 : blocks * 1024 + 1
     let place = isCommitted ? ", data.txt:\(line): " : "data.txt:\(line), not committed: "
@@ -56,11 +56,11 @@ func theMemoryOfAGateDoesNotFollowHowManyKeysAreNotPushed(isCommitted: Bool) thr
       let block = String(repeating: "\(madeUpToken)\n", count: 1000)
       try write(["data.txt": String(repeating: block, count: thousands)], in: folder)
       if isCommitted { try commit("Data\n\nGate: none\nUntested: none", in: folder) }
-      let ran = try attempt(
+      let ran = try attemptInOneLog(
         ["env"] + onThisMachine() + [
           try besideTheTests("interrupted-gate"), "memory-of-one-gate", "test",
         ], in: folder)
-      let text = ran.text.asOneLog
+      let text = ran.log
       try #require(ran.end == .exited(1), "\(text.prefix(5000))")
       let more = "\(thousands * 1000 - 20) places more"
       try #require(
@@ -92,12 +92,12 @@ private func memoryHeld(ofATextOf bytes: Int, madeOf block: String) throws -> (
     let blocks = Data(String(repeating: block, count: (1 << 20) / block.utf8.count).utf8)
     for _ in 0..<(bytes / blocks.count) { try file.write(contentsOf: blocks) }
     try file.close()
-    let said = try attempt(
+    let said = try attemptInOneLog(
       [
         try besideTheTests("interrupted-gate"), "memory-of-private-names", "--text", "../text.md",
         "--replaced-by", "an app",
       ], in: folder
-    ).text.asOneLog
+    ).log
     let held = try #require(said.components(separatedBy: "held at most ").last)
     return (
       try #require(Int(held.trimmingCharacters(in: .newlines)), "\(said.suffix(500))"), said

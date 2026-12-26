@@ -37,7 +37,7 @@ private func refusal(of run: (end: End, text: String)) throws -> String {
     "could not open a file and crashed, and ended with exit status 1"
   ),
   (.exited(132), "Fatal error: Unexpected", "crashed, and ended with exit status 132"),
-  (.signaled(4), "Fatal error: Unexpected", "crashed, and ended with signal 4"),
+  (.signaled(4), "Fatal error: Unexpected", "crashed, and ended with signal 4 (SIGILL)"),
 ])
 func aFormatterThatDidNotReadEachFileIsRefusedAsThat(end: End, said: String, what: String) throws {
   let refusal = try refusal(of: (end, said))
@@ -52,12 +52,12 @@ func aFormatterThatDidNotReadEachFileIsRefusedAsThat(end: End, said: String, wha
 @Test func aFormatterEndedWithNoWordOfItsOwnIsNotToldOfOpenFiles() throws {
   #expect(
     try refusal(of: (.signaled(9), ""))
-      == "shfmt crashed, and ended with signal 9; this run does not tell how the files are laid out. It printed nothing, "
+      == "shfmt crashed, and ended with signal 9 (SIGKILL); this run does not tell how the files are laid out. It printed nothing, "
       + "so its cause is not known: look at whether the machine's memory ran out, as a signal 9 often comes of that"
   )
   #expect(
-    try refusal(of: (.stopped(after: 9), ""))
-      == "shfmt ended with \(End.stopped(after: 9)); this run does not tell how the files are laid out"
+    try refusal(of: (.pastItsBound(of: 9), ""))
+      == "shfmt ended with \(End.pastItsBound(of: 9).whatHappened); this run does not tell how the files are laid out"
   )
 }
 

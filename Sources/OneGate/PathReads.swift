@@ -126,8 +126,12 @@ struct OpenPart: Equatable {
   /// When it is due for `reviewer`: a day after its own failed turn, and at once after another's alone, as a range is
   /// (`rangeDue`).
   func due(for reviewer: String) -> Date {
-    if let own = failedAt[reviewer] { return own.addingTimeInterval(rangeWait) }
-    return failedAt.values.min().map { min($0, firstDue) } ?? firstDue
+    failedAt[reviewer]?.addingTimeInterval(rangeWait) ?? dueForOneThatFailedNone
+  }
+
+  /// When it is due for a reviewer that failed no turn of it.
+  var dueForOneThatFailedNone: Date {
+    failedAt.values.min().map { min($0, firstDue) } ?? firstDue
   }
 
   /// Whether it is given no turn until someone asks. Each turn is given what the one before left, so the files left now
@@ -146,7 +150,8 @@ struct PathBeingRead: Equatable {
   /// Those that are neither finished nor ended by an entry that came back, one that went again since among them.
   let open: [OpenPart]
 
-  /// How many parts nobody reads any more, as an entry names their files again.
+  /// How many parts nobody reads any more, as an entry at the default branch names files of theirs again: none whose files
+  /// are all read at a later commit, by an entry of theirs that went again.
   let ended: Int
 }
 
@@ -263,10 +268,6 @@ private func entriesThatWent(
     for (counted, entries) in place.entries
     where !entries.contains(where: { $0.encloses(line.path) }) {
       guard let tip = place.commit(line.tip, reachedBy: counted) else { continue }
-      let isTold = went.contains {
-        $0.entry.encloses(line.path) && place.ancestry.reaches($0.commit, tip)
-      }
-      if isTold { continue }
       let all =
         try atThoseThatCount ?? entriesNotReviewed(atEachOf: place.begin.counted.all, in: clone)
       atThoseThatCount = all
@@ -277,7 +278,13 @@ private func entriesThatWent(
       let first = after.first { one in
         !after.contains { $0 != one && place.ancestry.reaches(one, $0) }
       }
-      if let first { went.append(EntryThatWent(path: line.path, commit: first)) }
+      guard let first else { continue }
+      // one that went after the first such commit went another time, before which the path was named again
+      let isTold = went.contains {
+        $0.entry.encloses(line.path) && place.ancestry.reaches($0.commit, tip)
+          && ($0.commit == first || !place.ancestry.reaches($0.commit, first))
+      }
+      if !isTold { went.append(EntryThatWent(path: line.path, commit: first)) }
     }
   }
   return (went, said)
@@ -293,13 +300,15 @@ private func isReadWhole(_ path: String, at commit: String, lines: [PartLine]) -
   return finished.contains { $0.value.count == $0.key }
 }
 
-/// The open ones of `parts`, by the `turns` that were had of the path, each reviewer's in their order of time, and how many are
-/// finished, by whichever of them. The next turn of one has the files that every failed one left, whoever has it. One that a
-/// spent quota ended changes nothing. A file that `isNobodys` is read by nobody.
+/// The open ones of `parts`, by the `turns` that were had of the path, each reviewer's in their order of time, how many are
+/// finished, by whichever of them, and of each other one, which has nothing left but files that are nobody's, those files.
+/// The next turn of one has the files that every failed one left, whoever has it. One that a spent quota ended changes
+/// nothing. A file that `isNobodys` is read by nobody.
 func openParts(
   _ parts: [[String]], turns: [PartLine], firstDue: Date, isNobodys: (_ file: String) -> Bool
-) -> (open: [OpenPart], finished: Int) {
+) -> (open: [OpenPart], finished: Int, ofNobody: [[String]]) {
   var finished = 0
+  var ofNobody: [[String]] = []
   var open: [OpenPart] = []
   for (index, files) in parts.enumerated() {
     let part = RangePart(index: index + 1, of: parts.count)
@@ -324,14 +333,16 @@ func openParts(
       finished += 1
       continue
     }
-    left.removeAll(where: isNobodys)
-    if !left.isEmpty {
+    let somebodys = left.filter { !isNobodys($0) }
+    if somebodys.isEmpty {
+      ofNobody.append(left)
+    } else {
       open.append(
         OpenPart(
-          part: part, files: left, firstDue: firstDue, failedAt: failedAt, cutShort: cutShort))
+          part: part, files: somebodys, firstDue: firstDue, failedAt: failedAt, cutShort: cutShort))
     }
   }
-  return (open, finished)
+  return (open, finished, ofNobody)
 }
 
 /// The paths that are still to be read whole in `clone`, from the notes that any reviewer has fetched into
@@ -362,23 +373,23 @@ func pathsBeingRead(in clone: String) throws -> (reads: [PathBeingRead], said: [
     let standing = place.entries.filter { isAfter($0.commit, commit) }.flatMap(\.paths)
     let parts = partsOfAPath(try filesToRead(of: path, at: commit, in: clone))
     func isNamedNow(_ file: String) -> Bool { entries.contains { $0.holds(file) } }
-    let (open, finished) = openParts(
+    let (open, finished, ofNobody) = openParts(
       parts, turns: lines.filter { $0.path == path && $0.commit == commit },
       firstDue: try timeCommitted(commit, in: clone).addingTimeInterval(rangeWait),
       isNobodys: { file in
         isNamedNow(file) || (standing + wentLater).contains { $0.holds(file) }
       })
-    let isAnyNamedNow = parts.joined().contains(where: isNamedNow)
     reads.append(
       PathBeingRead(
         path: path, commit: commit, parts: parts, finished: finished, open: open,
-        ended: isAnyNamedNow ? parts.count - finished - open.count : 0))
+        ended: ofNobody.count { $0.contains(where: isNamedNow) }))
   }
   return (reads, said)
 }
 
 /// What a run says of the parts that are open, or were ended by an entry that came back, one line a path, with when the first
-/// is due for the first of `reviewers`.
+/// is due for `reviewers`, by the names of those whose time that is, and when for one that failed no turn of it, where that is
+/// earlier.
 func saidOfTheParts(of reads: [PathBeingRead], for reviewers: [String]) -> [String] {
   reads.compactMap { read in
     let count = "\(read.parts.count) part\(read.parts.count == 1 ? "" : "s")"
@@ -390,8 +401,13 @@ func saidOfTheParts(of reads: [PathBeingRead], for reviewers: [String]) -> [Stri
     let waiting = read.open.filter { !$0.isGivenUp }
     let givenUp = read.open.filter(\.isGivenUp)
     var said = "\(since) and is read whole as it stood there: \(read.open.count) of \(count) open"
+    func time(_ date: Date) -> String { reviewTimeFormat().string(from: date) }
     if let next = waiting.flatMap({ part in reviewers.map(part.due) }).min() {
-      said += ", the next due at \(reviewTimeFormat().string(from: next))"
+      let whose = reviewers.filter { name in waiting.contains { $0.due(for: name) == next } }
+      said += ", the next due for \(whose.joined(separator: " and ")) at \(time(next))"
+      if let another = waiting.map(\.dueForOneThatFailedNone).min(), another < next {
+        said += ", and for a reviewer that failed no turn of it at \(time(another))"
+      }
     }
     if !givenUp.isEmpty {
       said +=

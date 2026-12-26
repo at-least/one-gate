@@ -147,9 +147,9 @@ func refusalOfBuildSettings(givenToTheRunOf output: String) -> String? {
 /// `end`, telling also of the build settings the run was given, which it may have hung for.
 func tellingBuildSettings(_ end: @escaping EndOfOneThatHangs) -> EndOfOneThatHangs {
   { program, output in
-    let (text, seen) = try end(program, output)
+    let (text, seen, stop) = try end(program, output)
     let settings = refusalOfBuildSettings(givenToTheRunOf: text)
-    return (text, [seen, settings ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
+    return (text, [seen, settings ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"), stop)
   }
 }
 
@@ -465,7 +465,10 @@ struct NodeTestsRan {
 
   /// `given` are the files node was to run, by their whole paths.
   func refusal(end: End, given: [String]) -> String? {
-    if end != .exited(0) { return "node's tests ended with \(end): mend each that failed above" }
+    if end != .exited(0) {
+      return
+        "node's tests ended with \(end.whatHappenedInAStep(mend: "mend each that failed above"))"
+    }
     guard let passed else {
       return
         "node gave no summary of its run, which tells how many tests of each file ran: run it by a node of version \(nodeOfTheTests) or "

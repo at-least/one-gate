@@ -113,7 +113,7 @@ private let standInForPs = """
   """
 
 /// A log that prints the file `macos-log`. A file `log-signals` has it signal the gate first, once: the work's is ended by
-/// that and prints nothing, and the cleanup's goes on a second later.
+/// that and prints nothing, and the cleanup's goes on a second later. A file `log-is-too-long` has it print a byte more than is read.
 private let standInForLog = """
   #!/bin/sh
   state=${0%/*}
@@ -122,6 +122,8 @@ private let standInForLog = """
     rm "$state/log-signals"
     kill -TERM $PPID
     sleep 1
+  elif [ -e "$state/log-is-too-long" ]; then
+    exec head -c 67108865 /dev/zero
   fi
   cat "$state/macos-log"
   """
@@ -178,20 +180,20 @@ private func environment(of state: String) -> [String: String] {
 /// planted in its folder.
 private func onTheStandIn(
   _ words: [String], place: String = "simulator",
-  stoppingAfter seconds: Int = secondsUntilATestGivesUp,
+  stoppingAfter bound: Duration = .seconds(secondsUntilATestGivesUp),
   plant: (String) throws -> Void = { _ in }
 ) throws -> Ran {
   try besideTheStandIn { folder, state in
     try plant(state)
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), place, "\(state)/holds"] + words, in: folder,
-      environment: .ofThisProcess(adding: environment(of: state)), stoppingAfter: seconds)
+      environment: .ofThisProcess(adding: environment(of: state)), stoppingAfter: bound)
     let left = try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices")
       .filter { $0 != ".keep" }
       .map { try String(contentsOfFile: "\(state)/devices/\($0)", encoding: .utf8) }
       .filter { $0 != "\(settled)\n" }
     return Ran(
-      end: end, text: text.asOneLog,
+      end: end, text: text,
       log: try String(contentsOfFile: "\(state)/calls", encoding: .utf8),
       left: left, holds: try FileManager.default.contentsOfDirectory(atPath: "\(state)/holds"))
   }
@@ -313,9 +315,9 @@ func aSimulatorMadeAfterTheSignalEndedItsMakerIsDeletedToo(isOneKept: Bool, name
 
 /// Runs `one-gate simulator` once more in a folder of the stand-in's.
 private func runOfTrue(in folder: String, _ state: String) throws -> (
-  end: End, text: OutputAndErrors
+  end: End, log: String
 ) {
-  try attempt(
+  try attemptInOneLog(
     [try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds", "true", "{udid}"],
     in: folder, environment: .ofThisProcess(adding: environment(of: state)))
 }
@@ -333,10 +335,10 @@ func aSimulatorMadeAfterTheGateEndedIsSaidByItAndDeletedByTheNext(verbThatTakesH
     if let verb = verbThatTakesHours { try write(["\(verb)-does": agesHolds], in: state) }
     try write(["clone-late": "", "clone-signals": ""], in: state)
     let (end, text) = try runOfTrue(in: folder, state)
-    #expect(end == .exited(128 + SIGTERM), "\(text.asOneLog)")
+    #expect(end == .exited(128 + SIGTERM), "\(text)")
     let name = said(in: "\(state)/asked").trimmingCharacters(in: .newlines)
-    #expect(name.hasPrefix("one-gate-repository-repository-"), "\(text.asOneLog)")
-    let last = try #require(text.asOneLog.split(separator: "\n").last)
+    #expect(name.hasPrefix("one-gate-repository-repository-"), "\(text)")
+    let last = try #require(text.split(separator: "\n").last)
     #expect(
       last.contains(
         " Left: the simulator \(name), if Apple's service still makes it: "),
@@ -344,12 +346,12 @@ func aSimulatorMadeAfterTheGateEndedIsSaidByItAndDeletedByTheNext(verbThatTakesH
 
     try FileManager.default.moveItem(atPath: "\(state)/asked", toPath: "\(state)/devices/late")
     let (next, told) = try runOfTrue(in: folder, state)
-    #expect(next == .exited(0), "\(told.asOneLog)")
+    #expect(next == .exited(0), "\(told)")
     #expect(
-      told.asOneLog.contains("simulator: deleted \(name), which is of a gate that has ended"),
-      "\(told.asOneLog)")
-    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told.asOneLog)")
-    #expect(!FileManager.default.fileExists(atPath: "\(state)/holds/\(name)"), "\(told.asOneLog)")
+      told.contains("simulator: deleted \(name), which is of a gate that has ended"),
+      "\(told)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/holds/\(name)"), "\(told)")
   }
 }
 
@@ -361,19 +363,19 @@ func aSimulatorMadeAfterTheGateEndedIsSaidByItAndDeletedByTheNext(verbThatTakesH
       #"rm "$state/clone-does"; echo "$4" >"$state/asked"; kill -KILL $PPID; exit 1"#
     try write(["rename-does": agesHolds, "clone-does": kills], in: state)
     let (end, text) = try runOfTrue(in: folder, state)
-    #expect(end == .signaled(SIGKILL), "\(text.asOneLog)")
+    #expect(end == .signaled(SIGKILL), "\(text)")
     let name = said(in: "\(state)/asked").trimmingCharacters(in: .newlines)
-    #expect(name.hasPrefix("one-gate-repository-repository-"), "\(text.asOneLog)")
+    #expect(name.hasPrefix("one-gate-repository-repository-"), "\(text)")
     let (between, before) = try runOfTrue(in: folder, state)
-    #expect(between == .exited(0), "\(before.asOneLog)")
+    #expect(between == .exited(0), "\(before)")
 
     try FileManager.default.moveItem(atPath: "\(state)/asked", toPath: "\(state)/devices/late")
     let (next, told) = try runOfTrue(in: folder, state)
-    #expect(next == .exited(0), "\(told.asOneLog)")
+    #expect(next == .exited(0), "\(told)")
     #expect(
-      told.asOneLog.contains("simulator: deleted \(name), which is of a gate that has ended"),
-      "\(told.asOneLog)")
-    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told.asOneLog)")
+      told.contains("simulator: deleted \(name), which is of a gate that has ended"),
+      "\(told)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told)")
   }
 }
 
@@ -466,11 +468,11 @@ private func plantASettled(in state: String) throws {
     defer { close(holding) }
     // the test holds the file throughout, so a run that waited for it without end would not end with this refusal
     let (end, text) = try runOfTrue(in: folder, state)
-    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(end == .exited(1), "\(text)")
     #expect(
-      text.asOneLog.contains("\(held) is held by another process, though this run has"),
-      "\(text.asOneLog)")
-    #expect(text.asOneLog.contains("lsof '\(held)' names the process"), "\(text.asOneLog)")
+      text.contains("\(held) is held by another process, though this run has"),
+      "\(text)")
+    #expect(text.contains("lsof '\(held)' names the process"), "\(text)")
   }
 }
 
@@ -560,17 +562,17 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     try plantASettled(in: state)
     try write(["clone-late": ""], in: state)
     let (end, text) = try runOfTrue(in: folder, state)
-    #expect(end == .exited(0), "\(text.asOneLog)")
+    #expect(end == .exited(0), "\(text)")
     let name = said(in: "\(state)/asked").trimmingCharacters(in: .newlines)
-    #expect(text.asOneLog.contains("simulator: deleted \(name)"), "\(text.asOneLog)")
+    #expect(text.contains("simulator: deleted \(name)"), "\(text)")
     let another = "another simulator \(name), if Apple's service still makes it: "
-    #expect(text.asOneLog.contains("simulator: may be left: \(another)"), "\(text.asOneLog)")
+    #expect(text.contains("simulator: may be left: \(another)"), "\(text)")
 
     try FileManager.default.moveItem(atPath: "\(state)/asked", toPath: "\(state)/devices/late")
     let (next, told) = try runOfTrue(in: folder, state)
-    #expect(next == .exited(0), "\(told.asOneLog)")
-    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told.asOneLog)")
-    #expect(!FileManager.default.fileExists(atPath: "\(state)/holds/\(name)"), "\(told.asOneLog)")
+    #expect(next == .exited(0), "\(told)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/devices/late"), "\(told)")
+    #expect(!FileManager.default.fileExists(atPath: "\(state)/holds/\(name)"), "\(told)")
   }
 }
 
@@ -602,17 +604,17 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
       } | true
       echo "${PIPESTATUS[0]}"
       """
-    let (_, text) = try attempt(
+    let (_, text) = try attemptInOneLog(
       ["bash", "-c", script, try besideTheTests("interrupted-gate"), state],
       environment: .ofThisProcess(adding: environment(of: state)))
-    #expect(text.asOneLog.hasSuffix("\(128 + SIGPIPE)"), "\(text.asOneLog)")
+    #expect(text.hasSuffix("\(128 + SIGPIPE)"), "\(text)")
     // its reader wanted no more
-    #expect(!text.asOneLog.contains("gate: SIGPIPE, "), "\(text.asOneLog)")
-    #expect(text.asOneLog.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text.asOneLog)")
+    #expect(!text.contains("gate: SIGPIPE, "), "\(text)")
+    #expect(text.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text)")
     #expect(
       try FileManager.default.contentsOfDirectory(atPath: "\(state)/devices").sorted()
         == [".keep", "kept"])
-    #expect(said(in: "\(state)/calls").contains("simctl delete id-"), "\(text.asOneLog)")
+    #expect(said(in: "\(state)/calls").contains("simctl delete id-"), "\(text)")
   }
   #expect(ran.end == .exited(0), "\(ran.text)")
 }
@@ -715,6 +717,22 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   #expect(ran.log.split(separator: "\n").count { $0.hasPrefix("log show ") } == 2, "\(ran.log)")
 }
 
+/// The log of which more is printed than is read, by a program that ended by itself, would be so again: the next that hangs in
+/// the cleanup is told what the one before was, and the log is not read for it.
+@Test func aCleanupsReadingOfALogThatIsTooLongIsDoneOnceThoughASignalCame() throws {
+  let ran = try onTheStandIn([], place: "asks-why-simctl-hangs") {
+    try write(["log-signals": "", "log-is-too-long": ""], in: $0)
+  }
+  let lines = ran.text.split(separator: "\n")
+  for whose in ["the cleanup's: ", "the next of the cleanup's: "] {
+    let told = try #require(lines.first { $0.hasPrefix(whose) }, "\(ran.text)")
+    #expect(
+      told.contains("is not known, as its log was not read: it ended with exit status 0"),
+      "\(told)")
+  }
+  #expect(ran.log.split(separator: "\n").count { $0.hasPrefix("log show ") } == 2, "\(ran.log)")
+}
+
 /// No signal ends a list of the deletion's that hangs, so it has a bound of its own, and the try after it deletes.
 @Test func aListOfTheDeletionThatHangsIsEndedAtItsBound() throws {
   let ran = try onTheStandIn(["one-gate-a-b-1", "list=5", "act=60"], place: "deletes-simulator") {
@@ -722,7 +740,8 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   }
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(
-    ran.text.contains("simctl list devices -j ended with \(End.stopped(after: 5))"), "\(ran.text)")
+    ran.text.contains("simctl list devices -j ended with \(End.pastItsBound(of: 5).whatHappened)"),
+    "\(ran.text)")
   #expect(ran.left.isEmpty, "\(ran.text)")
 }
 
@@ -737,9 +756,12 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     #expect(ran.end == .exited(1), "\(ran.text)")
     #expect(
       ran.text.contains(
-        "simctl list devices -j ended with \(End.stopped(after: 1)): Apple's CoreSimulatorService"),
+        "simctl list devices -j ended with \(End.pastItsBound(of: 1).whatHappened). What the program "
+      ),
       "\(ran.text)")
-    #expect(ran.text.contains("in groups of its own may still run, "), "\(ran.text)")
+    #expect(
+      ran.text.contains(" had started may still run, which is not known, as "), "\(ran.text)")
+    #expect(ran.text.contains(": Apple's CoreSimulatorService"), "\(ran.text)")
   }
 #endif
 
@@ -762,7 +784,7 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   #expect(ran.left == ["one-gate-a-b-1\n"])
   // one was ended at its own bound, and not by itself, and none was asked for again: on a busy machine the second may be
   // over before the stand-in has noted that it was asked
-  #expect(ran.text.contains("ended with \(End.stopped(after: 1))"), "\(ran.text)")
+  #expect(ran.text.contains("ended with \(End.pastItsBound(of: 1).whatHappened)"), "\(ran.text)")
   let calls = ran.log.split(separator: "\n")
   for act in ["shutdown", "delete"] {
     #expect(calls.count { $0 == "simctl \(act) stuck" } <= 1, "\(ran.log)")
@@ -930,19 +952,19 @@ func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End,
 {
   try besideTheStandIn { folder, state in
     try plantASettled(in: state)
-    let (ended, text) = try attempt(
+    let (ended, text) = try attemptInOneLog(
       [
         try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds", "sh", "-c", work,
         "{udid}",
       ], in: folder, environment: .ofThisProcess(adding: environment(of: state)))
-    #expect(ended == end, "\(text.asOneLog)")
+    #expect(ended == end, "\(text)")
     if let itsOwn {
       #expect(
-        text.asOneLog.contains(
+        text.contains(
           " had ended with exit status \(itsOwn) before this: the work on the simulator had ended, and no error of it is "
-            + "this: the simulator one-gate-repository-repository-"), "\(text.asOneLog)")
+            + "this: the simulator one-gate-repository-repository-"), "\(text)")
     }
-    #expect(said(in: "\(state)/calls").contains("simctl delete "), "\(text.asOneLog)")
+    #expect(said(in: "\(state)/calls").contains("simctl delete "), "\(text)")
     #expect(said(in: "\(state)/turn-free") == "")
   }
 }
@@ -958,12 +980,12 @@ func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End,
       kill -TERM $pid
       wait $pid
       """
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       ["bash", "-c", script, "bash", try besideTheTests("interrupted-gate"), state, waits],
       in: folder, environment: .ofThisProcess(adding: environment(of: state)),
-      stoppingAfter: secondsUntilATestGivesUp)
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
     let all = said(in: "\(state)/said")
-    #expect(end == .exited(128 + SIGTERM), "\(text.asOneLog)\n\(all)")
+    #expect(end == .exited(128 + SIGTERM), "\(text)\n\(all)")
     #expect(all.contains(" s into the wait for this Mac's turn for an iOS simulator"), "\(all)")
     #expect(all.contains("gate: ended by SIGTERM, exit status 143, "), "\(all)")
     #expect(all.contains(" Left: nothing it knows of."), "\(all)")
@@ -978,12 +1000,12 @@ func theTurnIsHeldUntilTheSimulatorIsDeletedOrCouldNotBe(work: String, end: End,
 @Test func twoSimulatorsOfOneTurnAreMadeOneAfterTheOtherAndTheTurnIsHeldBetweenThem() throws {
   try besideTheStandIn { folder, state in
     try plantASettled(in: state)
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "two-simulators-of-one-turn", "\(state)/holds"],
       in: folder, environment: .ofThisProcess(adding: environment(of: state)),
-      stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(0), "\(text.asOneLog)")
-    #expect(text.asOneLog.contains("held between them: true"), "\(text.asOneLog)")
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(0), "\(text)")
+    #expect(text.contains("held between them: true"), "\(text)")
     #expect(said(in: "\(state)/two") == "")
     #expect(said(in: "\(state)/turn-free") == "")
     let calls = said(in: "\(state)/calls").split(separator: "\n")
@@ -1001,7 +1023,7 @@ private let inWorkThatHasOne = "this runs in work that has the simulator id-"
   let nested = #""$0" simulator "${PATH%%:*}/holds" echo worked "$1""#
   let ran = try onTheStandIn(
     ["sh", "-c", nested, try besideTheTests("interrupted-gate"), "{udid}"],
-    stoppingAfter: secondsUntilATestGivesUp)
+    stoppingAfter: .seconds(secondsUntilATestGivesUp))
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(ran.text.contains(inWorkThatHasOne), "\(ran.text)")
   #expect(ran.text.contains("use the one the work was given, whose id {udid} "), "\(ran.text)")
@@ -1026,13 +1048,13 @@ private func stepOnASimulator(
   let gate = try besideTheTests("interrupted-gate")
   let script = "\"\(gate)\" simulator \"${PATH%%:*}/holds\" echo worked \"$1\""
   try besideTheStandIn(files: stepOnASimulator(script)) { folder, state in
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [gate, "steps-on-simulators", "\(state)/holds"], in: folder,
       environment: .ofThisProcess(adding: environment(of: state)),
-      stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(1), "\(text.asOneLog)")
-    #expect(text.asOneLog.contains(inWorkThatHasOne), "\(text.asOneLog)")
-    #expect(!text.asOneLog.contains(waits), "\(text.asOneLog)")
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.contains(inWorkThatHasOne), "\(text)")
+    #expect(!text.contains(waits), "\(text)")
   }
 }
 
@@ -1041,13 +1063,13 @@ private func stepOnASimulator(
     folder, state in
     let turn = try turnHeld(in: state)
     defer { close(turn) }
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds"], in: folder,
       environment: .ofThisProcess(adding: environment(of: state)),
-      stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(1), "\(text.asOneLog)")
-    #expect(text.asOneLog.contains("no simulator iPhone 9 runs on iOS 27.2"), "\(text.asOneLog)")
-    #expect(!text.asOneLog.contains(waits), "\(text.asOneLog)")
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.contains("no simulator iPhone 9 runs on iOS 27.2"), "\(text)")
+    #expect(!text.contains(waits), "\(text)")
   }
 }
 
@@ -1095,12 +1117,12 @@ private func stepOnASimulator(
       output: .file(output), errors: .file(output))
     try wait { said(in: output).contains(waits) }
     // bounded, as the run that gives way would wait for as long as the turn is held here
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "holds-lock", name, "\(state)/ready"],
-      stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(0), "\(text.asOneLog)")
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(0), "\(text)")
     #expect(
-      try givingWay.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(143),
+      try givingWay.wait(stoppingAfter: .seconds(secondsUntilATestGivesUp)) == .exited(143),
       "\(said(in: output))")
     #expect(
       said(in: output).contains(

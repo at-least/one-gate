@@ -45,7 +45,7 @@ func simulators(heldIn holds: String) -> SimulatorPlaces {
 
 /// A clock for a step's bounds that stands still until each of `files` is there, however long the machine takes to come
 /// there. From then on it is a minute later, so that a bound of a few seconds that began before runs out at the next look
-/// and one of `programBound` does not, and it goes on as the system's does or, where it `standsStillAgain`, no further.
+/// and one of `programTimeBound` does not, and it goes on as the system's does or, where it `standsStillAgain`, no further.
 func clock(until files: [String], standsStillAgain: Bool = false) -> ClockOfBounds {
   let start = ContinuousClock.now
   return {
@@ -196,14 +196,19 @@ if place == "output-told" {
   exit(0)
 }
 if place == "found-by-a-reviewer" {
-  // why the folder given, whose reviewer says that it raised one point, is refused, then the most memory
+  // how many points and proofs are read of the folder given, whose reviewer says that it raised so many, or was cut short
+  // where no number is given, and what is left out, or why it is refused, then the most memory
+  let words = Array(CommandLine.arguments.dropFirst(2))
   do {
-    _ = try inFolder {
+    let answer = try inFolder {
       try foundAnswer(
-        in: CommandLine.arguments.dropFirst(2).first ?? "", takingProofsTo: "\($0)/proofs",
-        raised: 1,
+        in: words.first ?? "", takingProofsTo: "\($0)/proofs",
+        raised: words.dropFirst().first.flatMap(Int.init),
         withoutValuesOf: [:])
     }
+    print(
+      "\(answer.points.count) points, \(answer.points.reduce(0) { $0 + $1.proofs.count }) proofs")
+    for left in answer.leftOut { print(left) }
   } catch { print(error) }
   print("held at most \(mostMemoryHeld())")
   exit(0)
@@ -238,7 +243,7 @@ if place == "reads" {
   exitOnError {
     try reading(
       whatIsPrintedBy: [CommandLine.arguments.dropFirst(2).first ?? ""],
-      in: FileManager.default.currentDirectoryPath, endingWithin: 1
+      in: FileManager.default.currentDirectoryPath, endingWithin: .seconds(1)
     ) { bytes in
       while try bytes.part(endedBy: UInt8(ascii: "\n")) != nil { kill(getpid(), SIGTERM) }
     }
@@ -389,8 +394,8 @@ if place == "crashes-in-the-log" {
       _ = unsafe write(none, "1", 1)
     }
     let ran = exitOnError {
-      try attempt(
-        words, in: "/", environment: [:], stoppingAfter: programBound, orSilentFor: 5,
+      try attemptInOneLog(
+        words, in: "/", environment: [:], stoppingAfter: programTimeBound, orSilentFor: 5,
         fix: "mend it",
         asItHangs: { try endOfHungSwiftTests($0, printingTo: $1, root: "/") },
         clock: clock(until: ["\(words[1]).hangs"]))
@@ -403,13 +408,33 @@ if place == "crashes-in-the-log" {
     let folder = CommandLine.arguments[2]
     let ran = exitOnError {
       try runOfAGate(
-        ["sleep", "900"], of: "kite", in: folder, logs: folder, stoppingAfter: 1,
+        ["sleep", "900"], of: "kite", in: folder, logs: folder, stoppingAfter: .seconds(1),
         began: { _ in leaveNoFileToOpen() }, say: say)
     }
-    print("the gate ended with \(ran.end)")
+    print("the gate ended with \(ran.end.whatHappened)")
     exit(0)
   }
 #endif
+if place == "cleans-up-past-its-time" {
+  // a program of the cleanup's that hangs and signals this process, and one after it, both of a gate that has ended 29 s
+  // after a signal: of that 22 are the longest that the end of the first may take, and 5 are kept
+  reportSignalsByTheGate()
+  exitOnError { try handleSignals() }
+  let hung = attemptOfACleanup(
+    ["sh", "-c", "kill -TERM $PPID; exec sleep 900"], stoppingAfter: .seconds(900),
+    within: .seconds(29))
+  if case .stoppedByThisProcess(let stop) = hung?.end {
+    print("the first was ended after \(stop.after?.inSeconds ?? "no bound")")
+  }
+  let next = attemptOfACleanup(["true"], stoppingAfter: .seconds(900), within: .seconds(29))
+  print("the next \(next == nil ? "was not started" : "was started")")
+  exit(0)
+}
+if place == "makes-a-folder" {
+  // one of a call, named for the folder this program starts in, and prints it
+  exitOnError { try inFolder { print($0) } }
+  exit(0)
+}
 if place == "deletes-simulator" {
   // deletes the simulator named after the folder, as a gate does, but gives a shutdown or a delete that hangs a second,
   // and begins tries for as long as the test gives this program, which no machine is slow enough to reach. A test of a
@@ -419,7 +444,7 @@ if place == "deletes-simulator" {
   var words = CommandLine.arguments.dropFirst(3)
   let isLeftNoFile = words.last == "no-file-left"
   if isLeftNoFile { words.removeLast() }
-  var bounds = DeletionBounds(act: 1, whole: programBound)
+  var bounds = DeletionBounds(act: 1, whole: Int(programTimeBound / .seconds(1)))
   for word in words.dropFirst() {
     exitOnError {
       let parts = word.split(separator: "=", maxSplits: 1)
@@ -444,10 +469,11 @@ if place == "deletes-simulator" {
   exit(left == nil ? 0 : 1)
 }
 if place == "asks-why-simctl-hangs" {
-  // as of a simctl of the work's that hung, and then as of one of the cleanup's
+  // as of a simctl of the work's that hung, and then as of two of the cleanup's
   reportSignalsByTheGate()
   print("the work's: \(whySimctlHangs(atASignal: .endsAsWork, say: say))")
   print("the cleanup's: \(whySimctlHangs(atASignal: .runsAsCleanup, say: say))")
+  print("the next of the cleanup's: \(whySimctlHangs(atASignal: .runsAsCleanup, say: say))")
   exit(interruptedStatus ?? 0)
 }
 #if os(Linux)
@@ -463,7 +489,7 @@ if place == "asks-why-simctl-hangs" {
     }
     exit(
       saidWhenSignalled {
-        let (text, seen) = exitOnError {
+        let (text, seen, stop) = exitOnError {
           let hung = try Running([words[0], output], output: .file(output), errors: .file(output))
           wait(for: "\(output).ready")
           let printed = try FileHandle(forReadingFrom: URL(fileURLWithPath: output))
@@ -477,6 +503,7 @@ if place == "asks-why-simctl-hangs" {
         }
         print("printed: \(text)")
         print("seen: \(seen)")
+        print("stopped: \(stop)")
         return 0
       })
   }
@@ -494,7 +521,7 @@ if place == "asks-docker" {
   print(
     exitOnError {
       guard let seconds = Int(word) else { throw Refused("\(word) is no number of seconds") }
-      return try dockersCgroupDriver(stoppingAfter: seconds)
+      return try dockersCgroupDriver(stoppingAfter: .seconds(seconds))
     })
   exit(0)
 }
@@ -534,7 +561,8 @@ if place == "whole-run-in-a-container" || place == "test" {
   exit(ran.status)
 }
 if place == "review" {
-  // of nothing, in a review's folder of the home, by the systemd-run and the systemctl the PATH holds
+  // of nothing, in a review's folder of the home, by the systemd-run and the systemctl the PATH holds, with the
+  // most memory by then
   exit(
     saidWhenSignalled {
       let answered = exitOnError {
@@ -547,6 +575,8 @@ if place == "review" {
           return answer
         }
       }
+      // before the end, after which stands what is kept and no more
+      say(.passed("held at most \(mostMemoryHeld())"))
       // at once, as what a signal's last line stands after
       say(.passed("ended: \(answered.end)"))
       say(.passed("kept: \(answered.kept)"))
@@ -644,8 +674,8 @@ if place == "passed-on" {
           throw Refused("passed-on takes <seconds> <seconds> <program> [<word>]…")
         }
         return try passingOn(
-          whatIsPrintedBy: Array(words.dropFirst(2)), in: "/", stoppingAfter: bound,
-          endingWithin: grace, begun: {},
+          whatIsPrintedBy: Array(words.dropFirst(2)), in: "/", stoppingAfter: .seconds(bound),
+          endingWithin: .seconds(grace), begun: {},
           take: {
             lines += 1
             bytes += $0.utf8.count
@@ -655,6 +685,61 @@ if place == "passed-on" {
       return 0
     })
 }
+#if os(Linux)
+  /// Has each start from here on by this thread refused though its program ran: this process has the score of 500 by which the kernel
+  /// chooses what it kills out of memory, and each write of four bytes, as ProcessRunner's that sets it back to "500\n", fails, but one to
+  /// the output or the errors. The filter of the system's calls that does so stays with the programs that are started.
+  func haveEachStartRefusedOnceItsProgramRuns() throws {
+    try Data("500".utf8).write(to: URL(fileURLWithPath: "/proc/self/oom_score_adj"))
+    #if arch(x86_64)
+      let numberOfWrite: UInt32 = 1
+    #else
+      let numberOfWrite: UInt32 = 64
+    #endif
+    // code, where to go on by yes and by no, counted from the next, and the number that is meant
+    typealias Instruction = (code: UInt16, yes: UInt8, no: UInt8, number: UInt32)
+    let (load, isEqual, isGreater, end): (UInt16, UInt16, UInt16, UInt16) = (0x20, 0x15, 0x25, 0x06)
+    let filter: [Instruction] = [
+      (load, 0, 0, 0),  // the call's number
+      (isEqual, 0, 5, numberOfWrite),
+      (load, 0, 0, 32),  // its third argument, how many bytes
+      (isEqual, 0, 3, 4),
+      (load, 0, 0, 16),  // its first, the descriptor
+      (isGreater, 0, 1, 2),
+      (end, 0, 0, 0x0005_0000 | UInt32(EACCES)),
+      (end, 0, 0, 0x7fff_0000),  // allowed
+    ]
+    // of a variable number of arguments in C, so Swift has no such function
+    typealias Prctl = @convention(c) (Int32, UInt, UInt, UInt, UInt) -> Int32
+    guard let found = unsafe dlsym(nil, "prctl") else { throw Refused("there is no prctl") }
+    let prctl = unsafe unsafeBitCast(found, to: Prctl.self)
+    let (noNewRights, setsAFilter): (Int32, Int32) = (38, 22)
+    let isSet = filter.withUnsafeBufferPointer { instructions in
+      let its: (UInt16, UnsafeRawPointer?) = unsafe (
+        UInt16(instructions.count), UnsafeRawPointer(instructions.baseAddress)
+      )
+      return withUnsafePointer(to: its) { program in
+        prctl(noNewRights, 1, 0, 0, 0) == 0
+          && prctl(setsAFilter, 2, UInt(bitPattern: program), 0, 0) == 0
+      }
+    }
+    guard isSet else { throw Refused("no filter of the system's calls is set: \(systemsWords())") }
+  }
+  if place == "starts-refused-once-the-program-runs" {
+    // what is known of a message whose program is started so, and whether the program of a review that is given out counts as begun
+    exitOnError { try haveEachStartRefusedOnceItsProgramRuns() }
+    let words = ["sleep", "900"]
+    print("told: \(ToldASession(by: words, stoppingAfter: programTimeBound))")
+    var hasBegun = false
+    do {
+      let end = try passingOn(
+        whatIsPrintedBy: words, in: "/", stoppingAfter: programTimeBound,
+        endingWithin: .seconds(1), begun: { hasBegun = true }, take: { _ in })
+      print("passed on: \(end)")
+    } catch { print("passed on: \(hasBegun ? "had begun" : "had not begun"): \(error)") }
+    exit(0)
+  }
+#endif
 if place == "review-noted" {
   // on HEAD of the folder's checkout
   exit(
@@ -687,7 +772,7 @@ if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-revie
   // under the home, a signal coming as the first is told of, and then goes on with its work, which starts a program after
   // what starts none
   reportSignalsByTheGate()
-  handleSignals()
+  exitOnError { try handleSignals() }
   func sayAndSignal(_ line: Line) {
     say(line)
     kill(getpid(), SIGTERM)
@@ -706,13 +791,13 @@ if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-revie
 if place == "deletes-folders-of-ended-runs" {
   // a signal comes as the first removal is told of
   reportSignalsByTheGate()
-  handleSignals()
+  exitOnError { try handleSignals() }
   exitOnError {
     let status = try inAFolderOfTheRun(
       say: {
         say(.failed($0))
         // a second would end the process at once
-        if !isInterrupted { kill(getpid(), SIGTERM) }
+        if interruptingSignal == nil { kill(getpid(), SIGTERM) }
       },
       {
         say(.passed("began the work"))
@@ -842,7 +927,7 @@ let part = Part("held", kinds: [.run], tools: []) { (steps) throws(PartStopped) 
     _ = try? Running(
       ["echo", "cleaned up"], output: .ofThisProcess, errors: .ofThisProcess,
       atASignal: .runsAsCleanup
-    ).wait(stoppingAfter: 600)
+    ).wait(stoppingAfter: .seconds(600))
   }
   if place == "step" {
     try steps.step("waits", of: [.run], with: []) {
@@ -896,7 +981,7 @@ let part = Part("held", kinds: [.run], tools: []) { (steps) throws(PartStopped) 
       let running = try Running(
         ["sh", "-c", script, "sh", forwarded], output: .ofThisProcess, errors: .ofThisProcess)
       try Data().write(to: URL(fileURLWithPath: forwarded + ".waiting"))
-      _ = try running.wait(upTo: 900)
+      _ = try running.wait(upTo: .seconds(900))
       print("wait returned")
     }
     try steps.step("after", of: [.run], with: []) { print("after ran") }
@@ -917,7 +1002,7 @@ let part = Part("held", kinds: [.run], tools: []) { (steps) throws(PartStopped) 
       // its seconds to end by itself are as many, so a gate that waits them out is told from one that ends at once
       _ = try Running(
         starting: ["sh", "-c", script, "sh", forwarded], output: .ofThisProcess,
-        errors: .ofThisProcess, endingWithin: 900
+        errors: .ofThisProcess, endingWithin: .seconds(900)
       ).wait()
     }
   } else if place == "in-process" {

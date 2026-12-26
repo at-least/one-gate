@@ -10,12 +10,12 @@ private func look(
   path: String = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
 ) throws -> (said: String, held: Int) {
   let commit = try gitAnswer(["rev-parse", "HEAD"], in: folder)
-  let ran = try attempt(
+  let ran = try attemptInOneLog(
     [
       "sh", "-c", "\(first) && exec \"$@\"", "sh", try besideTheTests("interrupted-gate"),
       "git-crypt", commit,
     ], in: folder, environment: .ofThisProcess(adding: ["PATH": path]))
-  let text = ran.text.asOneLog
+  let text = ran.log
   try #require(ran.end == .exited(0), "\(text)")
   let parts = text.components(separatedBy: "\nheld at most ")
   try #require(parts.count == 2, "\(text)")
@@ -72,10 +72,10 @@ private func look(
     "git": "#!/bin/sh\ntrap '' TERM\necho $$ >pid\necho a line\nexec sleep 900\n"
   ]) { folder in
     try makeExecutable("\(folder)/git")
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "reads", "\(folder)/git"], in: folder,
-      stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(128 + SIGTERM), "\(text.asOneLog)")
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(128 + SIGTERM), "\(text)")
     let written = try String(contentsOfFile: "\(folder)/pid", encoding: .utf8)
     let pid = try #require(Int32(written.trimmingCharacters(in: .newlines)))
     // a busy system may take its time to end and take away one that was killed

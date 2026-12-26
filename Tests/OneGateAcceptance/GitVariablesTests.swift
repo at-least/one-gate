@@ -11,12 +11,12 @@ private func lookAtHEAD(in folder: String, given environment: [String: String]) 
   end: End, text: String
 ) {
   try git(["update-ref", "refs/of-the-test", "HEAD"], in: folder)
-  let ran = try attempt(
+  let ran = try attemptInOneLog(
     [
       "sh", "-c", "echo refs/of-the-test | exec \"$@\"", "sh", try besideTheTests("one-gate"),
       "private-names", "--commit", "--stdin",
     ], in: folder, environment: .ofThisProcess(adding: environment))
-  return (ran.end, ran.text.asOneLog)
+  return (ran.end, ran.log)
 }
 
 @Test(arguments: [
@@ -65,8 +65,8 @@ func aKeyIsRefusedWhateverHistoryAndAttributesGitIsGiven(variable: String) throw
       value = "\(folder)/../shallow"
     }
     let (end, text) = try oneGate("test", in: folder, environment: [variable: value])
-    #expect(end == .exited(1), "\(text.asOneLog)")
-    #expect(text.asOneLog.contains(", src/key.txt:1: a GitHub token\n"), "\(text.asOneLog)")
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.contains(", src/key.txt:1: a GitHub token\n"), "\(text)")
   }
 }
 
@@ -86,10 +86,10 @@ func aKeyIsRefusedWhateverHistoryAndAttributesGitIsGiven(variable: String) throw
     try write(["sub/key.dat": "\u{0}\n\(madeUpToken)\n"], in: clone)
     let (end, text) = try oneGate(
       "test", in: clone, environment: ["GIT_NO_LAZY_FETCH": "1"])
-    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(end == .exited(1), "\(text)")
     #expect(
-      text.asOneLog.contains("sub/key.dat:2, not committed: a GitHub token\n"),
-      "\(text.asOneLog)")
+      text.contains("sub/key.dat:2, not committed: a GitHub token\n"),
+      "\(text)")
   }
 }
 
@@ -223,11 +223,11 @@ private func aKeyInATextIsRefusedWhateverIsSaidBesideTheRepository(
         key.merging(["src/tracked.txt": "none\n\(madeUpToken)\n"]) { $1 }, in: folder)
       let (_, text) = try oneGate("test", in: folder, environment: filled(given.variables))
       #expect(
-        text.asOneLog.contains("src/key.txt:1, not committed: a GitHub token\n"),
-        "\(text.asOneLog)")
+        text.contains("src/key.txt:1, not committed: a GitHub token\n"),
+        "\(text)")
       #expect(
-        text.asOneLog.contains("src/tracked.txt:2, not committed: a GitHub token\n"),
-        "\(text.asOneLog)")
+        text.contains("src/tracked.txt:2, not committed: a GitHub token\n"),
+        "\(text)")
     }
   }
 }
@@ -249,7 +249,7 @@ private func aKeyInATextIsRefusedWhateverIsSaidBesideTheRepository(
     try commit("None", in: folder)
     let none = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     try write([".git/info/grafts": "\(none) \(origins)\n"], in: folder)
-    let pushed = try oneGate("test", in: folder).text.asOneLog
+    let pushed = try oneGate("test", in: folder).log
     #expect(pushed.contains(", src/key.txt:1: a GitHub token\n"), "\(pushed)")
     #expect(pushed.contains(", s/a: in plaintext\n"), "\(pushed)")
     // the commit of the secret is given a parent that holds it too
@@ -327,8 +327,8 @@ func aSettingThatTheEnvironmentGivesGitIsTaken(environment: [String: String]) th
       ], in: folder)
     try write(["src/a": "2"], in: folder)
     let (end, text) = try oneGate("test", in: folder, environment: ["GIT_NAMESPACE": "other"])
-    #expect(end == .exited(1), "\(text.asOneLog)")
-    #expect(text.asOneLog.contains(" has no finished plan review noted on it "), "\(text.asOneLog)")
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.contains(" has no finished plan review noted on it "), "\(text)")
   }
 }
 
@@ -338,11 +338,11 @@ func aSettingThatTheEnvironmentGivesGitIsTaken(environment: [String: String]) th
   try inRepository([".gitattributes": "s/** filter=git-crypt\n", "s/a": "PASSWORD=hunter2\n"]) {
     folder in
     let commit = try gitAnswer(["rev-parse", "HEAD"], in: folder)
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "git-crypt", commit], in: folder,
       environment: .ofThisProcess(adding: ["GIT_LITERAL_PATHSPECS": "1", "GIT_DIR": "/nowhere"]))
-    #expect(end == .exited(0), "\(text.asOneLog)")
-    #expect(text.asOneLog.contains(", s/a: in plaintext\n"), "\(text.asOneLog)")
+    #expect(end == .exited(0), "\(text)")
+    #expect(text.contains(", s/a: in plaintext\n"), "\(text)")
   }
 }
 
@@ -364,11 +364,11 @@ func aSettingThatTheEnvironmentGivesGitIsTaken(environment: [String: String]) th
     let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
     let (end, text) = try oneGate(
       "private-names", "--commit", "HEAD", "HEAD", in: folder, environment: ["PATH": path],
-      stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(128 + SIGTERM), "\(text.asOneLog)")
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(128 + SIGTERM), "\(text)")
     #expect(
-      text.asOneLog.contains(" Ended: git --no-replace-objects cat-file --batch-check="),
-      "\(text.asOneLog)")
+      text.contains(" Ended: git --no-replace-objects cat-file --batch-check="),
+      "\(text)")
   }
 }
 

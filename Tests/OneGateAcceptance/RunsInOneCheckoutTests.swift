@@ -90,10 +90,10 @@ private func files(in folder: String) throws -> [String: String] {
     try wait { lines(of: "\(there)/began") == 1 }
     let before = (try files(in: folder), try files(in: origin))
     for words in [[], ["--all"]] {
-      let looks = try attempt(
+      let looks = try attemptInOneLog(
         try oneGateByItsName() + ["look-before-test"] + words, in: folder)
-      #expect(looks.end == .exited(0), "\(looks.text.asOneLog)")
-      #expect(!looks.text.asOneLog.contains("waiting for"), "\(looks.text.asOneLog)")
+      #expect(looks.end == .exited(0), "\(looks.log)")
+      #expect(!looks.log.contains("waiting for"), "\(looks.log)")
     }
     let after = (try files(in: folder), try files(in: origin))
     #expect(Set(after.0.keys) == Set(before.0.keys))
@@ -135,7 +135,7 @@ func runsInTwoWorktreesOrTwoClonesOfOneRepositoryGoSideBySide(other kind: String
     let second = try Run(["src"], in: folder, as: "second", sayingIn: there)
     let output = second.output
     try wait { said(in: output).contains(waitsForTheCheckout) }
-    try first.program.killAlone()
+    _ = try first.program.stopByAKill()
     try wait { lines(of: "\(there)/began") == 2 }
     try write(["go": ""], in: there)
     #expect(try second.program.wait() == .exited(0), "\(said(in: output))")
@@ -153,14 +153,14 @@ func aTryWhoseStarterEndedBeforeItLookedRunsNothing(isOfHere: Bool) throws {
     let ended = try #require(Int32(try answer(["sh", "-c", "echo $$"])))
     let value = try HolderForATry(process: ended).value
     // by env, as no program is started with the variable but the tries of a run
-    let run = try attempt(
+    let run = try attemptInOneLog(
       [
         "env", "ONE_GATE_HOLDS_THE_CHECKOUT=\(isOfHere ? value : "\(ended) another's")",
         try besideTheTests("one-gate"), "test", "--all",
       ], in: folder,
       environment: .ofThisProcess(adding: ["SAID": there, "ONE_GATE_CONTAINER": "a test"]),
-      stoppingAfter: secondsUntilATestGivesUp)
-    let text = run.text.asOneLog
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    let text = run.log
     #expect(lines(of: "\(there)/began") == (isOfHere ? 0 : 1), "\(text)")
     #expect(run.end == .exited(isOfHere ? 143 : 0), "\(text)")
     #expect(
@@ -187,14 +187,14 @@ func aTryWhoseStarterEndedBeforeItLookedRunsNothing(isOfHere: Bool) throws {
         ONE_GATE_HOLDS_THE_CHECKOUT="$$ $(readlink /proc/self/ns/pid)" "$1" test --all
         exit $?
         """
-      let run = try attempt(
+      let run = try attemptInOneLog(
         [
           "unshare", "--user", "--map-root-user", "--mount", "sh", "-c", script, "sh",
           try besideTheTests("one-gate"), "\(there)/empty",
         ], in: folder,
         environment: .ofThisProcess(adding: ["SAID": there, "ONE_GATE_CONTAINER": "a test"]),
-        stoppingAfter: secondsUntilATestGivesUp)
-      let text = run.text.asOneLog
+        stoppingAfter: .seconds(secondsUntilATestGivesUp))
+      let text = run.log
       #expect(run.end == .exited(1), "\(text)")
       #expect(lines(of: "\(there)/began") == 0, "\(text)")
       #expect(text.contains("/stat does not say which process started "), "\(text)")
@@ -259,17 +259,17 @@ func aTryWhoseStarterEndedBeforeItLookedRunsNothing(isOfHere: Bool) throws {
 @Test func aStepThatStartsTheGateOfItsOwnCheckoutIsRefusedAtOnceByItsName() throws {
   let gate = describedGate(describedStep("unit", "\"$GATE\" test --step src/unit"))
   try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("one-gate"), "test", "src"], in: folder,
       environment: .ofThisProcess(adding: ["GATE": try besideTheTests("one-gate")]),
-      stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(1), "\(text.asOneLog)")
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(1), "\(text)")
     let refusal = "gate: this run would wait for itself for ever: the checkout /"
-    #expect(text.asOneLog.contains(refusal), "\(text.asOneLog)")
+    #expect(text.contains(refusal), "\(text)")
     #expect(
-      text.asOneLog.contains(
+      text.contains(
         #/is held by the run that started it, [^\n]* in the step src\/unit: take /#),
-      "\(text.asOneLog)")
+      "\(text)")
   }
 }
 
@@ -369,14 +369,14 @@ func aTryWhoseStarterEndedBeforeItLookedRunsNothing(isOfHere: Bool) throws {
 func aRunThatCannotHoldItsCheckoutSaysByWhichFile(words: [String]) throws {
   try inRepository(["src/a": "1", "one-gate.json": standing]) { folder in
     try write(["gate-run.lock/.keep": ""], in: "\(folder)/.git")
-    let ran = try attempt(
+    let ran = try attemptInOneLog(
       [try besideTheTests("one-gate"), "test"] + words, in: folder,
-      stoppingAfter: secondsUntilATestGivesUp)
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
     #expect(ran.end == .exited(1))
     #expect(
-      ran.text.asOneLog.contains(
+      ran.log.contains(
         #/gate: cannot open \/[^\n]*\/\.git\/gate-run\.lock, by which the checkout \/[^\n]* is held: [^\n]*so that no other works in it meanwhile: where it runs in a sandbox, let it write there/#
       ),
-      "\(ran.text.asOneLog)")
+      "\(ran.log)")
   }
 }

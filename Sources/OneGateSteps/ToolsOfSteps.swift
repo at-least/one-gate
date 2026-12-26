@@ -213,13 +213,10 @@ package final class VersionsOfTools: ~Sendable {
     }
     let words = named(tool.words)
     do {
-      guard
-        let (end, text) = try attemptWhereItIsFound(
-          tool.words, in: tool.folder.map { "\(root)/\($0)" } ?? root,
-          environment: .ofThisProcess(adding: tool.environment),
-          stoppingAfter: secondsForAQuestion)
-      else { return .notFound }
-      let printed = text.asOneLog
+      let (end, printed) = try attemptInOneLog(
+        tool.words, in: tool.folder.map { "\(root)/\($0)" } ?? root,
+        environment: .ofThisProcess(adding: tool.environment),
+        stoppingAfter: .seconds(secondsForAQuestion))
       if end == .exited(0), let version = ToolOfAStep.version(of: tool.name, in: printed) {
         return .version(version)
       }
@@ -227,10 +224,11 @@ package final class VersionsOfTools: ~Sendable {
         why: inOneLine(
           (end == .exited(0)
             ? "\(words) ended well and named no version"
-            : "\(words) ended with \(end)\(saidOfTheLoad(where: end))")
+            : "\(words) ended with \(end.whatHappened)\(saidOfTheLoad(where: end))")
             + (printed.isEmpty ? ", and printed nothing" : ", and printed: \(printed)")))
     } catch {
       try refuseIfInterrupted()
+      if (error as? Refused)?.notOnThePath?.program == program { return .notFound }
       return .unknown(why: inOneLine("\(error)"))
     }
   }

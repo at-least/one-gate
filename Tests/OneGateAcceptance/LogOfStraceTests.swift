@@ -24,10 +24,10 @@ private func memoryHeld(ofALogOf times: Int) throws -> Int {
     try file.seekToEnd()
     for _ in 0..<(times / 1000) { try file.write(contentsOf: Data(block.utf8)) }
     try file.close()
-    let ran = try attempt(
+    let ran = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "log-of-strace", log, "a", "none", "src/b"],
       in: folder)
-    let text = ran.text.asOneLog
+    let text = ran.log
     try #require(ran.end == .exited(0), "\(text)")
     let parts = text.components(separatedBy: "held at most ")
     try #require(parts.count == 2, "\(text)")

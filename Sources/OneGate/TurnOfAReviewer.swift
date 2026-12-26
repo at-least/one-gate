@@ -238,7 +238,7 @@ enum EndOfAGivenReview: Equatable {
   init(_ end: End) {
     self = .failed(end)
     switch end {
-    case .stopped: self = .ofTheCommand(.noEndCame)
+    case .stoppedByThisProcess: self = .ofTheCommand(.noEndCame)
     case .exited(let status):
       if let its = EndOfOneReview.allCases.first(where: { $0.status == status }) {
         self = .ofTheReview(its)
@@ -330,8 +330,9 @@ private func givenOut(
         try task.write(to: URL(fileURLWithPath: input))
       }
       return try passingOn(
-        whatIsPrintedBy: command + named.words, in: clone, input: input, stoppingAfter: bound,
-        endingWithin: secondsAGateHasToEnd,
+        whatIsPrintedBy: command + named.words, in: clone, input: input,
+        stoppingAfter: .seconds(bound),
+        endingWithin: timeAGateHasToEnd,
         begun: {
           hasBegun = true
           reaches(.withACommand)
@@ -343,7 +344,7 @@ private func givenOut(
     }
   } catch {
     guard hasBegun else { throw error }
-    if isInterrupted {
+    if interruptingSignal != nil {
       tellOfTheEnd(left: "\(its), which may go on where that has it made")
       throw error
     }
@@ -352,7 +353,7 @@ private func givenOut(
       failure: "\(its): its end is not known, and it may go on where that has it made: \(error)")
   }
   let ended = EndOfAGivenReview(end)
-  let told = "\(its), ended with \(end): \(ended.said) (\(seconds(since: began))s)"
+  let told = "\(its), ended with \(end.whatHappened): \(ended.said) (\(seconds(since: began))s)"
   let turn = ended.ofTheTurn(of: named.kind)
   switch turn {
   case .done, .quotaSpent, .answered:

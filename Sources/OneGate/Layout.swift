@@ -163,7 +163,7 @@ func ktfmtChanged(_ run: (end: End, text: String), files: [String]) throws -> St
   let lines = run.text.split(separator: "\n")
   let changed = !lines.isEmpty && lines.allSatisfy { named.contains(String($0)) }
   guard run.end == .exited(1), changed else {
-    let said = "ktfmt ended with \(run.end): mend what it says above"
+    let said = "ktfmt ended with \(run.end.whatHappened): mend what it says above"
     let why = why(run.text)
     throw Refused(why.isEmpty ? said : "\(why)\n\(said)")
   }
@@ -184,9 +184,8 @@ func attemptLayout(
   var said: [String] = []
   let named = files.map { file in copies.map { "\($0)/\(file)" } ?? asAPath(file) }
   for some in portions(of: named, after: words) {
-    let (end, log) = try attempt(words + some, in: folder)
+    let (end, text) = try attemptInOneLog(words + some, in: folder)
     // of both, as each formatter says on a stream of its own choice what it did and what it could not
-    let text = log.asOneLog
     let run = (
       end: end,
       text: copies.map { withoutTheFolder("\($0)/", in: text) } ?? withoutThePath(text)
@@ -211,7 +210,8 @@ func refusalOfALayout(
   let run = try attemptLayout(by: formatter, words, on: files, in: folder, copies: copies)
   if run.end == .exited(0) { return nil }
   return Refused(
-    failure(run.text, why: why(run.text), said: "\(formatter) ended with \(run.end): \(fix)"),
+    failure(
+      run.text, why: why(run.text), said: "\(formatter) ended with \(run.end.whatHappened): \(fix)"),
     end: run.end)
 }
 
@@ -251,19 +251,20 @@ func refuseARunThatDidNotRead(
     // comes to its end or not
     case .exited(let status): status > 128 || run.text.contains(/(?m)^\*\*\* Signal \d+:/)
     case .signaled: true
-    case .stopped: false
+    case .stoppedByThisProcess: false
     }
   let what: String
   switch (run.end, crashed, unopened) {
-  case (.stopped, _, _): what = "\(formatter) ended with \(run.end)"
+  case (.stoppedByThisProcess, _, _): what = "\(formatter) ended with \(run.end.whatHappened)"
   case (_, true, true):
-    what = "\(formatter) could not open a file and crashed, and ended with \(run.end)"
-  case (_, true, false): what = "\(formatter) crashed, and ended with \(run.end)"
-  case (_, false, true): what = "\(formatter) could not open a file, and ended with \(run.end)"
+    what = "\(formatter) could not open a file and crashed, and ended with \(run.end.whatHappened)"
+  case (_, true, false): what = "\(formatter) crashed, and ended with \(run.end.whatHappened)"
+  case (_, false, true):
+    what = "\(formatter) could not open a file, and ended with \(run.end.whatHappened)"
   case (_, false, false): return
   }
   let next =
-    if case .stopped = run.end {
+    if case .stoppedByThisProcess = run.end {
       ""
     } else if run.text.isEmpty {
       ". It printed nothing, so its cause is not known: look at whether the machine's memory ran out, as a signal 9 often "

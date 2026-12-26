@@ -220,10 +220,10 @@ private func gateAnswer(
         }
         // of no commit when a file changed meanwhile, as the pass then is of none
         let held: Result<String?, any Error> =
-          isInterrupted ? .success(nil) : Result { try holding.commitOfTheFiles() }
+          interruptingSignal != nil ? .success(nil) : Result { try holding.commitOfTheFiles() }
         switch held {
         case .success(let held):
-          if let tracer, !isInterrupted {
+          if let tracer, interruptingSignal == nil {
             times = nil
             say(
               .passed(
@@ -231,7 +231,7 @@ private func gateAnswer(
                   + "takes longer than it does"))
           } else {
             times =
-              isInterrupted
+              interruptingSignal != nil
               ? nil
               : timer.times(commit: commit == held ? commit : nil, on: on, passed: status == 0)
           }
@@ -475,9 +475,9 @@ private func gradleByHand(_ words: [String], repository: String, usage: String) 
   switch end {
   case .exited(let status): return status
   case .signaled(let signal): return 128 + signal
-  case .stopped(let seconds):
+  case .stoppedByThisProcess(let stop):
     throw Refused(
-      "\(named(started)) ran for \(seconds) s and was ended, with all it started: one-gate gradle gives a program no "
+      "\(named(started)) ended with \(stop.whatHappened): one-gate gradle gives a program no "
         + "longer, so run fewer tasks at once")
   }
 }

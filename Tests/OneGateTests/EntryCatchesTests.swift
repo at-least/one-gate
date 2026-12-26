@@ -194,7 +194,7 @@ func theMendSaysTheErrorAndEndsWithOne(file: String, text: String) throws {
       try buildByTheStandard(
         [file], options: file == "main.swift" ? [] : ["-parse-as-library"], in: folder)
       // the stack that a crash prints takes seconds to make
-      return try attemptWithErrorsApart(
+      return try attempt(
         ["env", "SWIFT_BACKTRACE=enable=no", "\(folder)/main"], in: folder)
     }
   }

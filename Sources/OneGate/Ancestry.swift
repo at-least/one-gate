@@ -123,9 +123,8 @@ private func commitsNamed(_ names: [String], in clone: String) throws -> [String
   try inFolder { scratch in
     let given = "\(scratch)/names"
     try write(eachLineOf: names, to: given) { "\($0)^{commit}" }
-    let (end, answers, errors) = try attemptWithErrorsApart(
-      git(["cat-file", "--batch-check=%(objectname)"]), in: clone, reading: given)
-    try refuseIfInterrupted()
+    let (end, answers, errors) = try attempt(
+      git(["cat-file", "--batch-check=%(objectname)"]), in: clone, input: given)
     let lines = answers.split(separator: "\n", omittingEmptySubsequences: false)
     var commits: [String: String] = [:]
     for (place, name) in names.enumerated() {

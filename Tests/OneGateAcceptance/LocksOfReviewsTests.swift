@@ -10,7 +10,7 @@ import Testing
     _ reviewed: ReviewedRepository, whileHeld path: String, by reviewer: String
   ) throws -> (waiting: String?, end: End, text: String) {
     try write(["reviewer": reviewer + "\n"], in: reviewed.home)
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [
         "bash", "-c",
         """
@@ -22,8 +22,8 @@ import Testing
         wait $pid; status=$?; cat "$3"; exit $status
         """, "bash", path, try besideTheTests("one-gate"), "\(reviewed.home)/said",
       ], in: reviewed.checkout, environment: .ofThisProcess(adding: reviewed.environment),
-      stoppingAfter: secondsUntilATestGivesUp)
-    let parts = text.asOneLog.components(separatedBy: "=== let go\n")
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    let parts = text.components(separatedBy: "=== let go\n")
     return (parts[0].isEmpty ? nil : parts[0], end, parts.dropFirst().joined())
   }
 

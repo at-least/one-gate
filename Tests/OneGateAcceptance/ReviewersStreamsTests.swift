@@ -66,12 +66,13 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
 
       """
     try write(["reviewer": writesInItsFolders + script + "\n"], in: home)
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "review"], in: checkout,
-      environment: .ofThisProcess(adding: environment), stoppingAfter: secondsUntilATestGivesUp)
-    #expect(end == .exited(0), "\(text.asOneLog)")
-    let printed = try #require(text.asOneLog.range(of: "ended: "), "\(text.asOneLog)")
-    #expect(text.asOneLog[printed.lowerBound...].trimmingCharacters(in: .newlines) == read)
+      environment: .ofThisProcess(adding: environment),
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(0), "\(text)")
+    let printed = try #require(text.range(of: "ended: "), "\(text)")
+    #expect(text[printed.lowerBound...].trimmingCharacters(in: .newlines) == read)
   }
 }
 
@@ -81,20 +82,97 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
 func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: String) throws {
   try besideTheStandIns { checkout, home, environment in
     try write(["reviewer": "head -c 16777217 /dev/zero\(stream)\n"], in: home)
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "review"], in: checkout,
-      environment: .ofThisProcess(adding: environment), stoppingAfter: secondsUntilATestGivesUp)
+      environment: .ofThisProcess(adding: environment),
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
     #expect(end == .exited(0))
     let why =
-      "it ended with exit status 0 and wrote 16777217 bytes on standard \(named), past the 16777216 that are read, so "
-      + "nothing it wrote is kept"
+      "it ended with exit status 0 and wrote more on standard \(named) than the 16777216 bytes that are read, so nothing it "
+      + "wrote is kept"
     #expect(
-      text.asOneLog.contains("ended: failed(\"\(why)\")\nkept: \(why)"),
-      "\(text.asOneLog.suffix(2000))")
+      text.contains("ended: failed(\"\(why)\")\nkept: \(why)"),
+      "\(text.suffix(2000))")
   }
 }
 
 #if os(Linux)
+  /// Nor is it read any further than the piece that passes the bound: of two streams past it, the one of 512 MB more costs less
+  /// than a twentieth of that.
+  @Test(arguments: ["1", "2"])
+  func theMemoryOfAReviewDoesNotFollowWhatItsReviewerPrinted(on stream: String) throws {
+    func held(byAStreamOf bytes: Int) throws -> Int {
+      var most: Int?
+      try besideTheStandIns { checkout, home, environment in
+        // a sparse file, which takes no room on the disk
+        try write(["reviewer": "truncate -s \(bytes) \"/proc/$$/fd/\(stream)\"\n"], in: home)
+        let (end, text) = try attemptInOneLog(
+          [try besideTheTests("interrupted-gate"), "review"], in: checkout,
+          environment: .ofThisProcess(adding: environment),
+          stoppingAfter: .seconds(secondsUntilATestGivesUp))
+        try #require(end == .exited(0), "\(text)")
+        try #require(
+          text.contains(" than the 16777216 bytes that are read, "), "\(text)")
+        let line = text.split(separator: "\n").first { $0.hasPrefix("held at most ") }
+        most = line.flatMap { Int($0.dropFirst("held at most ".count)) }
+      }
+      return try #require(most)
+    }
+    let (short, long) = (
+      try held(byAStreamOf: 17 << 20), try held(byAStreamOf: (17 + 512) << 20)
+    )
+    #expect(long - short < 24_000_000, "\(short) bytes, then \(long)")
+  }
+
+  /// The sandbox's unit may run on once its systemd-run has ended, and writes until it is stopped, here in the moment of its
+  /// stop. That is before either stream is looked at, so what it wrote is read with the rest, and is held to the bound; and
+  /// it is stopped once, however the call ends.
+  @Test(arguments: [
+    ("echo 'Points raised: 3'", "echo 'Points raised: 1'", "ended: points(3)\n"),
+    (
+      "head -c 16777217 /dev/zero", "echo 'Points raised: 1'",
+      "ended: failed(\"it ended with exit status 0 and wrote more on standard output than the 16777216 bytes that are read, "
+    ),
+    // a stream that cannot be read back, and a signal
+    ("chmod 0 \"$stream\"", "echo 'Points raised: 1'", "but what it printed cannot be read from "),
+    ("true", "kill -TERM $PPID; sleep 900", "gate: ended by SIGTERM"),
+  ])
+  func aReviewersUnitIsStoppedOnceBeforeItsStreamsAreLookedAt(
+    asItStops: String, reviewer: String, said: String
+  ) throws {
+    try besideTheStandIns { checkout, home, environment in
+      try write(
+        [
+          "reviewer":
+            "stream=$(readlink /proc/$$/fd/1); echo \"$stream\" >\"$home/stream\"\n\(reviewer)\n",
+          "bin/systemctl": """
+          #!/bin/sh
+          home=${0%/bin/*}
+          case "$*" in
+            *" stop "*)
+              echo stopped >>"$home/stopped"; stream=$(cat "$home/stream")
+              if [ -e "$stream" ]; then \(asItStops) >>"$stream"; fi ;;
+          esac
+
+          """,
+        ], in: home)
+      try makeExecutable("\(home)/bin/systemctl")
+      let (_, text) = try attemptInOneLog(
+        [try besideTheTests("interrupted-gate"), "review"], in: checkout,
+        environment: .ofThisProcess(adding: environment),
+        stoppingAfter: .seconds(secondsUntilATestGivesUp))
+      #expect(text.contains(said), "\(text.suffix(2000))")
+      #expect(try String(contentsOfFile: "\(home)/stopped", encoding: .utf8) == "stopped\n")
+      // the folder that is left where a stream cannot be read, under its own name and with its mark
+      let stream = try String(contentsOfFile: "\(home)/stream", encoding: .utf8)
+      let folder = folderHolding(stream.trimmingCharacters(in: .newlines))
+      for path in [folder, "\(folder).one-gate-keeps"]
+      where FileManager.default.fileExists(atPath: path) {
+        try FileManager.default.removeItem(atPath: path)
+      }
+    }
+  }
+
   /// A plan or a range, and what stands on origin of it, in the note of the reviewer.
   private struct Reviewed {
     let checkout: String
@@ -106,7 +184,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
 
     /// With `key` the reviewer is given it as the variable A_KEY.
     func run(_ reviewer: String, givenAKey key: String? = nil) throws -> (
-      end: End, text: OutputAndErrors
+      end: End, log: String
     ) {
       try write(["reviewer": reviewer + "\n"], in: home)
       var environment = environment
@@ -154,7 +232,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
       if kind == "range" {
         // the first look notes where the reviewer's ranges begin, and reviews nothing
         let start = try reviewed.run("exit 9")
-        try #require(start.end == .exited(0), "\(start.text.asOneLog)")
+        try #require(start.end == .exited(0), "\(start.log)")
       }
       try write([kind == "plan" ? "plans/a.md" : "kite.txt": "# A kite\n"], in: checkout)
       try commit("A kite", in: checkout)
@@ -171,7 +249,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
       #expect(ran.end == .exited(0))
       let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
       #expect(told.hasSuffix("Its answer:\n\n### 1. Of <a GitHub token>\nPoints raised: 1\n"))
-      #expect(!showsAnyOfTheToken(ran.text.asOneLog + told))
+      #expect(!showsAnyOfTheToken(ran.log + told))
     }
   }
 
@@ -183,10 +261,10 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
       let ran = try reviewed.run(
         "echo '### 1. The answer'; echo 'Points raised: \(points)'; echo 'a warning of its own' >&2"
       )
-      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
-      #expect(try reviewed.noted().hasSuffix(" \(points)"), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(0), "\(ran.log)")
+      #expect(try reviewed.noted().hasSuffix(" \(points)"), "\(ran.log)")
       #expect(
-        try reviewed.kept() == "### 1. The answer\nPoints raised: \(points)", "\(ran.text.asOneLog)"
+        try reviewed.kept() == "### 1. The answer\nPoints raised: \(points)", "\(ran.log)"
       )
       guard kind == "plan" else { return }
       let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
@@ -204,7 +282,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
         i=0; while [ $i -lt 3000 ]; do echo "line $i of the point, which says the same over and over é"; i=$((i+1)); done
         echo 'Points raised: 1'
         """)
-      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(0), "\(ran.log)")
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
       let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
       #expect(told.contains("\n### 1. A kite\nline 0 of the point"), "\(told.prefix(1000))")
@@ -216,9 +294,9 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
         ),
         "\(told.prefix(1000))")
       #expect(
-        ran.text.asOneLog.contains(
+        ran.log.contains(
           "of the answer with its 1 points the beginning alone was told by \(reviewed.home)/tell, as it is too long, with "
-            + "the file that holds it whole, \(file)"), "\(ran.text.asOneLog)")
+            + "the file that holds it whole, \(file)"), "\(ran.log)")
       #expect(try reviewed.kept().hasSuffix("Points raised: 1"))
     }
   }
@@ -251,17 +329,17 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
         try write(["script": "\(line)\n"], in: reviewed.home)
         try makeExecutable(program)
         let ran = try reviewed.run("")
-        #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+        #expect(ran.end == .exited(1), "\(ran.log)")
         #expect(
-          ran.text.asOneLog.contains(
+          ran.log.contains(
             "gives the reviewer fake the program \(program), whose first line names \(missing) to run it, which is not in "
-              + "a review's sandbox: install it"), "\(ran.text.asOneLog)")
+              + "a review's sandbox: install it"), "\(ran.log)")
       }
       #expect(!FileManager.default.fileExists(atPath: "\(reviewed.home)/began"))
       try write(["script": "#!/usr/bin/env sh\n"], in: reviewed.home)
       try makeExecutable(program)
       let ran = try reviewed.run("")
-      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(0), "\(ran.log)")
       #expect(FileManager.default.fileExists(atPath: "\(reviewed.home)/began"))
     }
   }
@@ -283,7 +361,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
           ),
         ], in: reviewed.home)
       try makeExecutable("\(reviewed.home)/bin/systemd-run")
-      func run() throws -> (end: End, text: OutputAndErrors) {
+      func run() throws -> (end: End, log: String) {
         kind == "waiting"
           ? try oneGate(
             "review", "waiting", "--each", reviewed.folder, in: reviewed.folder,
@@ -291,7 +369,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
           : try reviewed.run("echo 'Points raised: 0'")
       }
       let bound = try run()
-      #expect(bound.end == .exited(0), "\(bound.text.asOneLog)")
+      #expect(bound.end == .exited(0), "\(bound.log)")
       let bounds = try String(contentsOfFile: "\(reviewed.home)/bounds", encoding: .utf8)
       #expect(
         bounds.hasPrefix("MemoryMax=25769803776\nMemorySwapMax=0\nCPUWeight=20\n"), "\(bounds)")
@@ -307,11 +385,11 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
           ], in: reviewed.home)
         try makeExecutable("\(reviewed.home)/bin/systemctl")
         let refused = try run()
-        #expect(refused.end == .exited(1), "\(refused.text.asOneLog)")
+        #expect(refused.end == .exited(1), "\(refused.log)")
         #expect(
-          refused.text.asOneLog.contains(
+          refused.log.contains(
             "has the bound \(another) after it was set to MemoryMax=25769803776 MemorySwapMax=0 CPUWeight=20, the "
-              + "\"memory\": \"24G\" of the machine's file"), "\(refused.text.asOneLog)")
+              + "\"memory\": \"24G\" of the machine's file"), "\(refused.log)")
         #expect(try String(contentsOfFile: "\(reviewed.home)/bounds", encoding: .utf8) == "")
       }
     }
@@ -322,16 +400,16 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
     try withWhatWaits(for: "plan") { reviewed in
       try FileManager.default.removeItem(atPath: "\(reviewed.home)/tell")
       let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 1'")
-      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
       #expect(
-        ran.text.asOneLog.contains("the review is noted, and its points were not told: "),
-        "\(ran.text.asOneLog)")
+        ran.log.contains("the review is noted, and its points were not told: "),
+        "\(ran.log)")
       #expect(
-        ran.text.asOneLog.contains(
+        ran.log.contains(
           "; send \(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt to the session of kite"
         ),
-        "\(ran.text.asOneLog)")
+        "\(ran.log)")
     }
   }
 
@@ -342,7 +420,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
     ("echo 'two are open'; exit 3", 1, "exit status 3: two are open", false),
     ("echo 'see the inbox'; exit 75", 1, "exit status 75: see the inbox", true),
     ("echo 'broken pipe'; exit 255", 1, "exit status 255: broken pipe", true),
-    ("echo 'on its way'; kill -9 $$", 1, "signal 9: on its way", true),
+    ("echo 'on its way'; kill -9 $$", 1, "signal 9 (SIGKILL): on its way", true),
     ("kill -TERM $PPID; sleep 900", 128 + SIGTERM, "", true),
   ])
   func pointsThatMayHaveBeenToldAreNotAskedToBeSent(
@@ -352,11 +430,11 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
       try write(["tell": "#!/bin/sh\n\(tell)\n"], in: reviewed.home)
       try makeExecutable("\(reviewed.home)/tell")
       let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 1'")
-      #expect(ran.end == .exited(status), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(status), "\(ran.log)")
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
       let answer = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt"
       let program = said.isEmpty ? "" : "\(reviewed.home)/tell ended with \(said)"
-      let log = ran.text.asOneLog
+      let log = ran.log
       #expect(
         log.contains(
           "the review is noted, and its points were not told: \(program); send \(answer) to the session of kite"
@@ -415,7 +493,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
         ], in: reviewed.home)
       try makeExecutable("\(reviewed.home)/bin/git")
       let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 1'")
-      let log = ran.text.asOneLog
+      let log = ran.log
       #expect(ran.end == .exited(128 + SIGTERM), "\(log)")
       #expect(try reviewed.noted().hasSuffix(" 1"), "\(log)")
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
@@ -431,9 +509,9 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
   func aReviewCutShortAfterItQuotedTheWordsOfASpentQuotaFailed(kind: String) throws {
     try withWhatWaits(for: kind) { reviewed in
       let ran = try reviewed.run("echo 'The plan says QUOTA SPENT'; kill -9 $$")
-      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
       #expect(
-        try reviewed.noted().hasSuffix(": the reviewer ended with signal 9"), "\(ran.text.asOneLog)"
+        try reviewed.noted().hasSuffix(": the reviewer ended with signal 9 (SIGKILL)"), "\(ran.log)"
       )
     }
   }
@@ -462,7 +540,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
         let ran = try oneGate(
           "review", "waiting", "--each", reviewed.folder, in: reviewed.folder,
           environment: reviewed.environment)
-        return (ran.end, ran.text.asOneLog)
+        return (ran.end, ran.log)
       }
       let before = try onOrigins()
       let spent = "echo 'QUOTA SPENT until Monday'; exit 1"
@@ -471,8 +549,8 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
         + "is noted: the next run tries it again; "
 
       let byHand = try reviewed.run(spent)
-      #expect(byHand.end == .exited(0), "\(byHand.text.asOneLog)")
-      #expect(byHand.text.asOneLog.contains(said), "\(byHand.text.asOneLog)")
+      #expect(byHand.end == .exited(0), "\(byHand.log)")
+      #expect(byHand.log.contains(said), "\(byHand.log)")
       #expect(try onOrigins() == before)
       #expect(try reviewed.kept().hasPrefix("QUOTA SPENT until Monday"))
 
@@ -499,11 +577,11 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
   @Test func aPlansReviewWhoseCountItsHeadingsContradictFailed() throws {
     try withWhatWaits(for: "plan") { reviewed in
       let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 0'")
-      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
       #expect(
         try reviewed.noted().hasSuffix(
           " failed: its last line says 0 points, and it holds 1 headings ### <n>. <title>"),
-        "\(ran.text.asOneLog)")
+        "\(ran.log)")
     }
   }
 
@@ -512,15 +590,15 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
   func aReviewerThatAnswersOnStandardErrorFailsAndIsNotedSo(kind: String) throws {
     try withWhatWaits(for: kind) { reviewed in
       let ran = try reviewed.run("echo 'a private word' >&2; echo 'Points raised: 0' >&2")
-      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
       #expect(
         try reviewed.noted().hasSuffix(
           ": the reviewer ended with exit status 0 and wrote nothing on standard output, where its answer is read: what "
-            + "it wrote is on standard error alone"), "\(ran.text.asOneLog)")
+            + "it wrote is on standard error alone"), "\(ran.log)")
       #expect(
         try reviewed.kept().hasSuffix(
           "which is no part of its answer:\na private word\nPoints raised: 0\n"),
-        "\(ran.text.asOneLog)")
+        "\(ran.log)")
     }
   }
 
@@ -536,11 +614,11 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
         mkdir 1 2; echo '# A kite' >1.md; echo '# A string' >2.md
         echo 'KEY=\(madeUpToken)' >1/run.sh; echo 'true' >2/run.sh; echo 'Points raised: 2'
         """)
-      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(0), "\(ran.log)")
       let findings = ["--git-dir", "\(reviewed.folder)/findings.git"]
       let patches = try gitAnswer(
         findings + ["log", "--format=%B", "--patch", "main"], in: reviewed.folder)
-      #expect(!showsAnyOfTheToken(patches + ran.text.asOneLog))
+      #expect(!showsAnyOfTheToken(patches + ran.log))
       #expect(patches.contains("\n+# A kite\n"), "\(patches)")
       #expect(patches.contains("\n+# A string\n"), "\(patches)")
       #expect(patches.contains("found/1/run.sh, which holds a GitHub token, "), "\(patches)")
@@ -555,7 +633,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
   @Test func aRangeThatFailsByItsPointFilesKeepsStandardErrorToo() throws {
     try withWhatWaits(for: "range") { reviewed in
       let ran = try reviewed.run("echo 'Points raised: 1'; echo 'found/ is full' >&2")
-      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
       #expect(
         try reviewed.kept() == """
           Points raised: 1
@@ -563,7 +641,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
           What the reviewer wrote on standard error, which is no part of its answer:
           found/ is full
 
-          """, "\(ran.text.asOneLog)")
+          """, "\(ran.log)")
     }
   }
 
@@ -572,11 +650,11 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
     try withWhatWaits(for: "plan") { reviewed in
       let ran = try reviewed.run(
         "echo 'Points raised: 0'; echo \"it is $A_KEY\" >&2", givenAKey: "a-value-of-its-own")
-      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
       #expect(
-        ran.text.asOneLog.contains("its standard error held the value of A_KEY"),
-        "\(ran.text.asOneLog)")
-      #expect(!ran.text.asOneLog.contains("a-value-of-its-own"), "\(ran.text.asOneLog)")
+        ran.log.contains("its standard error held the value of A_KEY"),
+        "\(ran.log)")
+      #expect(!ran.log.contains("a-value-of-its-own"), "\(ran.log)")
       #expect(!(try reviewed.kept().contains("a-value-of-its-own")))
     }
   }
@@ -593,13 +671,13 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
         cd "${found%:*}" || exit 9
         echo '# A kite' >1.md; mkdir -p "1/$A_KEY"; chmod 0 "1/$A_KEY"; echo 'Points raised: 1'
         """, givenAKey: "a-value-of-its-own")
-      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
       let patches = try gitAnswer(
         ["--git-dir", "\(reviewed.folder)/findings.git", "log", "--format=%B", "--patch", "main"],
         in: reviewed.folder)
       #expect(
         patches.contains("held the value of A_KEY, which the reviewer was given"), "\(patches)")
-      for said in [patches, ran.text.asOneLog, try reviewed.noted()] {
+      for said in [patches, ran.log, try reviewed.noted()] {
         #expect(!said.contains("a-value-of-its-own"), "\(said)")
       }
     }

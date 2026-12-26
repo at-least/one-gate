@@ -76,14 +76,14 @@ func aRunHasATemporaryFolderOfItsOwnThatGoesWithIt(ends: String) throws {
     "makes", "echo $TMPDIR >../its; \(mktemp)mkdir $TMPDIR/left; \(ends)")
   try onAMachine(describedGate(step)) { machine, repository in
     let run = try oneGate("test", "src", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(ends == "true" ? 0 : 1), "\(run.text.asOneLog)")
+    #expect(run.end == .exited(ends == "true" ? 0 : 1), "\(run.log)")
     let its = try said("its", beside: repository)
     #expect(its.wholeMatch(of: /.*\/og-[A-Za-z0-9]{6}\/?/) != nil, "\(its)")
     #if os(Linux)
       #expect(try said("made", beside: repository).contains(its), "\(its)")
     #endif
     #expect(try machine.runs() == [])
-    #expect(try machine.names().count == 1, "\(run.text.asOneLog)")
+    #expect(try machine.names().count == 1, "\(run.log)")
   }
 }
 
@@ -103,7 +103,7 @@ func aRunHasATemporaryFolderOfItsOwnThatGoesWithIt(ends: String) throws {
         """
       ], in: repository)
     let run = try oneGate("test", "src", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+    #expect(run.end == .exited(0), "\(run.log)")
     #expect(try said("left", beside: repository).contains("TemporaryDirectory."))
     #expect(try machine.runs() == [])
     #expect(try machine.names().count == 1)
@@ -122,7 +122,7 @@ func aRunInsideARunHasItsOwnBesideTheOuters(given: String) throws {
   try onAMachine(describedGate(outer, inner)) { machine, repository in
     let run = try oneGate(
       "test", "--step", "src/outer", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+    #expect(run.end == .exited(0), "\(run.log)")
     let (outer, inner) = (
       URL(fileURLWithPath: try said("outer", beside: repository)),
       URL(fileURLWithPath: try said("inner", beside: repository))
@@ -152,7 +152,7 @@ func aRunInsideARunHasItsOwnBesideTheOuters(given: String) throws {
   )
   try onAMachine(describedGate(outer, inner)) { machine, repository in
     // the outer one is killed once the inner one's step is at work, and the next command is another program's
-    let run = try attempt(
+    let run = try attemptInOneLog(
       [
         "sh", "-c",
         #"""
@@ -170,8 +170,8 @@ func aRunInsideARunHasItsOwnBesideTheOuters(given: String) throws {
         "TMPDIR": machine.folder,
         "PATH":
           "\(try folderOfOneGate()):\(ProcessInfo.processInfo.environment["PATH"] ?? "")",
-      ]), stoppingAfter: secondsUntilATestGivesUp)
-    #expect(run.text.asOneLog.hasSuffix("the outer's is gone"), "\(run.text.asOneLog)")
+      ]), stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(run.log.hasSuffix("the outer's is gone"), "\(run.log)")
     #expect(try said("then", beside: repository).contains("file"))
     #expect(try machine.runs() == [], "the inner's goes as it ends")
   }
@@ -189,9 +189,9 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
   let ends = try #require(gate.range(of: "\n  ]\n}", options: .backwards)).lowerBound
   try onAMachine("\(gate[..<ends]),\n\(other[begins...])") { machine, repository in
     let run = try oneGate("test", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(1), "\(run.text.asOneLog)")
-    let failed = run.text.asOneLog.split(separator: "\n").filter { $0.contains(" failed after ") }
-    try #require(failed.count == 3, "\(run.text.asOneLog)")
+    #expect(run.end == .exited(1), "\(run.log)")
+    let failed = run.log.split(separator: "\n").filter { $0.contains(" failed after ") }
+    try #require(failed.count == 3, "\(run.log)")
     for (line, beginning) in zip(failed, ["src: tidies", "src: next", "other: later"]) {
       #expect(line.hasPrefix(beginning), "\(line)")
       #expect(
@@ -201,10 +201,10 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     if and.contains("mkdir") {
       #expect(try machine.runs().count == 1, "another folder than the run's is not removed")
       #expect(
-        run.text.asOneLog.contains(#/gate: left \/[^ ]*\/og-[^ ]*, which is another folder than /#),
-        "\(run.text.asOneLog)")
+        run.log.contains(#/gate: left \/[^ ]*\/og-[^ ]*, which is another folder than /#),
+        "\(run.log)")
     } else {
-      #expect(try machine.runs() == [], "\(run.text.asOneLog)")
+      #expect(try machine.runs() == [], "\(run.log)")
     }
   }
 }
@@ -216,7 +216,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     #""fix""#, with: #""environment": { "TMPDIR": "/kite" }, "fix""#)
   try onAMachine(describedGate(describedStep("has", script), names)) { machine, repository in
     let run = try oneGate("test", "src", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+    #expect(run.end == .exited(0), "\(run.log)")
     let its = try said("its", beside: repository).split(separator: "\n").sorted()
     try #require(its.count == 2, "\(its)")
     #expect(its[0] == "/kite")
@@ -240,8 +240,8 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
       environment: [
         "DIRHELPER_USER_DIR_SUFFIX": "kite", "JAVA_HOME": "\(repository)/jdk",
       ])
-    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
-    #expect(run.text.asOneLog.contains("its variable: none"), "\(run.text.asOneLog)")
+    #expect(run.end == .exited(0), "\(run.log)")
+    #expect(run.log.contains("its variable: none"), "\(run.log)")
   }
 }
 
@@ -253,11 +253,11 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     describedStep("its-own", "\(makes) $TMPDIR/kite-$i; done"))
   try onAMachine(gate) { machine, repository in
     let run = try oneGate("test", "src", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
-    let told = run.text.asOneLog.split(separator: "\n").filter {
+    #expect(run.end == .exited(0), "\(run.log)")
+    let told = run.log.split(separator: "\n").filter {
       $0.contains(" entries in the run's ")
     }
-    try #require(told.count == 1, "\(run.text.asOneLog)")
+    try #require(told.count == 1, "\(run.log)")
     #expect(told[0].contains(": its-own left 120 entries "), "\(told[0])")
     #expect(told[0].hasSuffix(": 120 of kite-…: what makes one is to delete it"), "\(told[0])")
   }
@@ -272,7 +272,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
   )
   try onAMachine(describedGate(step)) { machine, repository in
     let killed = try oneGate("test", "src", in: repository, environment: machine.environment)
-    #expect(killed.end == .signaled(SIGKILL), "\(killed.text.asOneLog)")
+    #expect(killed.end == .signaled(SIGKILL), "\(killed.log)")
     let left = try machine.runs()
     try #require(left.count == 1, "\(left)")
     try machine.plant(["a": "a"], inTheRun: "og-aliveA")
@@ -286,17 +286,17 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     let next = try oneGate("test", "kite", in: repository, environment: machine.environment)
     for said in ["removing the temporary folders", "removed 1 temporary folder"] {
       #expect(
-        next.text.asOneLog.contains("one-gate: \(said) of runs that have ended, in "),
-        "\(next.text.asOneLog)")
+        next.log.contains("one-gate: \(said) of runs that have ended, in "),
+        "\(next.log)")
     }
     for name in others + ["og-aliveA/a"] {
-      #expect(isThere("\(machine.folder)/\(name)"), "\(name): \(next.text.asOneLog)")
+      #expect(isThere("\(machine.folder)/\(name)"), "\(name): \(next.log)")
     }
     #expect(isThere("\(machine.ofTheFiles)/og-aliveA"))
-    #expect(!isThere("\(machine.folder)/\(left[0])"), "\(next.text.asOneLog)")
+    #expect(!isThere("\(machine.folder)/\(left[0])"), "\(next.log)")
     #expect(isThere("\(repository)/src/a"))
     let last = try oneGate("test", "kite", in: repository, environment: machine.environment)
-    #expect(!last.text.asOneLog.contains("one-gate: remov"), "\(last.text.asOneLog)")
+    #expect(!last.log.contains("one-gate: remov"), "\(last.log)")
   }
 }
 
@@ -308,21 +308,21 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     try machine.plant(["a": "a"], inTheRun: "og-others", made: repository)
     try write(["og-images/a": "a", "images/a": "a", "abcdef/a": "a"], in: machine.ofTheFiles)
     let run = try oneGate("systems", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+    #expect(run.end == .exited(0), "\(run.log)")
     #expect(isThere("\(machine.folder)/og-others/a"))
-    #expect(!run.text.asOneLog.contains("one-gate: left "), "\(run.text.asOneLog)")
+    #expect(!run.log.contains("one-gate: left "), "\(run.log)")
     let command = try Regex(
       "one-gate: left /[^ ]*/og-others, which is another folder .*: look into it, and rm -rf '/[^ ]*/og-others' removes it"
     )
     for _ in 1...2 {
       // a part there is none of, so that no step is run
       let told = try oneGate("test", "kite", in: repository, environment: machine.environment)
-      #expect(told.text.asOneLog.contains(command), "\(told.text.asOneLog)")
+      #expect(told.log.contains(command), "\(told.log)")
       #expect(isThere("\(machine.folder)/og-others/a"))
     }
     try FileManager.default.removeItem(atPath: "\(machine.folder)/og-others")
     let last = try oneGate("test", "kite", in: repository, environment: machine.environment)
-    #expect(!last.text.asOneLog.contains("one-gate: left "), "\(last.text.asOneLog)")
+    #expect(!last.log.contains("one-gate: left "), "\(last.log)")
     #expect(
       !isThere("\(machine.ofTheFiles)/og-others"), "what has its name is gone, so its file goes")
     for name in ["og-images/a", "images/a", "abcdef/a"] {
@@ -344,7 +344,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     }
     try write(["og-others/a": "a"], in: machine.folder)
     let run = try oneGate("systems", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+    #expect(run.end == .exited(0), "\(run.log)")
     #expect(try machine.names().filter { $0.hasPrefix("og-") } == ["og-others"])
     #expect(isThere("\(machine.folder)/og-others/a"))
     #expect(try FileManager.default.contentsOfDirectory(atPath: machine.ofTheFiles) == [])
@@ -356,13 +356,13 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
 @Test func manyRunsThatBeginAtOnceSayNothingOfTheirFolders() throws {
   try onAMachine(describedGate(describedStep("unit", "true"))) { machine, repository in
     for at in 100..<140 { try machine.plant(["a/b": "a"], inTheRun: "og-end\(at)") }
-    let run = try attempt(
+    let run = try attemptInOneLog(
       [
         "sh", "-c",
         #"i=0; while [ $i -lt 60 ]; do "$1" systems >>../said 2>>../wrong & i=$((i + 1)); done; wait"#,
         "sh", try besideTheTests("one-gate"),
       ], in: repository, environment: .ofThisProcess(adding: machine.environment))
-    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+    #expect(run.end == .exited(0), "\(run.log)")
     #expect(try said("wrong", beside: repository) == "")
     let lines = try said("said", beside: repository).split(separator: "\n")
     #expect(lines.count == 60)
@@ -375,22 +375,22 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
 @Test func noFolderOfAKilledRunIsBegunAfterASignal() throws {
   try onAMachine(describedGate(describedStep("unit", "true"))) { machine, repository in
     for name in ["og-ended1", "og-ended2"] { try machine.plant(["a": "a"], inTheRun: name) }
-    let run = try attempt(
+    let run = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "deletes-folders-of-ended-runs"], in: repository,
       environment: .ofThisProcess(adding: machine.environment))
-    #expect(run.end == .exited(128 + SIGTERM), "\(run.text.asOneLog)")
-    #expect(!run.text.asOneLog.contains("began the work"), "\(run.text.asOneLog)")
-    #expect(try machine.runs().count == 1, "\(run.text.asOneLog)")
+    #expect(run.end == .exited(128 + SIGTERM), "\(run.log)")
+    #expect(!run.log.contains("began the work"), "\(run.log)")
+    #expect(try machine.runs().count == 1, "\(run.log)")
   }
 }
 
 @Test(arguments: [(["version"], false), (["systems"], true)])
 func aSubcommandThatStartsNothingItselfMakesNoFolder(words: [String], makesOne: Bool) throws {
   try onAMachine(describedGate(describedStep("unit", "true"))) { machine, repository in
-    let run = try attempt(
+    let run = try attemptInOneLog(
       [try besideTheTests("one-gate")] + words, in: repository,
-      environment: .ofThisProcess(adding: machine.environment), stoppingAfter: 60)
-    #expect(isThere(machine.ofTheFiles) == makesOne, "\(run.text.asOneLog)")
+      environment: .ofThisProcess(adding: machine.environment), stoppingAfter: .seconds(60))
+    #expect(isThere(machine.ofTheFiles) == makesOne, "\(run.log)")
   }
 }
 
@@ -399,12 +399,12 @@ func aSubcommandThatStartsNothingItselfMakesNoFolder(words: [String], makesOne: 
   let step = describedStep("waits", "mkdir $TMPDIR/left; kill -TERM $PPID; sleep 900")
   try onAMachine(describedGate(step)) { machine, repository in
     let run = try oneGate("test", "src", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(128 + SIGTERM), "\(run.text.asOneLog)")
-    let last = String(run.text.asOneLog.split(separator: "\n").last ?? "")
+    #expect(run.end == .exited(128 + SIGTERM), "\(run.log)")
+    let last = String(run.log.split(separator: "\n").last ?? "")
     #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(last)")
     #expect(last.contains("the run's temporary folder "), "\(last)")
     #expect(last.contains(" Left: nothing it knows of."), "\(last)")
-    #expect(run.text.asOneLog.components(separatedBy: "gate: ended by ").count == 2)
+    #expect(run.log.components(separatedBy: "gate: ended by ").count == 2)
     #expect(try machine.runs() == [])
   }
 }
@@ -414,9 +414,9 @@ func aSubcommandThatStartsNothingItselfMakesNoFolder(words: [String], makesOne: 
     "leaves", "i=0; while [ $i -lt 130 ]; do mkdir $TMPDIR/Kite.$i; i=$((i + 1)); done")
   try onAMachine(describedGate(step, describedStep("tidy", "true"))) { machine, repository in
     let run = try oneGate("test", "src", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
-    let told = run.text.asOneLog.split(separator: "\n").filter { $0.contains(" entries in ") }
-    #expect(told.count == 1, "\(run.text.asOneLog)")
+    #expect(run.end == .exited(0), "\(run.log)")
+    let told = run.log.split(separator: "\n").filter { $0.contains(" entries in ") }
+    #expect(told.count == 1, "\(run.log)")
     #expect(
       told.first?.hasPrefix("src: leaves left 130 entries in the run's temporary folder ") == true)
     #expect(told.first?.contains(": 130 of Kite.…: ") == true, "\(told)")
@@ -432,7 +432,7 @@ func aSubcommandThatStartsNothingItselfMakesNoFolder(words: [String], makesOne: 
         [.posixPermissions: 0o755], ofItemAtPath: "\(machine.folder)/\(name)")
     }
     let run = try oneGate("test", "src", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+    #expect(run.end == .exited(0), "\(run.log)")
     #expect(isThere("\(machine.folder)/og/a"))
   }
 }
@@ -446,12 +446,12 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
     try FileManager.default.setAttributes(
       [.posixPermissions: rights], ofItemAtPath: machine.ofTheFiles)
     let run = try oneGate("test", "src", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(1), "\(run.text.asOneLog)")
+    #expect(run.end == .exited(1), "\(run.log)")
     #expect(
-      run.text.asOneLog.contains(
+      run.log.contains(
         "is not open to its user alone (\(String(rights, radix: 8))): chmod 700 "),
-      "\(run.text.asOneLog)")
-    #expect(!run.text.asOneLog.contains("src: "), "\(run.text.asOneLog)")
+      "\(run.log)")
+    #expect(!run.log.contains("src: "), "\(run.log)")
   }
 }
 
@@ -460,31 +460,40 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
     try FileManager.default.createSymbolicLink(
       atPath: machine.ofTheFiles, withDestinationPath: repository)
     let run = try oneGate("test", "src", in: repository, environment: machine.environment)
-    #expect(run.end == .exited(1), "\(run.text.asOneLog)")
+    #expect(run.end == .exited(1), "\(run.log)")
     #expect(
-      run.text.asOneLog.contains("for which it makes \(machine.ofTheFiles): "),
-      "\(run.text.asOneLog)")
+      run.log.contains("for which it makes \(machine.ofTheFiles): "),
+      "\(run.log)")
   }
 }
 
 #if os(Linux)
-  /// What the failure names is there after the run and after the next, and nothing beside it is.
-  @Test func theFolderThatAFailureNamesStaysPastTheRunsEnd() throws {
-    let step = describedStep("hides", #"mkdir $TMPDIR/left; rm "$(readlink /proc/$$/fd/1)""#)
-    try onAMachine(describedGate(step)) { machine, repository in
+  /// The library leaves the folder that a program printed into where it cannot remove it, and tells how it is read. What the
+  /// failure names is there after the run and after the next, and nothing beside it is.
+  /// The path of the machine's temporary folder may hold a blank and a `'`.
+  @Test(arguments: ["tmpdir", "tmp dir", "one's tmp"])
+  func theFolderThatAFailureNamesStaysPastTheRunsEnd(name: String) throws {
+    let step = describedStep(
+      "hides", #"mkdir "$TMPDIR/left"; chmod 500 "$(dirname "$(readlink /proc/$$/fd/1)")""#)
+    try onAMachine(describedGate(step)) { around, repository in
+      let machine = Machine(folder: "\(around.folder)/\(name)")
+      try FileManager.default.createDirectory(
+        atPath: machine.folder, withIntermediateDirectories: false)
       let run = try oneGate("test", "src", in: repository, environment: machine.environment)
-      #expect(run.end == .exited(1), "\(run.text.asOneLog)")
+      #expect(run.end == .exited(1), "\(run.log)")
       let named = try #require(
-        run.text.asOneLog.firstMatch(of: /The folder (\S+) is not removed/), "\(run.text.asOneLog)")
+        run.log.firstMatch(of: #/; and (\/.+?) cannot be removed: /#), "\(run.log)")
       let folder = String(named.output.1)
+      #expect(run.log.contains("gate: left the folder \(folder), which holds "), "\(run.log)")
       #expect(folder.hasPrefix("\(try realPath(machine.folder))/"), "\(folder)")
-      #expect(isThere(folder), "\(run.text.asOneLog)")
-      #expect(!isThere("\(folder)/../left"), "\(run.text.asOneLog)")
+      #expect(isThere(folder), "\(run.log)")
+      #expect(!isThere("\(folder)/../left"), "\(run.log)")
       let next = try oneGate("systems", in: repository, environment: machine.environment)
-      #expect(isThere(folder), "\(next.text.asOneLog)")
+      #expect(isThere(folder), "\(next.log)")
       let told = try oneGate("test", "kite", in: repository, environment: machine.environment)
-      #expect(isThere(folder), "\(told.text.asOneLog)")
-      #expect(!told.text.asOneLog.contains("temporary folder"), "\(told.text.asOneLog)")
+      #expect(isThere(folder), "\(told.log)")
+      #expect(!told.log.contains("temporary folder"), "\(told.log)")
+      try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
       try FileManager.default.removeItem(atPath: folder)
       _ = try oneGate("systems", in: repository, environment: machine.environment)
       #expect(try machine.runs() == [])
@@ -536,7 +545,7 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
     )
     try inRepository(["src/a": "1", "one-gate.json": describedGate(step)]) { repository in
       let run = try oneGate("test", "src", in: repository)
-      #expect(run.end == (ends == "true" ? .exited(0) : .signaled(SIGKILL)), "\(run.text.asOneLog)")
+      #expect(run.end == (ends == "true" ? .exited(0) : .signaled(SIGKILL)), "\(run.log)")
       let folders = try said("said", beside: repository).split(separator: "\n").map(String.init)
       try #require(folders.count == 4, "\(folders)")
       let names = Set(folders.map { URL(fileURLWithPath: $0).lastPathComponent })
@@ -558,7 +567,7 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
     ).replacing(#""fix""#, with: #""environment": { "TMPDIR": "/kite" }, "fix""#)
     try inRepository(["src/a": "1", "one-gate.json": describedGate(step)]) { repository in
       let run = try oneGate("test", "src", in: repository)
-      #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+      #expect(run.end == .exited(0), "\(run.log)")
       #expect(try said("said", beside: repository) == "/kite none")
     }
   }
@@ -593,8 +602,8 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
       "mkdir $TMPDIR/TemporaryItems && echo a >$TMPDIR/made && echo ${TMPDIR%/} >../its; \(ends)")
     try inRepository(["src/a": "1", "one-gate.json": describedGate(step)]) { repository in
       let machine = ["TMPDIR": try usersTemporaryFolder()]
-      func withoutTheRight(_ part: String) throws -> (end: End, text: OutputAndErrors) {
-        try attempt(
+      func withoutTheRight(_ part: String) throws -> (end: End, log: String) {
+        try attemptInOneLog(
           [
             try besideTheTests("interrupted-gate"), "answers-for-itself",
             try besideTheTests("one-gate"), "test", part,
@@ -602,23 +611,23 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
       }
       let run = try withoutTheRight("src")
       let its = try said("its", beside: repository)
-      try #require(its.contains("/T/og-"), "\(its): \(run.text.asOneLog)")
+      try #require(its.contains("/T/og-"), "\(its): \(run.log)")
       let told = "\(its)/TemporaryItems: Operation not permitted, as macOS lets only a program with"
       if ends == "true" {
-        #expect(run.end == .exited(0), "\(run.text.asOneLog)")
-        #expect(run.text.asOneLog.contains(told), "\(run.text.asOneLog)")
-        #expect(run.text.asOneLog.contains("this is told once"), "\(run.text.asOneLog)")
+        #expect(run.end == .exited(0), "\(run.log)")
+        #expect(run.log.contains(told), "\(run.log)")
+        #expect(run.log.contains("this is told once"), "\(run.log)")
       } else {
-        #expect(run.end == .signaled(SIGKILL), "\(run.text.asOneLog)")
+        #expect(run.end == .signaled(SIGKILL), "\(run.log)")
         // a part there is none of, so that no step is run
         let next = try withoutTheRight("kite")
-        if isThere(its) { #expect(next.text.asOneLog.contains(told), "\(next.text.asOneLog)") }
+        if isThere(its) { #expect(next.log.contains(told), "\(next.log)") }
       }
       #expect(!isThere("\(its)/made"), "all but what macOS guards is gone")
       let later = try withoutTheRight("kite")
-      #expect(!later.text.asOneLog.contains(its), "\(later.text.asOneLog)")
+      #expect(!later.log.contains(its), "\(later.log)")
       let last = try oneGate("test", "kite", in: repository, environment: machine)
-      #expect(!isThere(its), "\(last.text.asOneLog)")
+      #expect(!isThere(its), "\(last.log)")
       let name = URL(fileURLWithPath: its).lastPathComponent
       #expect(!isThere("\(machine["TMPDIR"] ?? "")/one-gate-runs/\(name)"))
     }

@@ -235,12 +235,14 @@ package final class Steps: ~Sendable {
     let made: Made
     do { made = try work() } catch {
       // the program's output went with it
-      if !isInterrupted, let gone = goneTemporaryFolder(after: entry) {
+      if interruptingSignal == nil, let gone = goneTemporaryFolder(after: entry) {
         throw Refused("\(gone): \(error)")
       }
       throw error
     }
-    if !isInterrupted, let gone = goneTemporaryFolder(after: entry) { throw Refused(gone) }
+    if interruptingSignal == nil, let gone = goneTemporaryFolder(after: entry) {
+      throw Refused(gone)
+    }
     return made
   }
 
@@ -322,7 +324,7 @@ package final class Steps: ~Sendable {
       do {
         try tell(tried, of: one.name, as: one.recorded, reads: one.reads)
       } catch {
-        if isInterrupted { throw error }
+        if interruptingSignal != nil { throw error }
         sayLine(.failed("\(part): \(error)"))
         failed.append(error)
       }
@@ -342,7 +344,7 @@ package final class Steps: ~Sendable {
   ) throws(PartStopped) {
     if reads != nil { note(name, isACheck: true, reads: reads, from: tried.began, to: tried.ended) }
     if case .failure(let error) = tried.result {
-      if isInterrupted { throw PartStopped("\(error)", at: nil) }
+      if interruptingSignal != nil { throw PartStopped("\(error)", at: nil) }
       RunTimer.current?.step("\(part)/\(name)", took: tried.time, passed: false)
       if let recorded {
         // the list of a package's tests has no reads for a path to be added to
@@ -604,7 +606,7 @@ package final class Steps: ~Sendable {
       }
       return made
     } catch {
-      if isInterrupted { throw PartStopped("\(error)", at: nil) }
+      if interruptingSignal != nil { throw PartStopped("\(error)", at: nil) }
       RunTimer.current?.step("\(part)/\(name)", took: time, passed: false)
       let memory = memoryKillsSaid(before: killed, after: KillsForMemory.now())
       sayLine(
@@ -643,7 +645,7 @@ package final class Steps: ~Sendable {
     do { return try look() } catch {
       throw PartStopped(
         "what \(step) passed for before is not known: \(error)",
-        at: isInterrupted ? nil : step)
+        at: interruptingSignal != nil ? nil : step)
     }
   }
 
@@ -724,11 +726,11 @@ extension Steps {
       let prefix = parts.prefix(count).joined(separator: "/")
       let linked = try isLink("\(root)/\(prefix)")
       let asked = count < parts.count && !linked ? "\(prefix)/" : prefix
-      let (end, said) = try attempt(git(["check-ignore", "--quiet", asked]), in: root)
+      let (end, said) = try attemptInOneLog(git(["check-ignore", "--quiet", asked]), in: root)
       if end == .exited(0) { return true }
       guard end == .exited(1) else {
         throw Refused(
-          "git cannot tell whether it ignores \(asked), of the shipped \(path): \(said.asOneLog)")
+          "git cannot tell whether it ignores \(asked), of the shipped \(path): \(said)")
       }
     }
     return false

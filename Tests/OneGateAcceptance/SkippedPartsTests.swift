@@ -31,7 +31,7 @@ private func test(in folder: String) throws -> (end: End, ran: String, said: [St
   let run = try oneGate("test", in: folder)
   return (
     run.end, (try? String(contentsOfFile: ran, encoding: .utf8)) ?? "",
-    run.text.asOneLog.split(separator: "\n").map { String($0).replacing(#/ \(\d+s\)/#, with: "") }
+    run.log.split(separator: "\n").map { String($0).replacing(#/ \(\d+s\)/#, with: "") }
       .filter { $0.hasPrefix("src: ") }
   )
 }
@@ -51,8 +51,8 @@ private func test(in folder: String) throws -> (end: End, ran: String, said: [St
     // a run of all skips no part
     let all = try oneGate(
       "test", "--all", in: folder, environment: ["ONE_GATE_CONTAINER": "a test"])
-    #expect(all.end == .exited(0), "\(all.text.asOneLog)")
-    #expect(all.text.asOneLog.contains("src: passed build lines unit page"), "\(all.text.asOneLog)")
+    #expect(all.end == .exited(0), "\(all.log)")
+    #expect(all.log.contains("src: passed build lines unit page"), "\(all.log)")
   }
 }
 

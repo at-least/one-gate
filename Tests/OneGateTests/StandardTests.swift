@@ -1067,18 +1067,18 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
       "swiftSettings: strict)",
       with: "swiftSettings: strict + [.treatWarning(\"ExplicitSendable\", as: .error)])"
     ).write(toFile: "\(folder)/Package.swift", atomically: true, encoding: .utf8)
-    let failed = try attempt(["swift", "build", "--build-system", "native"], in: folder)
+    let failed = try attemptInOneLog(["swift", "build", "--build-system", "native"], in: folder)
     #expect(failed.end != .exited(0))
-    #expect(failed.text.asOneLog.contains("'LowType'"), "\(failed.text.asOneLog)")
-    #expect(!failed.text.asOneLog.contains("'HighType'"), "\(failed.text.asOneLog)")
+    #expect(failed.log.contains("'LowType'"), "\(failed.log)")
+    #expect(!failed.log.contains("'HighType'"), "\(failed.log)")
     // it passes, so each is a warning
-    let listed = try attempt(typesThatDoNotSaySendable(package: "."), in: folder)
-    #expect(listed.end == .exited(0), "\(listed.text.asOneLog)")
+    let listed = try attemptInOneLog(typesThatDoNotSaySendable(package: "."), in: folder)
+    #expect(listed.end == .exited(0), "\(listed.log)")
     for type in ["LowType", "HighType"] {
       #expect(
-        listed.text.asOneLog.contains(
+        listed.log.contains(
           "public struct '\(type)' does not specify whether it is 'Sendable'"),
-        "\(listed.text.asOneLog)")
+        "\(listed.log)")
     }
   }
 }

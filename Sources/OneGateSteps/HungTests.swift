@@ -9,22 +9,21 @@ private let secondsForTheStacks = 60
 
 /// Ends a program that hangs, having looked at it, as nothing is left to ask afterwards: `output` is the file it prints
 /// to, open for reading since its start, and answered are what it printed and what is said of how it stood, "" where
-/// nothing is.
+/// nothing is, and how the program was stopped, with what may still run.
 typealias EndOfOneThatHangs = (_ program: consuming Running, _ output: FileHandle) throws -> (
-  text: String, seen: String
+  text: String, seen: String, stop: Stop
 )
 
 /// Ends `program`, a `swift test` that hangs, and tells the threads of its test processes by the frames that stand in
 /// files of `root`, with the file that keeps them whole. On Linux each process in its turn is sent SIGQUIT, by which Swift
 /// prints every thread's stack among the tests' own lines and goes on: `text` is what the run printed before the stacks and after
 /// them. On macOS, where Swift prints none unless its process was started to, `sample` reads them. A test that is
-/// suspended stands on no thread. Where the system's processes cannot be read, no stack is, and `seen` says why, and that
-/// what the run started may still run where it could not be looked for as the run was ended.
+/// suspended stands on no thread. Where the system's processes cannot be read, no stack is, and `seen` says why.
 func endOfHungSwiftTests(
   _ program: consuming Running, printingTo output: FileHandle, root: String
-) throws -> (text: String, seen: String) {
+) throws -> (text: String, seen: String, stop: Stop) {
   var tests: [Int32] = []
-  var notNamed: Refused?
+  var notNamed: ProcessesNotNamed?
   var notTold = ""
   do {
     for process in try program.processes() {
@@ -39,14 +38,15 @@ func endOfHungSwiftTests(
     }
   } catch let refused as Refused {
     try refuseIfInterrupted()
-    notNamed = refused
+    notNamed = ProcessesNotNamed(refused)
   }
   guard !tests.isEmpty || notNamed != nil else {
-    _ = consume program
+    let stop = try program.stop()
     return (
       try trimmedText(of: output),
       "no process of its tests was running \(asItHung), so no stack was read: what ran then was swift test before them, "
-        + "as where it waits for another run that holds the package's build folder, or the program it is run under\(notTold)"
+        + "as where it waits for another run that holds the package's build folder, or the program it is run under\(notTold)",
+      stop
     )
   }
   #if os(Linux)
@@ -55,20 +55,14 @@ func endOfHungSwiftTests(
   #else
     let seen = tests.isEmpty ? "" : stacksReadBySample(of: tests, root: root)
   #endif
-  var mayStillRun = notTold
-  do {
-    // the tests' processes alone, as a program it is run under may have started swift test in a group of its own
-    try program.endAfterWhatItStarted {
-      if case .named(let name) = programOf($0) { isATestsProgram(name) } else { false }
-    }
-  } catch let refused as Refused {
-    try refuseIfInterrupted()
-    // the run is ended, and what it printed is what tells why it hung: what may still run is said beside it
-    mayStillRun += "\n\(refused)"
+  // the tests' processes alone, as a program it is run under may have started swift test in a group of its own
+  let stop = try program.stopAfterWhatItStarted {
+    if case .named(let name) = programOf($0) { isATestsProgram(name) } else { false }
   }
   if let notNamed {
     return (
-      try trimmedText(of: output), "no stack was read \(asItHung), as \(notNamed)" + mayStillRun
+      try trimmedText(of: output),
+      "no stack was read \(asItHung), as \(notNamed.reason(beside: stop))" + notTold, stop
     )
   }
   #if os(Linux)
@@ -79,19 +73,44 @@ func endOfHungSwiftTests(
       return (
         printed.text,
         "no stack was printed \(asItHung): Swift prints those of a process sent SIGQUIT unless SWIFT_BACKTRACE turns "
-          + "it off" + turns.notRead + turns.saidOfThoseNotAsked + mayStillRun
+          + "it off" + turns.saidOfTheLookNotRead(beside: stop) + turns.saidOfThoseNotAsked
+          + notTold, stop
       )
     }
     let threads = framesByThread(printedBySwift: stacks, root: root)
     return (
       printed.text,
       said(of: stacks, threads: threads)
-        + (printed.areWhole ? "" : "\nthe end of those stacks was not printed" + turns.notRead)
-        + turns.saidOfThoseNotAsked + mayStillRun
+        + (printed.areWhole
+          ? ""
+          : "\nthe end of those stacks was not printed" + turns.saidOfTheLookNotRead(beside: stop))
+        + turns.saidOfThoseNotAsked + notTold, stop
     )
   #else
-    return (try trimmedText(of: output), seen + mayStillRun)
+    return (try trimmedText(of: output), seen + notTold, stop)
   #endif
+}
+
+/// That the processes of a program that hung could not be named, by what `Running.processes()` threw.
+struct ProcessesNotNamed: Equatable {
+  /// The refusal's own words.
+  let said: String
+  /// Nil where the refusal is for another cause than that the system's processes could not be read.
+  let cause: MayStillRun.NotKnown?
+
+  /// Why that was, beside `stop`, the end of the same program. Where the processes could not be read as it was ended either, for the
+  /// same cause, `stop` says that cause and its mend in the same text, and this says that alone.
+  func reason(beside stop: Stop) -> String {
+    guard let cause, cause == stop.mayStillRun?.notKnown else { return said }
+    return
+      "the system's processes could not be read, for the cause told below with what may still run"
+  }
+}
+
+extension ProcessesNotNamed {
+  init(_ refused: Refused) {
+    self.init(said: "\(refused)", cause: refused.whyItsProcessesCannotBeNamed)
+  }
 }
 
 /// What Swift prints last of a process that was sent SIGQUIT, with the seconds after it.
@@ -186,8 +205,7 @@ struct LookAtStacks {
   enum Printing {
     case goesOn
     case none
-    /// The system's processes cannot be read.
-    case notKnown(why: String)
+    case notKnown(ProcessesNotNamed)
   }
 
   /// How many stacks have their end printed, of all processes asked so far.
@@ -201,8 +219,14 @@ struct TurnsOfStacks: Equatable {
   var asked = 0
   /// Those that were not, as the time for all was over.
   var notAsked: [Int32] = []
-  /// Where the last look at one could not read the processes, that its stacks may have been cut off, and why; else "".
-  var notRead = ""
+  /// Why the last look at one could not read the processes, so that its stacks may have been cut off; else nil.
+  var notRead: ProcessesNotNamed?
+
+  func saidOfTheLookNotRead(beside stop: Stop) -> String {
+    notRead.map {
+      "\nwhether they were still being printed is not known, as \($0.reason(beside: stop))"
+    } ?? ""
+  }
 
   var saidOfThoseNotAsked: String {
     notAsked.isEmpty
@@ -235,24 +259,24 @@ func askedInTurn(
     // the program that prints them is started a moment after the signal, and that of a small one may be over between
     // two looks, so what it printed is looked at too
     var lastSeen = clock()
-    var notRead = ""
+    var notRead: ProcessesNotNamed?
     looks: while true {
       let lookedAt = clock()
       let seen = try look()
       if seen.ends > ends { (ends, lastSeen) = (seen.ends, clock()) }
       switch seen.printing {
-      case .goesOn: (notRead, lastSeen) = ("", clock())
+      case .goesOn: (notRead, lastSeen) = (nil, clock())
       case .none:
-        notRead = ""
+        notRead = nil
         if ends >= turns.asked { break looks }
       case .notKnown(let why):
         // looked for again, as they are printed all the same and the next look may read the processes
-        notRead = "\nwhether they were still being printed is not known, as \(why)"
+        notRead = why
       }
       if lookedAt - began >= all || lookedAt - lastSeen >= silent { break }
       usleep(20_000)
     }
-    if !notRead.isEmpty { turns.notRead = notRead }
+    if let notRead { turns.notRead = notRead }
   }
   return turns
 }
@@ -260,7 +284,7 @@ func askedInTurn(
 #if os(Linux)
   /// Each of `tests` has then printed its stacks to `output`, or had the seconds for it: `secondsForTheStacks` for all of
   /// them, and 2 from the last look that saw any of its own. A signal to this process ends it, as the gate that this one
-  /// runs inside gives it less than these seconds (`secondsAGateHasToEnd`).
+  /// runs inside gives it less than these seconds (`timeAGateHasToEnd`).
   private func askForTheStacks(
     of tests: [Int32], in program: borrowing Running, printingTo output: FileHandle, askedAt: Int
   ) throws -> TurnsOfStacks {
@@ -283,7 +307,7 @@ func askedInTurn(
           return LookAtStacks(ends: ends.count, printing: isPrinting ? .goesOn : .none)
         } catch let refused as Refused {
           try refuseIfInterrupted()
-          return LookAtStacks(ends: ends.count, printing: .notKnown(why: "\(refused)"))
+          return LookAtStacks(ends: ends.count, printing: .notKnown(ProcessesNotNamed(refused)))
         }
       })
   }
@@ -318,12 +342,12 @@ func askedInTurn(
       return try inFolder { folder in
         try tests.map { process in
           let file = "\(folder)/\(process).sample"
-          let (end, text) = try attempt(
+          let (end, text) = try attemptInOneLog(
             ["sample", "\(process)", "1", "-file", file, "-fullPaths"],
-            stoppingAfter: secondsForAQuestion)
+            stoppingAfter: .seconds(secondsForAQuestion))
           guard end == .exited(0) else {
             return
-              "no stack of the process \(process) was read \(asItHung), as sample ended with \(end)\(saidOfTheLoad(where: end)): \(text.asOneLog)"
+              "no stack of the process \(process) was read \(asItHung), as sample ended with \(end.whatHappened)\(saidOfTheLoad(where: end)): \(text)"
           }
           let stacks: String
           do { stacks = String(decoding: try bytes(ofFile: file), as: UTF8.self) } catch {

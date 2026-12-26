@@ -11,15 +11,17 @@ private struct Ended {
 }
 
 /// A gate whose step `held/waits` is under way when the signal comes, its lines and its errors in one file.
-private func ended(by word: String, first: [String] = [], stoppingAfter seconds: Int = programBound)
+private func ended(
+  by word: String, first: [String] = [], stoppingAfter bound: Duration = programTimeBound
+)
   throws -> Ended
 {
   try inRepository(["a": "a"]) { folder in
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       first + [try besideTheTests("interrupted-gate"), "ended-by", word], in: folder,
-      stoppingAfter: seconds)
+      stoppingAfter: bound)
     return Ended(
-      end: end, text: text.asOneLog, records: try recordsOfPasses(in: folder))
+      end: end, text: text, records: try recordsOfPasses(in: folder))
   }
 }
 
@@ -58,7 +60,7 @@ func aGateOfARunThatWasStartedWithASignalIgnoredIsEndedByItAllTheSame(name: Stri
 {
   let ran = try ended(
     by: name, first: ["sh", "-c", "trap '' \(name); exec \"$@\"", "sh"],
-    stoppingAfter: secondsUntilATestGivesUp)
+    stoppingAfter: .seconds(secondsUntilATestGivesUp))
   #expect(ran.end == .exited(128 + signal), "\(ran.text)")
   #expect(
     ran.text.contains("gate: ended by SIG\(name), exit status \(128 + signal), "), "\(ran.text)")
@@ -86,10 +88,10 @@ func aGateOfARunThatWasStartedWithASignalIgnoredIsEndedByItAllTheSame(name: Stri
       try makeExecutable("\(bin)/sha256sum")
       let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
       let ran = try oneGate("test", "--all", in: folder, environment: ["PATH": path])
-      #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(128 + SIGTERM), "\(ran.log)")
       #expect(
-        ran.text.asOneLog.contains(" s into the look at the Package.resolved files"),
-        "\(ran.text.asOneLog)")
+        ran.log.contains(" s into the look at the Package.resolved files"),
+        "\(ran.log)")
     }
   }
 #endif
@@ -108,14 +110,14 @@ func aGateOfARunThatWasStartedWithASignalIgnoredIsEndedByItAllTheSame(name: Stri
 @Test func aGateInAContainerAloneSaysItsPlaceInTheFileGivenForIt() throws {
   try inRepository(["a": "a"]) { folder in
     let place = "\(folder)/../place"
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [
         "env", "ONE_GATE_PLACE=\(place)", try besideTheTests("interrupted-gate"), "ended-by",
         "told",
       ],
       in: folder)
     #expect(end == .exited(128 + SIGTERM))
-    #expect(text.asOneLog.contains("a program is given no place\n"), "\(text.asOneLog)")
+    #expect(text.contains("a program is given no place\n"), "\(text)")
     #expect(try String(contentsOfFile: place, encoding: .utf8) == "in the step held/waits")
   }
 }
@@ -145,14 +147,14 @@ func aGateOfARunThatWasStartedWithASignalIgnoredIsEndedByItAllTheSame(name: Stri
       } | true
       echo "${PIPESTATUS[0]}"
       """
-    let (_, text) = try attempt(
+    let (_, text) = try attemptInOneLog(
       ["bash", "-c", script, try besideTheTests("interrupted-gate"), cleaned], in: folder)
-    #expect(text.asOneLog.hasSuffix("\n\(128 + SIGPIPE)"), "\(text.asOneLog)")
-    #expect(text.asOneLog.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text.asOneLog)")
+    #expect(text.hasSuffix("\n\(128 + SIGPIPE)"), "\(text)")
+    #expect(text.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text)")
     #expect(
-      text.asOneLog.contains(#/ Ended: sh -c .* \(process \d+\)\. Deleted: /#), "\(text.asOneLog)")
+      text.contains(#/ Ended: sh -c .* \(process \d+\)\. Deleted: /#), "\(text)")
     #expect(
-      FileManager.default.fileExists(atPath: "\(folder)/\(cleaned)"), "\(text.asOneLog)")
+      FileManager.default.fileExists(atPath: "\(folder)/\(cleaned)"), "\(text)")
   }
 }
 
@@ -171,22 +173,24 @@ func aSignalWhileOriginIsReadEndsThePrivateNameCheckWithNoPass(name: String, sig
       """
     try write([".stand-ins/git": standIn], in: folder)
     try makeExecutable("\(folder)/.stand-ins/git")
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "private-names", "--commit", "HEAD"], in: folder,
       environment: .ofThisProcess(adding: ["PATH": "\(folder)/.stand-ins:/usr/bin:/bin"]))
-    #expect(end == .exited(128 + signal), "\(text.asOneLog)")
-    #expect(!text.asOneLog.contains("was looked for"), "\(text.asOneLog)")
+    #expect(end == .exited(128 + signal), "\(text)")
+    #expect(!text.contains("was looked for"), "\(text)")
   }
 }
 
 /// The place that a signal's line names, and those that wait for the run are told: a thread that ends takes no other's away.
 @Test func threadsSideBySideAreEachInAPlaceOfTheirOwn() throws {
-  let (end, text) = try attempt([try besideTheTests("interrupted-gate"), "places-side-by-side"])
-  #expect(end == .exited(0), "\(text.asOneLog)")
+  let (end, text) = try attemptInOneLog([
+    try besideTheTests("interrupted-gate"), "places-side-by-side",
+  ])
+  #expect(end == .exited(0), "\(text)")
   #expect(
-    text.asOneLog.split(separator: "\n") == [
+    text.split(separator: "\n") == [
       "in the wait 2 in the check", "in the wait 2 in the check", "in the check", "after the check",
-    ], "\(text.asOneLog)")
+    ], "\(text)")
 }
 
 #if os(Linux)
@@ -196,29 +200,29 @@ func aSignalWhileOriginIsReadEndsThePrivateNameCheckWithNoPass(name: String, sig
       "src/a": "1", "one-gate.json": describedGate(describedStep("unit", "cat src/a")),
     ]) { folder in
       let lost = try oneGate("test", in: folder, first: "exec >/dev/full")
-      #expect(lost.end == .exited(128 + SIGTERM), "\(lost.text.asOneLog)")
+      #expect(lost.end == .exited(128 + SIGTERM), "\(lost.log)")
       #expect(
-        lost.text.asOneLog.contains(
+        lost.log.contains(
           "gate: a line could not be written to standard output: No space left on device. The run ends here, "
         ),
-        "\(lost.text.asOneLog)")
+        "\(lost.log)")
       let next = try oneGate("test", in: folder)
-      #expect(next.end == .exited(0), "\(next.text.asOneLog)")
-      #expect(!next.text.asOneLog.contains("src: unit skipped"), "\(next.text.asOneLog)")
+      #expect(next.end == .exited(0), "\(next.log)")
+      #expect(!next.log.contains("src: unit skipped"), "\(next.log)")
     }
   }
 
   /// The step that failed is told on standard error, and why that line is lost on the other stream.
   @Test func aFailuresLineThatIsLostIsToldOnTheOtherStream() throws {
     try inRepository(["a": "a"]) { folder in
-      let (end, text) = try attempt(
+      let (end, text) = try attemptInOneLog(
         ["sh", "-c", "exec \"$0\" says 2>/dev/full", try besideTheTests("interrupted-gate")],
         in: folder)
-      #expect(end == .exited(128 + SIGTERM), "\(text.asOneLog)")
+      #expect(end == .exited(128 + SIGTERM), "\(text)")
       #expect(
-        text.asOneLog.contains(
+        text.contains(
           #/standard error: No space left on device\. .* The line: said: fails failed/#),
-        "\(text.asOneLog)")
+        "\(text)")
     }
   }
 #endif
@@ -227,12 +231,12 @@ func aSignalWhileOriginIsReadEndsThePrivateNameCheckWithNoPass(name: String, sig
 @Test func aPlaceThatCannotBeWrittenForTheStarterIsSaid() throws {
   try inRepository(["a": "a"]) { folder in
     let file = "\(folder)/none/place"
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       // by env, as no program that this one starts is given the variable
       ["env", "ONE_GATE_PLACE=\(file)", try besideTheTests("interrupted-gate"), "says"], in: folder)
-    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(end == .exited(1), "\(text)")
     #expect(
-      text.asOneLog.contains(#/gate: .*\/none\/place, by which .* No such file or directory/#),
-      "\(text.asOneLog)")
+      text.contains(#/gate: .*\/none\/place, by which .* No such file or directory/#),
+      "\(text)")
   }
 }

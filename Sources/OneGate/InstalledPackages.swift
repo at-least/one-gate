@@ -13,7 +13,7 @@ func installingWhole(
       throw Refused("\(failed)\n\(unfinished), cannot be deleted: delete it: \(error)")
     }
     tellOfTheEnd(deleted: unfinished)
-    if !isInterrupted { say(.passed("gate: deleted \(unfinished)")) }
+    if interruptingSignal == nil { say(.passed("gate: deleted \(unfinished)")) }
     throw failed
   }
 }

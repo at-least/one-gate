@@ -548,7 +548,7 @@ private func manifest(_ name: String, _ rest: String) -> String {
         == "the test targets of the package . that hold no test, CountedTests (Tests/CountedTests): write a test in "
         + "each, or delete the target from Package.swift")
     #expect(try listed(elsewhere: ["CountedTests"]) == ["other_tests": 1])
-    let empty = try attempt(["swift", "test", "--skip-build"], in: package)
+    let empty = try attemptInOneLog(["swift", "test", "--skip-build"], in: package)
     #expect(empty.end == .exited(0))
 
     try write(
@@ -571,11 +571,11 @@ private func manifest(_ name: String, _ rest: String) -> String {
       errors: .ofThisProcess)
     let counts = try listed()
     #expect(counts == ["CountedTests": 2, "other_tests": 1])
-    let ran = try attempt(["swift", "test", "--skip-build"], in: package)
-    try refuseSwiftTestsOtherThan(counts, end: ran.end, output: ran.text.asOneLog, listed: [])
+    let ran = try attemptInOneLog(["swift", "test", "--skip-build"], in: package)
+    try refuseSwiftTestsOtherThan(counts, end: ran.end, output: ran.log, listed: [])
     let short = #expect(throws: Refused.self) {
       try refuseSwiftTestsOtherThan(
-        ["CountedTests": 3, "other_tests": 1], end: ran.end, output: ran.text.asOneLog, listed: [])
+        ["CountedTests": 3, "other_tests": 1], end: ran.end, output: ran.log, listed: [])
     }
     #expect(
       short?.description.hasSuffix(
@@ -587,8 +587,8 @@ private func manifest(_ name: String, _ rest: String) -> String {
       ["swift", "build", "--build-tests", "--quiet"] + native, in: package, output: .ofThisProcess,
       errors: .ofThisProcess)
     #expect(try listed("native") == counts)
-    let one = try attempt(["swift", "test", "--skip-build"] + native, in: package)
-    try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.text.asOneLog, listed: [])
+    let one = try attemptInOneLog(["swift", "test", "--skip-build"] + native, in: package)
+    try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.log, listed: [])
   }
 }
 

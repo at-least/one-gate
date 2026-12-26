@@ -42,13 +42,13 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
       try write([program: "#!/bin/sh\necho \"$0 $*\"\nexit 9\n"], in: "\(folder)/stand-ins")
       try makeExecutable("\(folder)/stand-ins/\(program)")
     }
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       ["/usr/bin/make", "mac"], in: folder,
       environment: .ofThisProcess(
         adding: withAMac.merging(["PATH": "\(folder)/stand-ins:/usr/bin:/bin"]) { $1 }))
     #expect(end == .exited(2))
-    #expect(text.asOneLog.hasPrefix("make mac: .git here is no folder, "), "\(text.asOneLog)")
-    #expect(!text.asOneLog.contains("ssh"), "\(text.asOneLog)")
+    #expect(text.hasPrefix("make mac: .git here is no folder, "), "\(text)")
+    #expect(!text.contains("ssh"), "\(text)")
   }
 }
 
@@ -57,14 +57,14 @@ func makeMacRefusesACheckoutWhoseGitIsNoFolder(kind: String) throws {
   try withMakefile(in: "checkout") { folder in
     try FileManager.default.createDirectory(
       atPath: "\(folder)/.git", withIntermediateDirectories: true)
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       ["/usr/bin/make", "mac"], in: folder,
       environment: .ofThisProcess(adding: outsideAnyMake.merging(["ONE_GATE_MAC": ""]) { $1 }))
     #expect(end == .exited(2))
     #expect(
-      text.asOneLog.hasPrefix(
+      text.hasPrefix(
         "make mac: ONE_GATE_MAC is not set, which names the Mac as ssh takes it: run ONE_GATE_MAC=<the Mac's ssh name> "
-          + "make mac\n"), "\(text.asOneLog)")
+          + "make mac\n"), "\(text)")
   }
 }
 

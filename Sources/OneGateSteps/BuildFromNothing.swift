@@ -23,14 +23,14 @@ package func deleteWhatFailedToBuild(
         continue
       }
       let words = check.run + ["--show-bin-path"]
-      let (end, printed, errors) = try attemptWithErrorsApart(
+      let (end, printed, errors) = try attempt(
         words, in: check.folder.map { "\(root)/\($0)" } ?? root,
         environment: .ofThisProcess(adding: check.environment))
       guard end == .exited(0), let build = folderOfTheBuild(withItsPrograms: printed) else {
         // what keeps swift from the answer keeps it from the build too
         say(
           .failed(
-            "gate: \(name) failed in the first try and runs on what that left, as \(named(words)) ended with \(end) and "
+            "gate: \(name) failed in the first try and runs on what that left, as \(named(words)) ended with \(end.whatHappened) and "
               + "named no folder of a build: \(printed)\(errors)"))
         continue
       }

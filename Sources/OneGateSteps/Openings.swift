@@ -8,13 +8,18 @@ package import Foundation
 /// `open`, called again for as long as a signal interrupts it. As that, it answers the descriptor, or -1 with `errno`.
 ///
 /// One that may wait for another program, as that of a pipe with a name does, is not called again once a signal asks this
-/// run to end, and then answers EINTR: else no signal would end that wait.
+/// run to end, and then answers EINTR: else no signal would end that wait. One of a file or a folder is, as the cleanup
+/// after that signal reads what its programs printed and removes folders.
 package func openUninterrupted(
   _ path: UnsafePointer<CChar>, _ flags: Int32, _ mode: mode_t = 0
 ) -> Int32 {
   while true {
     let descriptor = unsafe open(path, flags, mode)
-    if descriptor >= 0 || errno != EINTR || endsAtASignal(flags) { return descriptor }
+    if descriptor >= 0 || errno != EINTR { return descriptor }
+    if unsafe endsAtASignal(AT_FDCWD, path, flags) {
+      errno = EINTR
+      return descriptor
+    }
   }
 }
 
@@ -24,14 +29,37 @@ func openatUninterrupted(
 ) -> Int32 {
   while true {
     let descriptor = unsafe openat(folder, name, flags, mode)
-    if descriptor >= 0 || errno != EINTR || endsAtASignal(flags) { return descriptor }
+    if descriptor >= 0 || errno != EINTR { return descriptor }
+    if unsafe endsAtASignal(folder, name, flags) {
+      errno = EINTR
+      return descriptor
+    }
   }
 }
 
-/// Whether an opening that a signal interrupted is given up. One of a folder, or that does not block, waits for no program,
-/// and what a run removes as it ends is opened so.
-private func endsAtASignal(_ flags: Int32) -> Bool {
-  flags & (O_DIRECTORY | O_NONBLOCK) == 0 && isInterrupted
+/// Whether an opening that a signal interrupted is given up.
+private func endsAtASignal(
+  _ folder: Int32, _ name: UnsafePointer<CChar>, _ flags: Int32
+) -> Bool {
+  guard interruptingSignal != nil, flags & (O_DIRECTORY | O_NONBLOCK) == 0 else { return false }
+  return unsafe mayWaitForAProgram(folder, name)
+}
+
+/// Whether what stands at the name is neither a file nor a folder, but a pipe or a device, at which another program may
+/// keep whoever opens it waiting. Where nothing stands there a file is made, for which nobody waits.
+func mayWaitForAProgram(_ folder: Int32, _ name: UnsafePointer<CChar>) -> Bool {
+  var its = stat()
+  return unsafe fstatat(folder, name, &its, 0) == 0 && mayWaitForAProgram(its)
+}
+
+private func mayWaitForAProgram(_ its: stat) -> Bool {
+  ![S_IFREG, S_IFDIR].contains(its.st_mode & S_IFMT)
+}
+
+/// As `mayWaitForAProgram`, of what is open already, for a read that a signal interrupted.
+func readMayWaitForAProgram(_ descriptor: Int32) -> Bool {
+  var its = stat()
+  return unsafe fstat(descriptor, &its) == 0 && mayWaitForAProgram(its)
 }
 
 /// `read` of a file, called again for as long as a signal interrupts it, which took nothing then. What may wait for its

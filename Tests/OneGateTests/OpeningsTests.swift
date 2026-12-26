@@ -116,14 +116,33 @@ private let openings: [@Sendable (_ folder: Int32, _ pipe: String) -> Int32] = [
 /// Else a run that waits at a pipe which nobody writes to would end by no signal.
 @Test func anOpeningThatWaitsIsGivenUpOnceASignalAsksTheRunToEnd() async {
   await #expect(processExitsWith: .success) {
-    handleSignals()
+    try handleSignals()
     for opening in openings {
       // of a run that is asked already it is given up at any signal
-      let signal = isInterrupted ? SIGUSR1 : SIGTERM
+      let signal = interruptingSignal != nil ? SIGUSR1 : SIGTERM
       setAHandlerThatInterrupts()
       let answer = try answer(of: opening, to: signal, sent: 1)
       #expect(answer == -EINTR)
     }
+  }
+}
+
+/// What a program of the cleanup printed is read once a signal came, and one signal more is to lose none of it.
+@Test func anOpeningOfAFileOrAFolderIsNeverGivenUpForItWaitsForNoProgram() throws {
+  try inFolder { folder in
+    try write(["file": ""], in: folder)
+    try #require(unsafe mkfifo("\(folder)/pipe", 0o600) == 0)
+    for (name, mayWait) in [("file", false), (".", false), ("none", false), ("pipe", true)] {
+      #expect(unsafe mayWaitForAProgram(AT_FDCWD, "\(folder)/\(name)") == mayWait, "\(name)")
+    }
+    let pipe = unsafe openUninterrupted("\(folder)/pipe", O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+    let file = unsafe openUninterrupted("\(folder)/file", O_RDONLY | O_CLOEXEC)
+    defer {
+      close(pipe)
+      close(file)
+    }
+    #expect(readMayWaitForAProgram(pipe))
+    #expect(!readMayWaitForAProgram(file))
   }
 }
 

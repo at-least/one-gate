@@ -734,9 +734,11 @@ func aProgramThatPrintsOnIsEndedAtItsBound(silence: String) throws {
       + "\"stops-after\": 1, \"always-runs\": true, \"fix\": \"mend it\"}")
   try inRepository(["a": "1", descriptionFile: file]) { folder in
     let said = try entriesSaid(in: folder)
-    #expect(said.first?.contains("ended with its stop past its bound of 1 s, ") == true, "\(said)")
+    #expect(said.first?.contains("ended with its stop past its bound of 1 s: ") == true, "\(said)")
     #expect(
-      said.first?.hasSuffix("or give it longer (\"stops-after\"): mend it") == true, "\(said)")
+      said.first?.hasSuffix(", or give it longer (\"stops-after\"): mend it") == true, "\(said)")
+    // its writer gives no argument of the library's
+    #expect(said.first?.contains("stoppingAfter") == false, "\(said)")
   }
 }
 

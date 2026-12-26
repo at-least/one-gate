@@ -30,7 +30,12 @@ func howToReviewInACopy(of commit: String, in clone: String, closed: ClosedHosts
     whole path from the repository's root, those that the fault breaks too. A proof (a test, a script, a patch) goes \
     in the folder /review/found/<n>/ as regular files. It is pushed as it is, so a made-up key in it (an API key, \
     a token, a private key) is put together from two pieces as the proof runs, and a proof that holds a whole one \
-    is left out. You have \(bound / 60) minutes, and are ended then: write each point's file as soon as you have checked that \
+    is left out. What is read has bounds: more than \(pointsOfFoundBound) points, by the numbers of the files <n>.md and the \
+    folders <n>/, fail the review. A point is lost whose file is more than \(proofsBound) bytes, or with which the files of \
+    all points, in the order of their numbers, are more than \(textsOfPointsBound). A point's folder is left out whole where \
+    its files are more than \(proofsBound) bytes, or where with it the proofs of all points are more than \
+    \(namesOfProofsBound) files and folders, or their paths more than \(pathsOfProofsBound) bytes. So give a proof alone, \
+    without what it builds or downloads. You have \(bound / 60) minutes, and are ended then: write each point's file as soon as you have checked that \
     point, and not at the end. What stands in /review/found by then is kept, and all else is lost. \
     Nothing found is a normal answer, which leaves nothing in /review/found: 0 points beside anything \
     there, as the folder of a point that did not hold, is a failed review.

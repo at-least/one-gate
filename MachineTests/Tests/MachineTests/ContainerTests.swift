@@ -108,14 +108,14 @@
         try write(
           ["one-gate.json": try described(mark: name, boots: boots, keeps: keeps)], in: folder)
         let laidOut = try oneGate("format", in: folder)
-        #expect(laidOut.end == .exited(0), "\(laidOut.text)")
+        #expect(laidOut.end == .exited(0), "\(laidOut.log)")
       }
-      func all() throws -> (end: End, text: String) { try oneGate("test", "--all", in: folder) }
+      func all() throws -> (end: End, log: String) { try oneGate("test", "--all", in: folder) }
       try describe(boots: true, keeps: true, in: folder)
       let none = try all()
       #expect(none.end == .exited(1))
-      #expect(none.text.contains("one-gate.Dockerfile is not there"), "\(none.text)")
-      #expect(none.text.contains("\nFROM swift:"), "\(none.text)")
+      #expect(none.log.contains("one-gate.Dockerfile is not there"), "\(none.log)")
+      #expect(none.log.contains("\nFROM swift:"), "\(none.log)")
 
       let device = "LABEL one-gate.devices=\"/dev/kvm\"\n"
       let boots = "LABEL one-gate.boots=systemd\nENV SET_BY=dockerfile\n"
@@ -128,14 +128,14 @@
         ], in: folder)
       let booted = try all()
       #expect(booted.end == .exited(1))
-      #expect(booted.text.contains("; it is given this machine's /dev/kvm"), "\(booted.text)")
+      #expect(booted.log.contains("; it is given this machine's /dev/kvm"), "\(booted.log)")
       for step in ["home", "crashes", "own-program", "unit", "kept", "device"] {
-        #expect(booted.text.contains("src: \(step) passed"), "\(booted.text)")
+        #expect(booted.log.contains("src: \(step) passed"), "\(booted.log)")
       }
       #expect(
-        booted.text.contains("add the Debian package that holds tree to its apt-get install"),
-        "\(booted.text)")
-      let printed = try #require(booted.text.firstMatch(of: /all it printed: (\S+)/)).output.1
+        booted.log.contains("add the Debian package that holds tree to its apt-get install"),
+        "\(booted.log)")
+      let printed = try #require(booted.log.firstMatch(of: /all it printed: (\S+)/)).output.1
       #expect(
         try String(contentsOfFile: String(printed), encoding: .utf8).contains("why it failed"))
 
@@ -153,14 +153,14 @@
       // the first push would publish both commits: they are refused before a container is begun, in which origin, a
       // folder of this machine, is not there to be asked
       let unpublished = try all()
-      #expect(unpublished.end == .exited(1), "\(unpublished.text)")
+      #expect(unpublished.end == .exited(1), "\(unpublished.log)")
       #expect(
-        unpublished.text.contains("the Dockerfile: git reads no Gate: and Untested: trailer"),
-        "\(unpublished.text)")
-      #expect(!unpublished.text.contains("every step runs in a container"), "\(unpublished.text)")
+        unpublished.log.contains("the Dockerfile: git reads no Gate: and Untested: trailer"),
+        "\(unpublished.log)")
+      #expect(!unpublished.log.contains("every step runs in a container"), "\(unpublished.log)")
       try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
       try git(["fetch", "--quiet", "origin"], in: folder)
-      let passed = try attempt(
+      let passed = try attemptInOneLog(
         [
           "bash", "-c",
           """
@@ -174,38 +174,38 @@
         ], in: folder)
       let itsLines = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
       #expect(
-        passed.text == "folders 1\nended with 0, folders 0", "\(passed.text) \(itsLines)")
+        passed.log == "folders 1\nended with 0, folders 0", "\(passed.log) \(itsLines)")
       #expect(
         itsLines.contains("made from one-gate.Dockerfile and gone once it ends"), "\(itsLines)")
       #expect(
         itsLines.contains("gate: out/app, shipped by the run in the container, are kept in "),
         "\(itsLines)")
       let noted = try oneGate("passed", in: folder)
-      #expect(noted.end == .exited(0), "\(noted.text)")
+      #expect(noted.end == .exited(0), "\(noted.log)")
       // a message is of the commit and not of the tree, so a tree that passed has its commits' read all the same
       try git(["commit", "--quiet", "--allow-empty", "--message", "No trailer"], in: folder)
       let untrailed = try oneGate("test", "--all", in: folder)
-      #expect(untrailed.end == .exited(1), "\(untrailed.text)")
+      #expect(untrailed.end == .exited(1), "\(untrailed.log)")
       #expect(
-        untrailed.text.contains("No trailer: git reads no Gate: and Untested: trailer"),
-        "\(untrailed.text)")
+        untrailed.log.contains("No trailer: git reads no Gate: and Untested: trailer"),
+        "\(untrailed.log)")
       try git(["reset", "--quiet", "--hard", "HEAD~1"], in: folder)
       let target = "\(folder)/../target"
       try FileManager.default.createDirectory(atPath: target, withIntermediateDirectories: true)
       let given = try oneGate("shipped", target, in: folder)
-      #expect(given.end == .exited(0), "\(given.text)")
+      #expect(given.end == .exited(0), "\(given.log)")
       #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app\n")
       let again = try all()
       try requirePassed(again)
-      #expect(again.text.contains("src already passed on Linux"), "\(again.text)")
+      #expect(again.log.contains("src already passed on Linux"), "\(again.log)")
 
       // the run that found its pass ran no step, and has no times
       let times = try oneGate("times", in: folder)
       try requirePassed(times)
-      #expect(times.text.contains("the last 2 runs of every step"), "\(times.text)")
-      #expect(times.text.contains(" s, none before: src/tool"), "\(times.text)")
-      #expect(times.text.contains(" s before: src/home"), "\(times.text)")
-      #expect(times.text.contains(": gate/image"), "\(times.text)")
+      #expect(times.log.contains("the last 2 runs of every step"), "\(times.log)")
+      #expect(times.log.contains(" s, none before: src/tool"), "\(times.log)")
+      #expect(times.log.contains(" s before: src/home"), "\(times.log)")
+      #expect(times.log.contains(": gate/image"), "\(times.log)")
 
       // given up as a run that gives way is: as its container starts, in a step, and in one of a container that systemd
       // boots, where no signal reaches the gate inside
@@ -222,7 +222,7 @@
             ], in: folder)
         }
         // by a shell, as a program Foundation starts from a test's thread has every signal blocked
-        let given = try attempt(
+        let given = try attemptInOneLog(
           [
             "bash", "-c",
             """
@@ -252,9 +252,9 @@
         let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
         let there = step.isEmpty ? "folders 1" : "folders 1 containers 1 mounts 1"
         #expect(
-          given.text
+          given.log
             == "\(there)\nended with \(128 + SIGTERM)\nfolders 0 containers 0 mounts 0",
-          "\(given.text) \(said)")
+          "\(given.log) \(said)")
         let name = try #require(
           try firstName(of: shapeOfARunsContainer, behind: "of its own, ", in: said), "\(said)")
         let last = try #require(said.split(separator: "\n").last)
@@ -288,12 +288,12 @@
       try describe(keeps: true, in: worktree)
       try write(["one-gate.Dockerfile": try image("curl tree", reads + device)], in: worktree)
       let added = try oneGate("test", "--all", in: worktree)
-      #expect(added.end == .exited(0), "\(added.text)")
-      #expect(added.text.contains("src: kept passed"), "\(added.text)")
+      #expect(added.end == .exited(0), "\(added.log)")
+      #expect(added.log.contains("src: kept passed"), "\(added.log)")
       #expect(
-        added.text.contains(
+        added.log.contains(
           "kept/file of the clone's main checkout \(folder), as this worktree has none"),
-        "\(added.text)")
+        "\(added.log)")
     }
   }
 
@@ -310,7 +310,7 @@
       "one-gate.Dockerfile": try image("curl"),
     ]) { folder in
       let laidOut = try oneGate("format", in: folder)
-      #expect(laidOut.end == .exited(0), "\(laidOut.text)")
+      #expect(laidOut.end == .exited(0), "\(laidOut.log)")
       let bin = "\(folder)/../bin"
       try write(
         [
@@ -332,10 +332,12 @@
       // where the test fails, no run of a gate would delete them
       defer {
         for (listing, deletion) in [("ps", ["rm", "--force", "--volumes"]), ("images", ["rmi"])] {
-          for id in (try? held([listing])) ?? [] { _ = try? attempt([docker] + deletion + [id]) }
+          for id in (try? held([listing])) ?? [] {
+            _ = try? attemptInOneLog([docker] + deletion + [id])
+          }
         }
       }
-      let killed = try attempt(
+      let killed = try attemptInOneLog(
         [
           "bash", "-c",
           """
@@ -349,21 +351,21 @@
           """, try programUnderTest(),
         ], in: folder, environment: environment)
       let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
-      let named = killed.text.split(separator: "\n").map(String.init)
-      try #require(named.count == 2, "\(killed.text) \(said)")
+      let named = killed.log.split(separator: "\n").map(String.init)
+      try #require(named.count == 2, "\(killed.log) \(said)")
       let (name, image) = (named[0], named[1])
       #expect(try held(["ps"]).count == 1, "\(said)")
       #expect(try held(["images"]) == [image], "\(said)")
       // what is left goes before the next run builds its own image, which fails here, as that takes minutes
       try write(["one-gate.Dockerfile": "FROM busybox:1.37\nRUN exit 3\n"], in: folder)
       let next = try oneGate("test", "--all", in: folder, environment: environment)
-      #expect(next.end == .exited(1), "\(next.text)")
+      #expect(next.end == .exited(1), "\(next.log)")
       for deleted in ["the container \(name)", "the image \(image)"] {
         #expect(
-          next.text.contains("gate: deleted \(deleted), whose run is gone"), "\(next.text)")
+          next.log.contains("gate: deleted \(deleted), whose run is gone"), "\(next.log)")
       }
-      #expect(try held(["ps"]) == [], "\(next.text)")
-      #expect(try held(["images"]) == [], "\(next.text)")
+      #expect(try held(["ps"]) == [], "\(next.log)")
+      #expect(try held(["images"]) == [], "\(next.log)")
     }
   }
 
@@ -390,8 +392,8 @@
         : image("curl"),
     ]) { folder in
       let laidOut = try oneGate("format", in: folder)
-      #expect(laidOut.end == .exited(0), "\(laidOut.text)")
-      let (_, read) = try attempt(
+      #expect(laidOut.end == .exited(0), "\(laidOut.log)")
+      let (_, read) = try attemptInOneLog(
         [
           "bash", "-c",
           """
@@ -469,8 +471,8 @@
       let ran = try oneGate(
         "test", "--all", in: folder,
         environment: .ofThisProcess(adding: ["PATH": "\(folder)/fakebin:\(path)"]))
-      #expect(ran.end == .exited(0), "\(ran.text)")
-      #expect(ran.text.contains("src: unit passed"), "\(ran.text)")
+      #expect(ran.end == .exited(0), "\(ran.log)")
+      #expect(ran.log.contains("src: unit passed"), "\(ran.log)")
       let execs = try String(contentsOfFile: "\(folder)/fakebin/execs", encoding: .utf8)
         .split(separator: "\n")
       #expect(!execs.isEmpty)
@@ -534,8 +536,8 @@
         let ran = try oneGate(
           "test", "--all", "--note", "--unattended", in: folder,
           environment: .ofThisProcess(adding: ["PATH": path]))
-        #expect(ran.end == .exited(status), "\(ran.text)")
-        #expect(ran.text.contains("a-customers-name"), "\(ran.text)")
+        #expect(ran.end == .exited(status), "\(ran.log)")
+        #expect(ran.log.contains("a-customers-name"), "\(ran.log)")
         let head = try answer(["git", "rev-parse", "HEAD"], in: folder)
         let note = try answer(["git", "show", "refs/notes/\(ref):\(head)"], in: origin)
         #expect(!note.contains("a-customers-name"), "\(note)")
@@ -593,9 +595,9 @@
       let ran = try oneGate(
         "test", "--all", "--note", "--unattended", in: folder,
         environment: .ofThisProcess(adding: ["PATH": path, "GIT_SSH_COMMAND": "false"]))
-      #expect(ran.end == .exited(78), "\(ran.text)")
+      #expect(ran.end == .exited(78), "\(ran.log)")
       #expect(
-        ran.text.contains("this user's key needs to read it"), "\(ran.text)")
+        ran.log.contains("this user's key needs to read it"), "\(ran.log)")
       let note = try answer(
         ["git", "notes", "--ref=gate-undecided/linux", "show", "main"], in: origin)
       #expect(
@@ -611,7 +613,7 @@
     let gate = describedGate([try step("unit", "true")])
     try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
       let laidOut = try oneGate("format", in: folder)
-      #expect(laidOut.end == .exited(0), "\(laidOut.text)")
+      #expect(laidOut.end == .exited(0), "\(laidOut.log)")
       try write(
         ["src/a-customers-name.swift": "let  a=1\n", "one-gate.Dockerfile": try image("curl")],
         in: folder)
@@ -625,8 +627,8 @@
       try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
       try git(["fetch", "--quiet", "origin"], in: folder)
       let ran = try oneGate("test", "--all", "--note", "--unattended", in: folder)
-      #expect(ran.end == .exited(1), "\(ran.text)")
-      #expect(ran.text.contains("a-customers-name"), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
+      #expect(ran.log.contains("a-customers-name"), "\(ran.log)")
       let note = try answer(["git", "notes", "--ref=gate-failed", "show", "main"], in: origin)
       #expect(
         note.hasSuffix(
@@ -645,7 +647,7 @@
     ])
     try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
       let laidOut = try oneGate("format", in: folder)
-      #expect(laidOut.end == .exited(0), "\(laidOut.text)")
+      #expect(laidOut.end == .exited(0), "\(laidOut.log)")
       try write(["one-gate.Dockerfile": try image("curl")], in: folder)
       try commit("a step that fails", in: folder)
       let origin = "\(folder)/../origin"
@@ -657,8 +659,8 @@
       try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
       try git(["fetch", "--quiet", "origin"], in: folder)
       let ran = try oneGate("test", "--all", "--note", "--unattended", in: folder)
-      #expect(ran.end == .exited(1), "\(ran.text)")
-      #expect(ran.text.contains("gate: failed at planted/word"), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
+      #expect(ran.log.contains("gate: failed at planted/word"), "\(ran.log)")
       let note = try answer(["git", "notes", "--ref=gate-failed", "show", "main"], in: origin)
       // after the system's line and the one that holds a time
       #expect(note.split(separator: "\n").dropFirst(2) == ["gate: failed at src/unit"], "\(note)")
@@ -672,7 +674,7 @@
     let gate = describedGate([try step("unit", ["jq", "--version"])])
     try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
       let laidOut = try oneGate("format", in: folder)
-      #expect(laidOut.end == .exited(0), "\(laidOut.text)")
+      #expect(laidOut.end == .exited(0), "\(laidOut.log)")
       try write(["one-gate.Dockerfile": try image("curl")], in: folder)
       try commit("a step that needs jq", in: folder)
       let origin = "\(folder)/../origin"
@@ -690,16 +692,16 @@
       let environment = ProgramEnvironment.ofThisProcess(adding: ["PATH": path])
       let here = try oneGate("test", in: folder, environment: environment)
       try requirePassed(here)
-      #expect(here.text.contains("src: unit passed"), "\(here.text)")
+      #expect(here.log.contains("src: unit passed"), "\(here.log)")
       let ran = try oneGate(
         "test", "--all", "--note", "--unattended", in: folder, environment: environment)
-      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
       #expect(
-        ran.text.components(separatedBy: "src: unit failed").count == 3,
-        "once in each try: \(ran.text)")
+        ran.log.components(separatedBy: "src: unit failed").count == 3,
+        "once in each try: \(ran.log)")
       #expect(
-        ran.text.contains("they need what the machine has and that file does not install"),
-        "\(ran.text)")
+        ran.log.contains("they need what the machine has and that file does not install"),
+        "\(ran.log)")
       let note = try answer(["git", "notes", "--ref=gate-failed", "show", "main"], in: origin)
       #expect(note.split(separator: "\n").dropFirst(2) == ["gate: failed at src/unit"], "\(note)")
     }
@@ -723,11 +725,11 @@
     ]) { folder in
       #expect(try oneGate("format", in: folder).end == .exited(0))
       let first = try oneGate("test", "--all", in: folder)
-      #expect(first.end == .exited(0), "\(first.text)")
+      #expect(first.end == .exited(0), "\(first.log)")
       try write(["src/a": "2"], in: folder)
       let second = try oneGate("test", "--all", in: folder)
-      #expect(second.end == .exited(0), "\(second.text)")
-      #expect(second.text.contains("src: unit passed"), "\(second.text)")
+      #expect(second.end == .exited(0), "\(second.log)")
+      #expect(second.log.contains("src: unit passed"), "\(second.log)")
       let records = try answer(
         ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], in: folder)
       for kept in ["tools", "jars"] {

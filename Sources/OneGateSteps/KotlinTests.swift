@@ -20,10 +20,14 @@ package func refuseKotlinTestsOtherThan(
   }
   let ran = kotlinTestsRan(reports: reports)
   if end == .exited(0), let ran, ran.tests == declared, ran.failed == 0, ran.skipped == 0 { return }
+  let isStopped = if case .stoppedByThisProcess = end { true } else { false }
   let said: String
-  if reports.isEmpty {
+  if reports.isEmpty, isStopped {
     said =
-      "Gradle ended with \(end) and wrote no JUnit report: the tests did not build or run; mend what the lines above "
+      "Gradle wrote no JUnit report, and ended with \(end.whatHappenedInAStep(mend: nil))"
+  } else if reports.isEmpty {
+    said =
+      "Gradle ended with \(end.whatHappened) and wrote no JUnit report: the tests did not build or run; mend what the lines above "
       + "say"
   } else if let ran {
     let counted =
@@ -36,7 +40,7 @@ package func refuseKotlinTestsOtherThan(
         "\(ran.skipped) were skipped: \(namedWithReasons(kotlinTestsSkipped(reports: reports), noReason: noReasonGiven)): "
           + "mend what they were skipped for")
     }
-    if ran.tests < declared {
+    if ran.tests < declared, !isStopped {
       fixes.append("a declared test in no class above is one Gradle did not compile or find")
     }
     if ran.tests > declared {
@@ -44,11 +48,12 @@ package func refuseKotlinTestsOtherThan(
         "a test no line that starts with @Test declares is counted by none: put its @Test at the start of a "
           + "line")
     }
-    if fixes.isEmpty { fixes.append("mend what the lines above say") }
-    said = "Gradle ended with \(end); \(counted): \(fixes.joined(separator: "; "))"
+    if fixes.isEmpty, !isStopped { fixes.append("mend what the lines above say") }
+    let toMend = fixes.isEmpty ? "" : ": \(fixes.joined(separator: "; "))"
+    said = "Gradle ended with \(end.whatHappenedInAStep(mend: nil)); \(counted)\(toMend)"
   } else {
     said =
-      "Gradle ended with \(end), and a report given holds no <testsuite> tag with its tests, failures, errors and "
+      "Gradle ended with \(end.whatHappenedInAStep(mend: nil)), and a report given holds no <testsuite> tag with its tests, failures, errors and "
       + "skipped counts: only Gradle's own XML reports may stand in build/test-results/<task>, so look at what else wrote one "
       + "there"
   }

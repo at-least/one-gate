@@ -6,8 +6,8 @@ import Testing
 
 /// The name `text` in `folder`.
 private func name(_ text: String, in folder: borrowing OpenedFolder) throws -> OpenedFolder.Name {
-  let names = try folder.names()
-  return try #require(names.first { $0.text == text })
+  let names = try folder.names(atMost: 10)
+  return try #require(names?.first { $0.text == text })
 }
 
 /// What stands in a place is judged by what was opened there and never by a look before that: a link that came in a file's or a

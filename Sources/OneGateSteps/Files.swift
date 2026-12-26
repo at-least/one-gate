@@ -165,7 +165,9 @@ func eachPieceOfAFile(
     if count < 0 {
       let error = errno
       // one that waits, as of a pipe with a name, ends at a signal that asks this run to end
-      if error == EINTR, !isInterrupted { continue }
+      if error == EINTR, interruptingSignal == nil || !readMayWaitForAProgram(descriptor) {
+        continue
+      }
       throw NotRead(path: path, answering: error)
     }
     if count == 0 || !look(block[..<count]) { return }
@@ -199,10 +201,13 @@ package func textInUTF8(ofFile path: String) throws(NotRead) -> String? {
   String(data: try bytes(ofFile: path), encoding: .utf8)
 }
 
-/// As `textInUTF8`, for a file of which nothing can be told where it is no text: one that is none is refused.
+/// As `textInUTF8`, for a file of which nothing can be told where it is no text: one that is none is Foundation's own error, as
+/// who wrote the file, and so what mends it, is not known here (`saidOfAnEnd`).
 package func textOfAll(ofFile path: String) throws -> String {
   guard let text = try textInUTF8(ofFile: path) else {
-    throw Refused("\(path) is no text in UTF-8: write it in UTF-8")
+    throw CocoaError.error(
+      .fileReadInapplicableStringEncoding, userInfo: [NSFilePathErrorKey: path],
+      url: URL(fileURLWithPath: path))
   }
   return text
 }

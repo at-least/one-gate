@@ -62,8 +62,8 @@ private let noPointsAndAHeading =
     ),
     // a review of a plan about quotas that quoted the words, then was cut short or broke
     (
-      .stopped(after: 2700), "QUOTA SPENT", "",
-      .failed("the reviewer ended with \(End.stopped(after: 2700))")
+      .pastItsBound(of: 2700), "QUOTA SPENT", "",
+      .failed("the reviewer ended with \(End.pastItsBound(of: 2700).whatHappened)")
     ),
     (.signaled(9), "", "QUOTA SPENT", .failed("the reviewer ended with \(End.signaled(9))")),
     (.exited(137), "QUOTA SPENT", "", .failed("the reviewer ended with exit status 137")),

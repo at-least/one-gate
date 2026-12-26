@@ -239,7 +239,7 @@ private func root(of folder: String) throws -> String {
   try inARepositoryToMove { folder in
     let before = try tree(of: folder)
     let ran = try oneGate("format", in: folder)
-    #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(0), "\(ran.log)")
     let whole = """
       gate: \(try root(of: folder)) has onegate.json and no one-gate.json, so it moves from onegate to one-gate
       gate: git shows these as changed or untracked already, by other work or by a move that was stopped; they are written like the others, and one commit of it all would take them in, so keep out of it what is no part of the move:
@@ -300,7 +300,7 @@ private func root(of folder: String) throws -> String {
       gate: changed during this run, by the layout or by another's save: app/a.swift one-gate.json
       gate: the repository has moved to one-gate: mend what is left above where it is to say one-gate, then run one-gate test, then git add -A and one commit of it all
       """
-    #expect(ran.text.asOneLog == whole)
+    #expect(ran.log == whole)
     #expect(try tree(of: folder) == moved(before))
     // what git keeps out or encrypts is so still, as all of it is committed next
     #expect(
@@ -313,14 +313,14 @@ private func root(of folder: String) throws -> String {
       try gitAnswer(["diff", "--cached", "--name-status", "--find-renames"], in: folder)
         == "R100\tonegate.Dockerfile\tone-gate.Dockerfile\nR100\tonegate.json\tone-gate.json")
     let standard = try oneGate("standard", in: folder)
-    #expect(standard.end == .exited(0), "\(standard.text.asOneLog)")
+    #expect(standard.end == .exited(0), "\(standard.log)")
 
     // the word is no rule of the standard yet, so one that a branch brings later stays
     try write(["later.md": "onegate\n"], in: folder)
     let again = try oneGate("format", in: folder)
-    #expect(again.end == .exited(0), "\(again.text.asOneLog)")
+    #expect(again.end == .exited(0), "\(again.log)")
     #expect(
-      again.text.asOneLog
+      again.log
         == "gate: the layout changed no file, as every one was laid out as the standard has it already\n\(lastOfAFormat)"
     )
     #expect(try tree(of: folder) == moved(before).merging(["later.md": "onegate\n"]) { $1 })
@@ -342,13 +342,13 @@ private func root(of folder: String) throws -> String {
     try allow(0o555)
     defer { #expect(throws: Never.self) { try allow(0o755) } }
     let stopped = try oneGate("format", in: folder)
-    #expect(stopped.end == .exited(1), "\(stopped.text.asOneLog)")
+    #expect(stopped.end == .exited(1), "\(stopped.log)")
     #expect(
-      stopped.text.asOneLog.hasSuffix(
+      stopped.log.hasSuffix(
         "\none-gate: scripts/gate.sh cannot be written: Permission denied: mend that (a new file is put in its place, so "
           + "this user has to be allowed to write in its folder) and run one-gate format again, which writes it and the "
           + "files after it: onegate.json is renamed once all are written"),
-      "\(stopped.text.asOneLog)")
+      "\(stopped.log)")
     let midway = try tree(of: folder)
     #expect(midway["AGENTS.md"] == whole["AGENTS.md"])
     #expect(midway["testdata/said.txt"] == "gate: onegate 0.42.1\n")
@@ -358,7 +358,7 @@ private func root(of folder: String) throws -> String {
 
     try allow(0o755)
     let finished = try oneGate("format", in: folder)
-    #expect(finished.end == .exited(0), "\(finished.text.asOneLog)")
+    #expect(finished.end == .exited(0), "\(finished.log)")
     #expect(try tree(of: folder) == whole)
   }
 }
@@ -368,14 +368,14 @@ private func root(of folder: String) throws -> String {
   try inRepository(["app/a.md": "onegate\n"]) { folder in
     try write(["onegate.json": description], in: folder)
     let refused = try oneGate("format", in: folder)
-    #expect(refused.end == .exited(1), "\(refused.text.asOneLog)")
-    #expect(refused.text.asOneLog.contains("one-gate: onegate.json is not renamed one-gate.json: "))
-    #expect(refused.text.asOneLog.contains("not under version control"), "\(refused.text.asOneLog)")
+    #expect(refused.end == .exited(1), "\(refused.log)")
+    #expect(refused.log.contains("one-gate: onegate.json is not renamed one-gate.json: "))
+    #expect(refused.log.contains("not under version control"), "\(refused.log)")
     #expect(
-      refused.text.asOneLog.contains("add it (git add onegate.json)"), "\(refused.text.asOneLog)")
+      refused.log.contains("add it (git add onegate.json)"), "\(refused.log)")
     try git(["add", "onegate.json"], in: folder)
     let moved = try oneGate("format", in: folder)
-    #expect(moved.end == .exited(0), "\(moved.text.asOneLog)")
+    #expect(moved.end == .exited(0), "\(moved.log)")
     #expect(try tree(of: folder) == ["app/a.md": "one-gate\n", "one-gate.json": movedDescription])
   }
 }
@@ -401,15 +401,15 @@ func aMoveThatIsNotLaidOutSaysWhatIsNextAllTheSame(
   let description = describedGate(describedStep("unit", "exit 0", reads: reads))
   try inRepository(more.merging(["onegate.json": description]) { $1 }) { folder in
     let ran = try oneGate("format", in: folder)
-    #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(1), "\(ran.log)")
     #expect(
-      ran.text.asOneLog.contains("gate: onegate.json renamed one-gate.json\n"),
-      "\(ran.text.asOneLog)")
-    #expect(ran.text.asOneLog.contains(said), "\(ran.text.asOneLog)")
+      ran.log.contains("gate: onegate.json renamed one-gate.json\n"),
+      "\(ran.log)")
+    #expect(ran.log.contains(said), "\(ran.log)")
     #expect(
-      ran.text.asOneLog.hasSuffix(
+      ran.log.hasSuffix(
         "\ngate: the repository has moved to one-gate, and one-gate format refused something: \(next), then one-gate test, then git add "
-          + "-A and one commit of it all"), "\(ran.text.asOneLog)")
+          + "-A and one commit of it all"), "\(ran.log)")
   }
 }
 
@@ -449,7 +449,7 @@ private func commands(in text: String) -> [String] {
       ["Package.resolved": #"{"originHash": "00", "pins": [], "version": 3}"#],
       in: "\(folder)/stale")
     let ran = try oneGate("format", in: folder)
-    let text = ran.text.asOneLog
+    let text = ran.log
     #expect(ran.end == .exited(0), "\(text)")
     let parts = text.components(separatedBy: "SwiftPM did not go by these before this run either")
     try #require(parts.count == 2, "\(text)")
@@ -458,13 +458,13 @@ private func commands(in text: String) -> [String] {
     #expect(parts[1].contains("run the command of each:\nstale/Package.resolved: "), "\(text)")
     #expect(!parts[1].contains("fits/Package.resolved"), "\(text)")
 
-    let standard = try oneGate("standard", in: folder).text.asOneLog
+    let standard = try oneGate("standard", in: folder).log
     #expect(commands(in: standard) == commands(in: text), "\(standard)")
-    let again = try oneGate("format", in: folder).text.asOneLog
+    let again = try oneGate("format", in: folder).log
     #expect(!again.contains("Package.resolved"), "\(again)")
     try #require(commands(in: text).count == 2, "\(text)")
     for command in commands(in: text) { _ = try answer(["sh", "-c", command], in: folder) }
-    let mended = try oneGate("standard", in: folder).text.asOneLog
+    let mended = try oneGate("standard", in: folder).log
     #expect(!mended.contains("originHash"), "\(mended)")
   }
 }
@@ -479,7 +479,7 @@ private func commands(in text: String) -> [String] {
     try pin(folder)
     try commit("pins", in: folder)
     let ran = try oneGate("format", in: folder)
-    let text = ran.text.asOneLog
+    let text = ran.log
     #expect(ran.end == .exited(0), "\(text)")
     #expect(
       text.contains("run the command of each:\nPackage.resolved: its originHash is "), "\(text)")
@@ -495,9 +495,9 @@ private func commands(in text: String) -> [String] {
   let description = describedGate(describedStep("unit", "exit 0"))
   try inRepository(["src/a.md": "onegate\n", "onegate.json": description]) { folder in
     let ran = try oneGate("format", in: folder)
-    #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(0), "\(ran.log)")
     #expect(
-      ran.text.asOneLog == """
+      ran.log == """
         gate: \(try root(of: folder)) has onegate.json and no one-gate.json, so it moves from onegate to one-gate
         gate: src/a.md: one-gate written in 1 line
         gate: onegate.json renamed one-gate.json

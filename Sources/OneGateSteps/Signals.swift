@@ -18,16 +18,30 @@ private func name(of signal: Int32) -> StaticString {
 /// before the cleanup is over; `saidWhenSignalled` says the rest.
 func reportSignalsByTheGate() { _ = toldByTheGate }
 
+/// When the first signal came, by the clock of `milliseconds`; 0 before that.
+// one-owner: signal-handler: the handler of the first signal stores it, for the programs of the cleanup, which are ended by it
+private let firstSignalCame = Atomic<Int64>(0)
+
+/// How long ago the first signal came; nil where none has.
+package func timeSinceTheSignal() -> Duration? {
+  let came = firstSignalCame.load(ordering: .sequentiallyConsistent)
+  return came == 0 ? nil : .milliseconds(milliseconds() - came)
+}
+
 private let toldByTheGate: Void = {
   // each made here, as making one in the handler would allocate or wait for the thread that makes it
   _ = placeNow()
   _ = placeAtTheSignal
+  _ = firstSignalCame
   _ = firstLine
   _ = secondLine
   unsafe setSignalReport(
     SignalReport(
       came: { signal, isFirst, info in
-        if isFirst { placeAtTheSignal.addPlace() }
+        if isFirst {
+          firstSignalCame.store(milliseconds(), ordering: .sequentiallyConsistent)
+          placeAtTheSignal.addPlace()
+        }
         let line = isFirst ? firstLine : secondLine
         line.add("gate: ")
         line.add(name(of: signal))
@@ -47,16 +61,41 @@ private let toldByTheGate: Void = {
         line.write()
       },
       ended: { program in
-        let name = "\(program.words) (process \(program.pid)"
-        if program.stillRuns {
-          tellOfTheEnd(left: "\(name), which still runs \(program.seconds) s after it was killed)")
-        } else {
-          tellOfTheEnd(
-            ended: name
-              + (program.isKilled ? ", killed as it still ran \(program.seconds) s after)" : ")"))
-        }
+        let said = saidOfTheEnd(
+          of: "\(program.words) (process \(program.pid)", number: program.pid,
+          isKilled: program.isKilled, timeToEnd: program.timeToEnd, leaving: program.mayStillRun)
+        tellOfTheEnd(ended: said.ended, left: said.left)
       }))
 }()
+
+/// What a signal's last line says of a program that the signal ended, of the number `number`: that it is ended, and of what
+/// may still run, `leaving`. `name` is its words with a bracket after them, which is closed here. How long one that was killed
+/// had to be over is the library's to know, so no number is told of it.
+func saidOfTheEnd(
+  of name: String, number: Int32, isKilled: Bool, timeToEnd: Duration,
+  leaving mayStillRun: MayStillRun?
+) -> (ended: String?, left: String?) {
+  let ended =
+    name + (isKilled ? ", killed as it still ran \(timeToEnd.inSeconds) after)" : ")")
+  guard let mayStillRun else { return (ended, nil) }
+  if isKilled,
+    mayStillRun.groups.contains(where: { $0.number == number && !$0.isOfAnotherUser })
+  {
+    var others = mayStillRun
+    others.groups.removeAll { $0.number == number }
+    let isAll =
+      others.groups.isEmpty && others.notKnown == nil && !others.isEndTakenElsewhere
+    return (
+      nil,
+      "\(name), which still runs, or another process of its group, though it was killed)"
+        + (isAll ? "" : ". \(others)")
+    )
+  }
+  // the program itself is over, or how it ended is not known: what may run on is of what it started, or as another user
+  return (
+    mayStillRun.isEndTakenElsewhere ? nil : ended, "what may still run of \(name)): \(mayStillRun)"
+  )
+}
 
 // MARK: Where the gate is
 
@@ -119,7 +158,7 @@ private func copy(_ text: String) -> UnsafePointer<CChar> {
 package func during<Made, Failure: Error>(
   _ what: String, inside file: String? = nil, _ work: () throws(Failure) -> Made
 ) throws(Failure) -> Made {
-  if isInterrupted || PlaceOfAThread.isSaidByAnother { return try work() }
+  if interruptingSignal != nil || PlaceOfAThread.isSaidByAnother { return try work() }
   let text = PlaceOfAThread.current.map { "\(what) in \($0)" } ?? what
   let its = kept(Place(text: text, since: milliseconds(), isOver: false, inside: file))
   placesUnderWay.withLock {
@@ -127,7 +166,7 @@ package func during<Made, Failure: Error>(
     stand(at: its)
   }
   defer {
-    if !isInterrupted {
+    if interruptingSignal == nil {
       placesUnderWay.withLock {
         $0.removeAll { $0 == its }
         stand(
@@ -432,7 +471,7 @@ private let told = Mutex(Told())
 
 /// Noted by what ends, deletes or leaves something, and said only when a signal ended the gate.
 package func tellOfTheEnd(ended: String? = nil, deleted: String? = nil, left: String? = nil) {
-  guard isInterrupted else { return }
+  guard interruptingSignal != nil else { return }
   told.withLock {
     if let ended { $0.ended.append(onOneLine(ended)) }
     if let deleted { $0.deleted.append(deleted) }
@@ -444,7 +483,7 @@ package func tellOfTheEnd(ended: String? = nil, deleted: String? = nil, left: St
 /// of its own, with what a later run does of it, `later`, where one does.
 package func tellOfWhatIsLeft(_ what: String, later: String = "", say: (Line) -> Void) {
   tellOfTheEnd(left: what)
-  if !isInterrupted { say(.failed("gate: left \(what)\(later)")) }
+  if interruptingSignal == nil { say(.failed("gate: left \(what)\(later)")) }
 }
 
 /// How much a signal's last line tells of each thing it names, counted once its keys are told by their kinds.
@@ -479,7 +518,12 @@ enum EndOfASignal {
 package func saidWhenSignalled(say: (Line) -> Void = say, _ work: () -> Int32) -> Int32 {
   if EndOfASignal.isSaidByACaller { return work() }
   reportSignalsByTheGate()
-  handleSignals()
+  do { try handleSignals() } catch {
+    say(
+      .failed("gate: a signal would end it with its cleanup undone, so it does not begin: \(error)")
+    )
+    return 1
+  }
   let status = EndOfASignal.$isSaidByACaller.withValue(true, operation: work)
   // a reader that went once it had what it wanted (one-gate times | head -1) ends no work that was done
   guard let signalled = interruptedStatus, signalled == status || signalled != 128 + SIGPIPE else {

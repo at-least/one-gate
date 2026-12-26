@@ -388,3 +388,31 @@ func aTestTargetIsBuiltOfATargetThatIsThePackagesFolder(folder: String) throws {
     #expect(refused?.path == "\(steps).end")
   }
 }
+
+#if os(Linux)
+  /// What strace traced ends with it, so nobody is sent to look for it, and the cause told is the one that it was.
+  @Test(arguments: [
+    (
+      MayStillRun(
+        program: 7, notKnown: .init(why: "no file was left to open", mend: "Close files")),
+      "the system's processes could not be read (no file was left to open)"
+    ),
+    (
+      MayStillRun(program: 7, isEndTakenElsewhere: true),
+      "another wait of this process took strace's end before this one did"
+    ),
+  ])
+  func whatStraceTracedIsNotToBeLookedForWhateverTheCause(left: MayStillRun, cause: String) {
+    #expect(
+      saidOfStraceEnded(leaving: left)
+        == "gate: strace was ended, and what it had started was not looked for, as \(cause). Nothing need be looked for, "
+        + "as strace's --kill-on-exit ends all it traced")
+  }
+
+  @Test func whatIsKnownToRunOnceStraceIsEndedIsNamed() {
+    let said = saidOfStraceEnded(leaving: MayStillRun(program: 7, groups: [.init(number: 7)]))
+    #expect(
+      said.hasPrefix("gate: strace was ended. The process group 7 was still there "), "\(said)")
+    #expect(!said.contains("Nothing need be looked for"), "\(said)")
+  }
+#endif

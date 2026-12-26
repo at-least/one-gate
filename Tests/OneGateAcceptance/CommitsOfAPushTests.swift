@@ -16,10 +16,10 @@ private func addCommits(
     told += "M 100644 inline src/a.txt\ndata \(text.utf8.count)\n\(text)\n"
   }
   try write(["../told": told], in: folder)
-  let ran = try attempt(
+  let ran = try attemptInOneLog(
     ["sh", "-c", "git fast-import --quiet --force <../told && git reset --quiet --hard main"],
     in: folder)
-  try #require(ran.end == .exited(0), "\(ran.text.asOneLog)")
+  try #require(ran.end == .exited(0), "\(ran.log)")
   return try gitAnswer(["rev-list", "--reverse", "-\(count)", "main"], in: folder)
     .split(separator: "\n").map(String.init)
 }
@@ -49,7 +49,7 @@ private func looked(
   try makeExecutable("\(beside)/bin/gh")
   try makeExecutable("\(beside)/bin/git")
   let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-  let ran = try attemptWithErrorsApart(
+  let ran = try attempt(
     [
       "sh", "-c", "exec \"$@\" <'\(beside)/ids'", "sh", "env", "PATH=\(beside)/bin:\(path)",
       "\(try folderOfOneGate())/one-gate", "private-names", "--commit", "--stdin",
@@ -124,10 +124,10 @@ private func looked(
       try makeExecutable("\(bin)/git")
       let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
       let ran = try oneGate("test", in: folder, environment: ["PATH": "\(bin):\(path)"])
-      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
       #expect(
-        ran.text.asOneLog.contains(", src/a.txt:1: a GitHub token\n"),
-        "\(ran.text.asOneLog)")
+        ran.log.contains(", src/a.txt:1: a GitHub token\n"),
+        "\(ran.log)")
       return try String(contentsOfFile: "\(bin)/calls", encoding: .utf8)
         .split(separator: "\n").count
     }
@@ -171,13 +171,13 @@ private func memoryHeld(
       try git(["update-ref", "refs/remotes/origin/main", "HEAD~1"], in: folder)
     }
     let programs = ProcessInfo.processInfo.environment["PATH"] ?? ""
-    let ran = try attempt(
+    let ran = try attemptInOneLog(
       [
         "sh", "-c", "exec \"$@\" <../ids", "sh", "env", "PATH=\(folder)/../bin:\(programs)",
         try besideTheTests("interrupted-gate"), "memory-of-one-gate", "private-names", "--commit",
         "--stdin",
       ], in: folder)
-    let said = ran.text.asOneLog
+    let said = ran.log
     try #require(ran.end == .exited(status), "\(said.prefix(5000))")
     let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
     try #require(said.contains("\(short) \(told)\n"), "\(said.prefix(5000))")
@@ -263,8 +263,9 @@ private func addCommitsOfTextThatWasBinary(
       }, files: files)
   }
   try write(["../told": told], in: folder)
-  let ran = try attempt(["sh", "-c", "git fast-import --quiet --force <../told"], in: folder)
-  try #require(ran.end == .exited(0), "\(ran.text.asOneLog)")
+  let ran = try attemptInOneLog(
+    ["sh", "-c", "git fast-import --quiet --force <../told"], in: folder)
+  try #require(ran.end == .exited(0), "\(ran.log)")
   return try gitAnswer(["rev-list", "--reverse", "-\(count)", "main"], in: folder)
     .split(separator: "\n").map(String.init)
 }
@@ -289,12 +290,12 @@ private func addCommitsOfTextThatWasBinary(
     try inRepository(["README.md": "a tool\n"]) { folder in
       let commits = try addCommitsOfTextThatWasBinary(1, files: files, in: folder)
       try write(["../ids": "\(commits[0])\n"], in: folder)
-      let ran = try attempt(
+      let ran = try attemptInOneLog(
         [
           "sh", "-c", "exec \"$@\" <../ids", "sh", try besideTheTests("interrupted-gate"),
           "memory-of-one-gate", "private-names", "--commit", "--stdin",
         ], in: folder)
-      let said = ran.text.asOneLog
+      let said = ran.log
       try #require(ran.end == .exited(66), "\(said.prefix(5000))")
       #expect(
         said.contains("\(files % 100)/\(files).txt:1: a GitHub token"), "\(said.prefix(5000))")

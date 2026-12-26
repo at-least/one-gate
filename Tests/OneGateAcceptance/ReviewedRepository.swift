@@ -77,10 +77,11 @@ struct ReviewedRepository {
   /// A program with its words in the checkout, on this machine as the stand-ins have it.
   func started(_ command: [String], by reviewer: String) throws -> (end: End, text: String) {
     try write(["reviewer": reviewer + "\n"], in: home)
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       ["env"] + onThisMachine(environment) + command, in: checkout,
-      environment: .ofThisProcess(adding: environment), stoppingAfter: secondsUntilATestGivesUp)
-    return (end, text.asOneLog)
+      environment: .ofThisProcess(adding: environment),
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    return (end, text)
   }
 
   /// `files` committed `daysAgo` and pushed: the commit.
@@ -161,7 +162,7 @@ struct ReviewedRepository {
         "--git-dir", origin, "notes", "--ref",
         "refs/notes/commit-review/\(reviewer)", "show", commit,
       ], in: folder)
-    return end == .exited(0) ? text.asOneLog.split(separator: "\n").map(String.init) : []
+    return end == .exited(0) ? text.split(separator: "\n").map(String.init) : []
   }
 
   /// A line written on `commit` by hand, as `reviewer`'s.

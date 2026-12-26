@@ -266,6 +266,33 @@ import Testing
     }
   }
 
+  /// At the bound its systemd-run alone is ended, so its unit writes until it is stopped: what it wrote by then is kept.
+  @Test func whatAUnitWroteBeforeItsStopAtTheBoundIsKept() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      let commits = try reviewed.pushed(commits: 2)
+      let systemctl = "\(reviewed.home)/bin/systemctl"
+      let text = try String(contentsOfFile: systemctl, encoding: .utf8)
+      let writing = text.replacing(
+        "\"$home/stopped\" ;;",
+        with: """
+          "$home/stopped"
+            stream=$(cat "$home/stream"); [ ! -e "$stream" ] || echo 'its last words' >>"$stream" ;;
+          """)
+      try #require(writing != text, "\(text)")
+      try write(["bin/systemctl": writing], in: reviewed.home)
+      try makeExecutable(systemctl)
+      let ran = try reviewed.rangeWithTheBound(
+        by:
+          "stream=$(readlink /proc/$$/fd/1); echo \"$stream\" >\"$home/stream\"\n\(writesTwoPointsAndWaits)"
+      )
+      #expect(ran.end == .exited(81), "\(ran.text)")
+      let answer = try String(
+        contentsOfFile: reviewed.answerOfTheRange(endingAt: commits[1]), encoding: .utf8)
+      #expect(answer.contains("its last words"), "\(answer)")
+      #expect(try reviewed.lines(of: "stopped").count == 1, "\(ran.text)")
+    }
+  }
+
   /// A folder of proofs that cannot be read takes no point with it: it is named as left out.
   @Test func aFolderOfProofsThatCannotBeReadLosesNoPoint() throws {
     try withRangesBegun(notReviewing: []) { reviewed, _ in

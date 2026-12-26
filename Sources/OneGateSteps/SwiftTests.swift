@@ -60,11 +60,11 @@ package func refuseSwiftTestsOtherThan(
   if end == .exited(0), swiftTestsPassed(output, counts: Array(counts.values)) { return }
   let runs = swiftTestRuns(in: output)
   let said: String
-  if end != .exited(0) || runs.contains(where: { !$0.passed }) {
-    let wanted = counts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }
-    said =
-      "swift test ended with \(end)\(end == .exited(0) ? " and a run failed" : ""): mend what failed, as each "
-      + "test target's tests were to run and pass, \(wanted.joined(separator: ", "))"
+  let aRunFailed = runs.contains { !$0.passed }
+  if end != .exited(0) || aRunFailed {
+    said = saidOfASwiftTest(
+      endedWith: end, but: end == .exited(0) ? " and a run failed" : "", aTestFailed: aRunFailed,
+      counts: counts)
   } else {
     var unmatched = runs.map(\.tests)
     var missed: [String] = []
@@ -90,6 +90,21 @@ package func refuseSwiftTestsOtherThan(
   let lines = [why(output), notPrinted()].filter { !$0.isEmpty }.joined(separator: "\n")
   throw Refused(
     failure(output, why: lines, said: said + named), end: end == .exited(0) ? nil : end)
+}
+
+/// How a refused `swift test` ended, `but` behind an end that is well, and what is to be mended. In a run that was stopped
+/// that is what `aTestFailed` knows to have failed, and else no test.
+func saidOfASwiftTest(
+  endedWith end: End, but: String, aTestFailed: Bool, counts: [String: Int]
+) -> String {
+  let wanted = counts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }
+    .joined(separator: ", ")
+  let whole = "as each test target's tests were to run and pass, \(wanted)"
+  if case .stoppedByThisProcess = end {
+    return
+      "swift test ended with \(end.whatHappenedInAStep(mend: nil, ifStopped: aTestFailed ? ["mend what failed"] : [])), \(whole)"
+  }
+  return "swift test ended with \(end.whatHappened)\(but): mend what failed, \(whole)"
 }
 
 /// Empty where each that started ended.
@@ -150,7 +165,7 @@ func saidOfTestsNotStarted(_ output: String, listed: [ListedSwiftTest], end: End
   let said =
     "\nthe tests listed that the output does not show started, \(left.count)\(byDisplayName): \(names)\(more)"
   // one past its bound was given the time to write all it held
-  if case .stopped = end { return said }
+  if case .stoppedByThisProcess = end { return said }
   return said
     + ". A test writes its lines to a file in blocks, so the last of them are lost when the run is ended: the one that "
     + "ended it may be among these"

@@ -83,7 +83,7 @@ private let reviewer = Reviewer(
   #expect(!isAPlanReviewWithNoQuota(line))
   #expect(!isOfAPlan(line))
   for ended in [
-    End.stopped(after: 5400), .signaled(SIGKILL), .signaled(SIGTERM), .exited(124), .exited(137),
+    End.pastItsBound(of: 5400), .signaled(SIGKILL), .signaled(SIGTERM), .exited(124), .exited(137),
     .exited(143), .exited(255),
   ] {
     let end = reviewEnd(
@@ -97,7 +97,7 @@ private let reviewer = Reviewer(
     #expect(RangeLine(noted)?.end == .failed(at: time, why: why), "\(noted)")
     let answer = ReviewersAnswer(
       ended, output: "", errors: "", quotaSpent: "q", pointsAre: .files)
-    #expect(answer.isAtTheBound == (ended == .stopped(after: 5400)), "\(ended)")
+    #expect(answer.isAtTheBound == (ended == .pastItsBound(of: 5400)), "\(ended)")
   }
 }
 
@@ -893,7 +893,7 @@ private func numbered(_ count: Int) -> [String] { (1...count).map { "c\($0)" } }
     for time in [days.first, days.second] {
       try noted(
         "fake m range \(commits[0])..\(commits[2]) failed at \(time): the reviewer ended with "
-          + "\(End.stopped(after: 5400))", on: commits[2], in: clone)
+          + "\(End.pastItsBound(of: 5400))", on: commits[2], in: clone)
     }
     let range = try theRange(foundIn: clone)
     #expect(range.commits.count == 2)
@@ -985,6 +985,22 @@ func thePromptOfARangeSaysHowLongItHasAndWhatIsKept(isBegunBefore: Bool) throws 
       prompt.contains(
         " Nothing found is a normal answer, which leaves nothing in /review/found: 0 points beside anything there, as the "
           + "folder of a point that did not hold, is a failed review. "), "\(prompt)")
+  }
+}
+
+/// A reviewer can keep to the bounds of what is read of found/ only where it is told of them (`foundAnswer`).
+@Test func thePromptOfARangeSaysTheBoundsOfWhatIsRead() throws {
+  try inRepository(["a": "1"]) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let prompt = try howToReviewInACopy(of: tip, in: folder, closed: nil, bound: rangeReviewBound)
+    for told in [
+      " more than \(pointsOfFoundBound) points, by the numbers of the files <n>.md and the folders <n>/, fail the review. ",
+      " A point is lost whose file is more than \(proofsBound) bytes, or with which the files of all points, in the order of "
+        + "their numbers, are more than \(textsOfPointsBound). ",
+      " A point's folder is left out whole where its files are more than \(proofsBound) bytes, or where with it the proofs of "
+        + "all points are more than \(namesOfProofsBound) files and folders, or their paths more than \(pathsOfProofsBound) "
+        + "bytes. ",
+    ] { #expect(prompt.contains(told), "\(prompt)") }
   }
 }
 

@@ -40,7 +40,7 @@ struct LoadOfTheMachine {
 /// What stands behind the words on how a question to the machine ended: where it was ended at its bound what the machine's
 /// load tells of that, and else nothing.
 func saidOfTheLoad(where end: End?, load: @autoclosure () -> LoadOfTheMachine = .now) -> String {
-  guard case .stopped = end else { return "" }
+  guard case .stoppedByThisProcess = end else { return "" }
   return "; \(load().saidOfNoAnswer)"
 }
 

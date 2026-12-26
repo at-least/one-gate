@@ -26,8 +26,8 @@ private struct Released {
   }
 
   func check() throws -> (end: End, text: String) {
-    let (end, text) = try attempt([script], in: folder)
-    return (end, text.asOneLog)
+    let (end, text) = try attemptInOneLog([script], in: folder)
+    return (end, text)
   }
 
   static let file = "Sources/OneGateSteps/Version.swift"
