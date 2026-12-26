@@ -1,7 +1,7 @@
 import Foundation
 
 /// Each line that starts with `@Test`, after spaces or tabs, is one, as JUnit runs each such method once; a line ends
-/// at an LF or a CRLF. Swift's are counted by `swiftTests`, as a Swift test file can hold `@Test` inside a string.
+/// at an LF or a CRLF. Swift's are those that `swift test list` names (`listedSwiftTests`), as a Swift test file can hold `@Test` inside a string.
 package func kotlinTestsDeclared(in text: String) -> Int {
   text.split(whereSeparator: \.isNewline).filter {
     let words = $0.drop { $0 == " " || $0 == "\t" }

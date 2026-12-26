@@ -176,7 +176,7 @@ func untrustedBecause(
 
 /// The variables by which whoever starts OneGate, a git hook or a shell, would have git answer of something else than the
 /// repository as it is. `preparedEnvironment` takes them from what the program itself was started with, and no program is
-/// started with one (`started` in Programs.swift), a git of the tests' fixtures neither, but where the call gives it.
+/// started with one (`ofAGate` in Programs.swift), a git of the tests' fixtures neither, but where the call gives it.
 ///
 /// Not among them are those that give git settings, `GIT_CONFIG_COUNT` with its keys and values, and
 /// `GIT_CONFIG_PARAMETERS`, by which `git -c` hands its own on to a hook: a setting may be one that the user's git needs here
@@ -225,7 +225,7 @@ func isAGitOfOneGates(_ words: [String]) -> Bool {
   words.drop { $0 == "env" || $0.hasPrefix(namesAnIndex) }.starts(with: wordsOfEachGit)
 }
 
-/// What each git of OneGate's is started with (`started` in Programs.swift), as no word of git's says it: a commit has the
+/// What each git of OneGate's is started with (`ofAGate` in Programs.swift), as no word of git's says it: a commit has the
 /// parents that it names, and not those that the clone's info/grafts gives it, by which a push would be read as publishing
 /// other commits than it does, and a commit as adding other lines. The file named here is one that cannot be there, as
 /// /dev/null is no folder: of one that is there, though empty, git warns each time.

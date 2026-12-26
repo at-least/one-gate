@@ -160,7 +160,7 @@ package enum Waited: ~Copyable, Sendable {
   case running(Running)
 }
 
-/// `ProcessRunner`'s, for a program `started` lets start.
+/// `ProcessRunner`'s, for a program that `ofAGate` lets start.
 package struct Running: ~Copyable, Sendable {
   private var program: ProcessRunner.Running
 
