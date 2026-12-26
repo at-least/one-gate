@@ -148,6 +148,37 @@ import Testing
     }
   }
 
+  /// The one that needs a closed host never reads the plan, so the spent quota of the only other one is noted, and the gate lets
+  /// the work through as it does after a run of what waits. Asked by its own name it refuses.
+  @Test(arguments: [[], ["--reviewer", "other"]])
+  func theSpentQuotaOfAPlanWaitsForNoReviewerThatNeedsAClosedHost(asked: [String]) throws {
+    try withOne(.plan) { one in
+      let reviewed = one.reviewed
+      try reviewed.add(reviewer: "other", atOnce: 1)
+      try reviewed.needTheHost()
+      _ = try reviewed.pushed(["one-gate.json": gateThatCloses], "The host is closed")
+      func byHand(_ words: [String]) throws -> (end: End, text: String) {
+        try reviewed.started(
+          [try besideTheTests("one-gate"), "review", "plan", one.commit] + words,
+          by: "echo \"$who\" >>\"$home/order\"; echo 'QUOTA SPENT'; exit 1")
+      }
+      let named = try byHand(["--reviewer", "fake"])
+      #expect(named.end == .exited(1), "\(named.text)")
+      #expect(named.text.contains(whyRefused), "\(named.text)")
+      #expect(try reviewed.lines(of: "order") == [], "\(named.text)")
+      let (end, text) = try byHand(asked)
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.lines(of: "order") == ["other"], "\(text)")
+      #expect(text.components(separatedBy: whyRefused).count == 2, "\(text)")
+      #expect(try one.noted() == [], "\(text)")
+      let noted = try reviewed.noted(on: one.commit, by: "other")
+      #expect(noted.count == 1, "\(noted)\n\(text)")
+      #expect(
+        text.contains("the gate lets the work on plans/a.md through, as each quota is spent"),
+        "\(text)")
+    }
+  }
+
   /// The default branch has opened the host that the reviewer needs, and the range begins where it was closed: it is reviewed with
   /// that host open, and with the other one closed that was taken out beside it.
   @Test func aRangeThatBeginsWhereANeededHostIsClosedIsReviewedOnceMainHasOpenedIt() throws {

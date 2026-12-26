@@ -138,8 +138,9 @@ func reviewRangeOfACheckout(
 /// changes, in a commit of documents alone, reviewed by the first of the reviewers that can. A review that finished is noted at
 /// once on origin's `refs/notes/commit-review/<reviewer>` and its points told to the repository's session. What did not finish
 /// is noted once that is so or no reviewer is left to ask, as the gate takes a spent quota for an answer where no other note
-/// says otherwise, and would let the work through before the next reviewer has read the plan. Given are the names of those that
-/// failed, each said, where none made it.
+/// says otherwise, and would let the work through before the next reviewer has read the plan. One that needs a host which the
+/// repository closes never reads it, so that is said and nobody waits for it; where nobody else is asked, it refuses as it
+/// does of any review. Given are the names of those that failed, each said, where none made it.
 func reviewPlan(
   _ given: String, in folder: String, by asked: ReviewersAsked, shown: [String], home: String,
   say: (Line) -> Void
@@ -156,6 +157,15 @@ func reviewPlan(
         + "holds it, so mend the fetch and run the command again")
   }
   let plan = try PlanToReview(given, in: root, of: repository)
+  let held = try reviewersWithAHostClosed(asked.all, in: root)
+  var asked = asked
+  let free = asked.only { held[$0.name] == nil }
+  if !free.inOrder.isEmpty {
+    asked = free
+    for (_, why) in held.sorted(by: { $0.key < $1.key }) {
+      say(.passed("one-gate review: \(why)"))
+    }
+  }
   try refuseWhatIsMissing(for: asked.inOrder, shown: shown, home: home)
   var answers: [(reviewer: Reviewer, answer: AnswerOnAPlan)] = []
   let failed = try byTheFirstThatCan(asked, "the plan", say: say) { reviewer, reaches in
@@ -181,7 +191,8 @@ func reviewPlan(
     try fetchReviewNotes(repository: root, bound: networkBound, say: say)
     let lines = try reviewLines(of: plan.commit, repository: root)
     unasked = asked.all.map(\.name).filter { name in
-      !answers.contains { $0.reviewer.name == name } && !lines.contains { isOfAPlan($0, by: name) }
+      held[name] == nil && !answers.contains { $0.reviewer.name == name }
+        && !lines.contains { isOfAPlan($0, by: name) }
     }
   }
   let ends = try noteWhatDidNotFinish(of: plan, answers, unasked: unasked, home: home, say: say)
