@@ -173,7 +173,7 @@ private func endOfTheStandard(
   _ = try answer(
     git([
       "fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main",
-    ]), in: copy, stoppingAfter: 120)
+    ]), in: copy, stoppingAfter: .seconds(120))
   let tip = try answer(git(["rev-parse", "--short=12", "refs/remotes/origin/main"]), in: copy)
   func has(_ path: String) throws -> Bool {
     try answerWhereItPasses(git(["cat-file", "-e", "\(tip):\(path)"]), in: copy) != nil
@@ -192,11 +192,11 @@ private func endOfTheStandard(
   }
   let noWorkflow = try refusalOfNoWorkflow(
     in: copy, say: say, privateRepositories: privateRepositories)
-  let (end, text) = try attempt(command, in: copy)
+  let (end, text) = try attemptInOneLog(command, in: copy)
   // a signal ended it too, which says nothing of the clone
   try refuseIfInterrupted()
   // both, so that one look shows all there is to mend
-  let refused = [noWorkflow, end == .exited(0) ? nil : "\(text.asOneLog)"].compactMap(\.self)
+  let refused = [noWorkflow, end == .exited(0) ? nil : "\(text)"].compactMap(\.self)
   return refused.isEmpty ? .met(tip: tip) : .refused(tip: tip, refused.joined(separator: "\n"))
 }
 

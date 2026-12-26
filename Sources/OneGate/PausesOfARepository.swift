@@ -44,11 +44,11 @@ struct PausesOfARepository: Codable, Equatable, Sendable {
 
   init(pauses: [Kept] = [], last: [String] = []) { (self.pauses, self.last) = (pauses, last) }
 
-  /// Written whole or not at all; with nothing in it the file is deleted.
+  /// Written whole or not at all; with nothing in it the file is deleted, where one is there still.
   func write(of repository: String, home: String) throws {
     let file = Self.file(of: repository, home: home)
+    if isEmpty { return try Self.delete(file, of: repository) }
     do {
-      if isEmpty { return try FileManager.default.removeItem(atPath: file) }
       let encoder = JSONEncoder()
       encoder.dateEncodingStrategy = .iso8601
       encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -60,6 +60,15 @@ struct PausesOfARepository: Codable, Equatable, Sendable {
         "\(file) could not be written, so the next run does not know until when what of \(repository) is given to which "
           + "reviewer no more, and may begin a review beside one that goes on: \(error)")
     }
+  }
+
+  private static func delete(_ file: String, of repository: String) throws {
+    guard unsafe unlink(file) != 0, ![ENOENT, ENOTDIR].contains(errno) else { return }
+    throw Refused(
+      "\(file) could not be deleted: \(systemsWords()): nothing that it says of \(repository) holds any more, and the next run "
+        + "still goes by what it says, so it may leave alone what is due, or give it to another reviewer first: mend what the system "
+        + "names, as the rights of the folder that holds the file, then delete it: \(typedInAShell(["rm", file]))"
+    )
   }
 }
 

@@ -891,7 +891,7 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
     try write(["a": "ours\n", "b": "ours\n"], in: folder)
     try commit("Ours", in: folder)
     let merged = try gitAttempt(["merge", "--quiet", "--no-commit", "other"], in: folder)
-    try #require(merged.end == .exited(1), "the conflict's: \(merged.text.asOneLog)")
+    try #require(merged.end == .exited(1), "the conflict's: \(merged.log)")
     try write(["a": "\(anthropic.whole)\n", "b": "\u{0}both\n"], in: folder)
     let refused = try #require(try looked(in: folder).refused)
     #expect(refused.contains("a:1, not committed: an Anthropic key\n"), "\(refused)")
@@ -1039,7 +1039,7 @@ func theAttributesThatACloneLacksAndDoesNotGetAreRefused(kind: KindOfAClone) thr
     // here by the git that writes the tree already
     try look(says: attributes) { try $0.readWhatIsNotCommitted(since: "HEAD") }
 
-    let checked = try gitAttempt(["fsck"], in: clone).text.asOneLog
+    let checked = try gitAttempt(["fsck"], in: clone).log
     #expect(checked.contains("missing blob \(attributes)"), "\(checked)")
     let mended: String
     if kind == .partial {
@@ -1127,7 +1127,7 @@ func whatAPartialCloneCannotFetchIsRefusedWithItsMend(lacked: String) throws {
         == true,
       "\(String(describing: refused))")
     try git(["fetch", "--quiet", "origin"], in: clone)
-    let checked = try gitAttempt(["fsck"], in: clone).text.asOneLog
+    let checked = try gitAttempt(["fsck"], in: clone).log
     #expect(checked.contains("missing blob \(attributes)"), "\(checked)")
   }
 }
@@ -1143,7 +1143,7 @@ func whatAPartialCloneCannotFetchIsRefusedWithItsMend(lacked: String) throws {
     try write(["a": "ours\n"], in: origin)
     try commit("Ours", in: origin)
     let merged = try gitAttempt(["merge", "--quiet", "--no-commit", "other"], in: origin)
-    try #require(merged.end == .exited(1), "the conflict's: \(merged.text.asOneLog)")
+    try #require(merged.end == .exited(1), "the conflict's: \(merged.log)")
     try write(["a": "both\n\(anthropic.whole)\n"], in: origin)
     try commit("Merge", in: origin)
     let clone = try partialClone(of: origin)

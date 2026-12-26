@@ -324,10 +324,11 @@ private let endsAtTheSignalOfAStop = """
 @Test func aProgramWrittenByTheFormatStopsAsBeforeAndSaysWhy() throws {
   try inRepository(["main.swift": program, "ends.c": endsAtTheSignalOfAStop]) { folder in
     _ = try answer(["clang", "-c", "ends.c", "-o", "ends.o"], in: folder)
-    func built(as name: String) throws -> [(end: End, text: OutputAndErrors)] {
+    func built(as name: String) throws -> [(end: End, log: String)] {
       _ = try answer(["swiftc", "-O", "main.swift", "ends.o", "-o", name], in: folder)
       return try atOnce(Array(0...13)) { n in
-        try attempt(["env", "SWIFT_BACKTRACE=enable=no", "\(folder)/\(name)", "\(n)"], in: folder)
+        try attemptInOneLog(
+          ["env", "SWIFT_BACKTRACE=enable=no", "\(folder)/\(name)", "\(n)"], in: folder)
       }
     }
     let before = try built(as: "before")
@@ -338,15 +339,15 @@ private let endsAtTheSignalOfAStop = """
       let ends = [SIGTRAP, SIGILL].map { End.exited(128 + $0) }
       #expect(ends.contains(stopped.end), "\(n): \(stopped)")
     }
-    #expect(after[0].text.asOneLog == "ran on")
+    #expect(after[0].log == "ran on")
     let why = [
       "interpolated 1", "with a place", "by name", "with comments", "of two lines,\n  5",
       "by a function, 6", "under an #if", "of a chain", "whatever", "in a closure",
       "in a switch that is a value, 11", "of the library", "as before",
     ]
     for (n, why) in zip(1..., why) {
-      #expect(after[n].text.asOneLog.contains("Fatal error: \(why)"), "\(n): \(after[n])")
-      #expect(before[n].text.asOneLog.contains(why) == (n == 13), "\(n): \(before[n])")
+      #expect(after[n].log.contains("Fatal error: \(why)"), "\(n): \(after[n])")
+      #expect(before[n].log.contains(why) == (n == 13), "\(n): \(before[n])")
     }
   }
 }

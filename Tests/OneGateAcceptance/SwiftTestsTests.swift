@@ -80,7 +80,7 @@ import Testing
         + "each, or delete the target from Package.swift; or build the tests again (swift build --build-tests) when "
         + "they were written after the last build"
     )
-    let empty = try attempt(["swift", "test", "--skip-build"], in: package)
+    let empty = try attemptInOneLog(["swift", "test", "--skip-build"], in: package)
     #expect(empty.end == .exited(0))
 
     try write(
@@ -103,11 +103,11 @@ import Testing
       errors: .ofThisProcess)
     let counts = try swiftTests(package: package)
     #expect(counts == ["CountedTests": 2, "other_tests": 1])
-    let ran = try attempt(["swift", "test", "--skip-build"], in: package)
-    try refuseSwiftTestsOtherThan(counts, end: ran.end, output: ran.text.asOneLog, listed: [])
+    let ran = try attemptInOneLog(["swift", "test", "--skip-build"], in: package)
+    try refuseSwiftTestsOtherThan(counts, end: ran.end, output: ran.log, listed: [])
     let short = #expect(throws: Refused.self) {
       try refuseSwiftTestsOtherThan(
-        ["CountedTests": 3, "other_tests": 1], end: ran.end, output: ran.text.asOneLog, listed: [])
+        ["CountedTests": 3, "other_tests": 1], end: ran.end, output: ran.log, listed: [])
     }
     #expect(
       short?.description.hasSuffix(
@@ -119,8 +119,8 @@ import Testing
       ["swift", "build", "--build-tests", "--quiet"] + native, in: package, output: .ofThisProcess,
       errors: .ofThisProcess)
     #expect(try swiftTests(package: package, options: native) == counts)
-    let one = try attempt(["swift", "test", "--skip-build"] + native, in: package)
-    try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.text.asOneLog, listed: [])
+    let one = try attemptInOneLog(["swift", "test", "--skip-build"] + native, in: package)
+    try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.log, listed: [])
   }
 }
 

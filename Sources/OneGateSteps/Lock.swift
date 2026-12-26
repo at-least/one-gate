@@ -320,7 +320,7 @@ private final class LocksHeld: Sendable {
           OneGateSteps.letGo(of: its.holder)
           held[at].holder = new
         } catch {
-          if !isInterrupted { untold.append("\(error)") }
+          if interruptingSignal == nil { untold.append("\(error)") }
         }
       }
       return untold
@@ -507,7 +507,9 @@ private let endsByItself = Atomic(false)
 /// Ends this run as a SIGTERM would, its programs and its cleanup with it, so it answers 143 and records no pass. It is
 /// done once, and not where a signal has come already, as a second SIGTERM ends the cleanup of the first.
 func endThisRun(saying why: Line) {
-  if endsByItself.exchange(true, ordering: .sequentiallyConsistent) || isInterrupted { return }
+  if endsByItself.exchange(true, ordering: .sequentiallyConsistent) || interruptingSignal != nil {
+    return
+  }
   say(why)
   kill(getpid(), SIGTERM)
 }

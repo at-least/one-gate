@@ -39,12 +39,21 @@
         },
         {
           "check": "a-programs-output-is-read-apart-from-its-errors-in-one-place",
-          "why": "attemptWithErrorsApart starts a program, reads what it printed and tells of a file it cannot read: the same written out by hand is a second place for each. It does not see: the two files under other names than output and errors, or named over two lines",
+          "why": "attempt starts a program, reads what it printed and tells of a file it cannot read: the same written out by hand is a second place for each. It does not see: the two files under other names than output and errors, or named over two lines",
           "refuse-lines": {
             "pattern": "output: \\.file\\(output\\), errors: \\.file\\(errors\\)",
             "among": ["Sources/OneGate"]
           },
-          "fix": "call attemptWithErrorsApart(words, stoppingAfter: …), of Sources/OneGateSteps/Programs.swift, and judge the end, the output and the errors it answers; one that keeps what was printed as a file of its own names that file for what it holds"
+          "fix": "call attempt(words, input: …, stoppingAfter: …), of Sources/OneGateSteps/Programs.swift, and judge the end, the output and the errors it answers; one that keeps what was printed as a file of its own names that file for what it holds"
+        },
+        {
+          "check": "an-end-is-told-by-what-happened",
+          "why": "an End's own words advise a programmer: they name arguments of ProcessRunner's calls (stoppingAfter:, endingWithin:), which nobody has who runs a gate. It names a value called end, or by a name that ends so, behind the words ended with, and one that begins a text of its own line. It does not see: an end by another name, or elsewhere in a text",
+          "refuse-lines": {
+            "pattern": "ended with \\\\\\((\\w+\\.)*(end|\\w+End|ended)\\)|^\\s*(\\+ )?\"\\\\\\((\\w+\\.)*(end|\\w+End)\\)",
+            "among": ["Sources"]
+          },
+          "fix": "write \\(end.whatHappened); the refusal of a step's program that was stopped names the key of one-gate.json too, by whatHappenedInAStep(mend:), of Sources/OneGateSteps/DescribedParts.swift"
         },
         {
           "check": "no-file-is-cut-to-be-written",

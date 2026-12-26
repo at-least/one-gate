@@ -141,8 +141,8 @@ extension Description {
 }
 
 /// What a file git lists holds, nil where it is deleted and the deletion not yet committed. One whose lines cannot be read
-/// is refused, as it would pass unseen, a link that leads nowhere among them, and so is one of which the system does not say
-/// whether it is there.
+/// is refused, as it would pass unseen, a link that leads nowhere or round in a circle among them, and so is one of which the
+/// system does not say whether it is there.
 func textOfATrackedFile(_ path: String) throws -> String? {
   if try attributesIfThere(at: path) == nil { return nil }
   if isFolder(path) {
@@ -150,12 +150,21 @@ func textOfATrackedFile(_ path: String) throws -> String? {
   }
   let text: String?
   do throws(NotRead) { text = try textInUTF8(ofFile: path) } catch {
+    let leadsRound = isFollowedWithoutEnd(path)
     // the link stands there still, so nobody took a file away
-    guard error.isGone,
+    guard error.isGone || leadsRound,
       let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: path)
     else { throw error }
-    throw Refused("\(path) is a link to \(destination), where nothing stands")
+    throw Refused(
+      "\(path) is a link to \(destination), \(leadsRound ? "which leads round in a circle" : "where nothing stands")"
+    )
   }
   guard let text else { throw Refused("\(path) is no text in UTF-8") }
   return text
+}
+
+/// Whether the system gives up following the links that `path` leads by, as where they lead round in a circle.
+private func isFollowedWithoutEnd(_ path: String) -> Bool {
+  var its = stat()
+  return unsafe stat(path, &its) != 0 && errno == ELOOP
 }

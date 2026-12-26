@@ -126,8 +126,12 @@ struct OpenPart: Equatable {
   /// When it is due for `reviewer`: a day after its own failed turn, and at once after another's alone, as a range is
   /// (`rangeDue`).
   func due(for reviewer: String) -> Date {
-    if let own = failedAt[reviewer] { return own.addingTimeInterval(rangeWait) }
-    return failedAt.values.min().map { min($0, firstDue) } ?? firstDue
+    failedAt[reviewer]?.addingTimeInterval(rangeWait) ?? dueForOneThatFailedNone
+  }
+
+  /// When it is due for a reviewer that failed no turn of it.
+  var dueForOneThatFailedNone: Date {
+    failedAt.values.min().map { min($0, firstDue) } ?? firstDue
   }
 
   /// Whether it is given no turn until someone asks. Each turn is given what the one before left, so the files left now
@@ -147,9 +151,11 @@ struct PathBeingRead: Equatable {
   /// Those that are neither finished nor ended by an entry that came back, one that went again since among them.
   let open: [OpenPart]
 
-  /// How many parts nobody reads any more, as an entry names their files again.
+  /// How many parts nobody reads any more, as an entry at the default branch names files of theirs again: none whose files
+  /// are all read at a later commit, by an entry of theirs that went again.
   let ended: Int
-  /// How many parts have files that the baseline reads in their place, and none that is still to be read here.
+  /// How many parts have files that the baseline reads in their place, and none that is still to be read here. One of which an
+  /// entry names other files again is one of these, and none of `ended`, as what was left of it is read.
   var takenByTheBaseline = 0
   /// Of a baseline, how many parts hold nothing but files that it leaves out, which are neither open nor read.
   var leftOutWhole = 0
@@ -307,6 +313,16 @@ private func entriesThatWent(
       "\(apart.count) \(apart.count == 1 ? "entry" : "entries") went from \"not-reviewed\" in commits that \(branch.name) does "
         + "not reach, so \(apart.count == 1 ? "its path is" : "their paths are") not read whole there"
     ]
+  /// The ends of the ranges that `commit` holds and that had commits of `path`, of a path around it or of one inside it passed
+  /// over: of an entry that no line says went, nobody was asked about any of these, so the last one counts as the first does.
+  func passedOver(_ path: String, upTo commit: String) -> [String] {
+    let entry = PathNotReviewed(path: path, why: "")
+    return lines.filter { line in
+      line.kind == .passedOver
+        && (entry.encloses(line.path)
+          || PathNotReviewed(path: line.path, why: "").encloses(path))
+    }.compactMap { place.commit($0.tip, reachedBy: commit) }
+  }
   var told: Set<String> = []
   var atThoseThatCount: [String: [PathNotReviewed]]?
   // nearly all are told by an entry that stands still
@@ -315,10 +331,6 @@ private func entriesThatWent(
     for (counted, entries) in place.entries
     where !entries.contains(where: { $0.encloses(line.path) }) {
       guard let tip = place.commit(line.tip, reachedBy: counted) else { continue }
-      let isTold = went.contains {
-        $0.entry.encloses(line.path) && place.ancestry.reaches($0.commit, tip)
-      }
-      if isTold { continue }
       let all =
         try atThoseThatCount ?? entriesNotReviewed(atEachOf: place.begin.counted.all, in: clone)
       atThoseThatCount = all
@@ -329,8 +341,17 @@ private func entriesThatWent(
       let first = after.first { one in
         !after.contains { $0 != one && place.ancestry.reaches(one, $0) }
       }
-      if let first {
-        went.append(EntryThatWent(path: line.path, commit: first, passedOverUpTo: [[tip]]))
+      guard let first else { continue }
+      // one that went after the first such commit went another time, before which the path was named again
+      let isTold = went.contains {
+        $0.entry.encloses(line.path) && place.ancestry.reaches($0.commit, tip)
+          && ($0.commit == first || !place.ancestry.reaches($0.commit, first))
+      }
+      if !isTold {
+        went.append(
+          EntryThatWent(
+            path: line.path, commit: first,
+            passedOverUpTo: [passedOver(line.path, upTo: first)]))
       }
     }
   }
@@ -347,18 +368,18 @@ private func isReadWhole(_ path: String, at commit: String, lines: [PartLine]) -
   return finished.contains { $0.value.count == $0.key }
 }
 
-/// The open ones of `parts`, by the `turns` that were had of the path, each reviewer's in their order of time, and how many are
-/// finished, by whichever of them. The next turn of one has the files that every failed one left, whoever has it. One that a
-/// spent quota ended changes nothing. A file that `isNobodys` is read by nobody. One that `isLeftOut` is no file of its part at
-/// all: a part of such files alone is passed over, and one of which such files alone were left is finished. `ended` are the parts
-/// that are neither open nor finished for what is nobody's.
+/// The open ones of `parts`, by the `turns` that were had of the path, each reviewer's in their order of time, how many are
+/// finished, by whichever of them, and of each other one, which has nothing left but files that are nobody's, those files.
+/// The next turn of one has the files that every failed one left, whoever has it. One that a spent quota ended changes
+/// nothing. A file that `isNobodys` is read by nobody. One that `isLeftOut` is no file of its part at all: a part of such files
+/// alone is none of the three, and one of which such files alone were left is finished.
 func openParts(
   _ parts: [[String]], turns: [PartLine], firstDue: Date, isNobodys: (_ file: String) -> Bool,
   isLeftOut: (_ file: String) -> Bool = { _ in false }
-) -> (open: [OpenPart], finished: Int, ended: [RangePart]) {
+) -> (open: [OpenPart], finished: Int, ofNobody: [[String]]) {
   var finished = 0
+  var ofNobody: [[String]] = []
   var open: [OpenPart] = []
-  var ended: [RangePart] = []
   for (index, all) in parts.enumerated() {
     let part = RangePart(index: index + 1, of: parts.count)
     let files = all.filter { !isLeftOut($0) }
@@ -388,16 +409,16 @@ func openParts(
       finished += 1
       continue
     }
-    left.removeAll(where: isNobodys)
-    if left.isEmpty {
-      ended.append(part)
+    let somebodys = left.filter { !isNobodys($0) }
+    if somebodys.isEmpty {
+      ofNobody.append(left)
     } else {
       open.append(
         OpenPart(
-          part: part, files: left, firstDue: firstDue, failedAt: failedAt, cutShort: cutShort))
+          part: part, files: somebodys, firstDue: firstDue, failedAt: failedAt, cutShort: cutShort))
     }
   }
-  return (open, finished, ended)
+  return (open, finished, ofNobody)
 }
 
 /// What the tree at the commit of a baseline holds, by which each file is read in one place: there, or with the path whose entry
@@ -519,21 +540,26 @@ func pathsBeingRead(in clone: String) throws -> (
     func isNobodys(_ file: String) -> Bool {
       isNamedNow(file) || nobodys.contains { $0.holds(file) }
     }
-    var (open, finished, ended) = openParts(
+    let (stillToRead, finished, ofNobody) = openParts(
       parts, turns: turns, firstDue: firstDue, isNobodys: isNobodys)
+    var open = stillToRead
     var takenByTheBaseline = 0
     if let baseline, isTheBaselines(one), !open.isEmpty {
       let before = open.count
       let taken = try whatIsReadWhole(by: baseline).taken(of: open.flatMap(\.files))
-      (open, finished, ended) = openParts(
-        parts, turns: turns, firstDue: firstDue, isNobodys: { isNobodys($0) || taken.contains($0) })
+      // those that end here had files left to read, which the baseline has, so they are none of `ofNobody`, though an entry
+      // names others of their files
+      open =
+        openParts(
+          parts, turns: turns, firstDue: firstDue,
+          isNobodys: { isNobodys($0) || taken.contains($0) }
+        ).open
       takenByTheBaseline = before - open.count
     }
-    let isAnyNamedNow = parts.joined().contains(where: isNamedNow)
     reads.append(
       PathBeingRead(
         path: path, commit: commit, parts: parts, finished: finished, open: open,
-        ended: isAnyNamedNow ? ended.count - takenByTheBaseline : 0,
+        ended: ofNobody.count { $0.contains(where: isNamedNow) },
         takenByTheBaseline: takenByTheBaseline))
   }
   let path = PathNotReviewed.everything
@@ -551,15 +577,16 @@ func pathsBeingRead(in clone: String) throws -> (
     let leftOut = try whole.leftOut(
       of: parts,
       whereFinished: Set(finishedParts.filter { $0.of == parts.count }.map { $0.index - 1 }))
-    let (open, finished, ended) = openParts(
+    let (open, finished, ofNobody) = openParts(
       parts, turns: turns, firstDue: min(try timeCommitted(commit, in: clone), Date()),
       isNobodys: { file in isNamedNow(file) || nobodys.contains { $0.holds(file) } },
       isLeftOut: leftOut.contains)
-    if !open.isEmpty || !ended.isEmpty {
+    if !open.isEmpty || !ofNobody.isEmpty {
       reads.append(
         PathBeingRead(
           path: path, commit: commit, parts: parts, finished: finished, open: open,
-          ended: ended.count, leftOutWhole: parts.count - finished - open.count - ended.count,
+          ended: ofNobody.count { $0.contains(where: isNamedNow) },
+          leftOutWhole: parts.count - finished - open.count - ofNobody.count,
           onlyBy: baseline.reviewer))
     }
   }
@@ -567,7 +594,8 @@ func pathsBeingRead(in clone: String) throws -> (
 }
 
 /// What a run says of the parts that are open, or were ended by an entry that came back or by a baseline, one line a path, with
-/// when the first is due for the first of `reviewers`, or of a baseline for its own.
+/// when the first is due for `reviewers`, by the names of those whose time that is, and when for one that failed no turn of it,
+/// where that is earlier. Of a baseline that is its own reviewer's time alone, as no other has a turn of it.
 func saidOfTheParts(of reads: [PathBeingRead], for reviewers: [String]) -> [String] {
   reads.compactMap { read in
     let total = read.parts.count - read.leftOutWhole
@@ -588,7 +616,8 @@ func saidOfTheParts(of reads: [PathBeingRead], for reviewers: [String]) -> [Stri
     if read.takenByTheBaseline > 0 {
       others.append(
         "\(read.takenByTheBaseline) of its \(count) \(read.takenByTheBaseline == 1 ? "is" : "are") read here no more, as "
-          + "the baseline has \(read.takenByTheBaseline == 1 ? "its" : "their") files")
+          + "the baseline has the files of \(read.takenByTheBaseline == 1 ? "it" : "them") that were left to read"
+      )
     }
     guard !read.open.isEmpty else {
       return others.isEmpty ? nil : "\(since), and \(others.joined(separator: ", and "))"
@@ -601,8 +630,15 @@ func saidOfTheParts(of reads: [PathBeingRead], for reviewers: [String]) -> [Stri
       }
       ?? "\(since) and is read whole as it stood there: \(read.open.count) of \(count) open"
     let readers = read.onlyBy.map { [$0] } ?? reviewers
+    func time(_ date: Date) -> String { reviewTimeFormat().string(from: date) }
     if let next = waiting.flatMap({ part in readers.map(part.due) }).min() {
-      said += ", the next due at \(reviewTimeFormat().string(from: next))"
+      let whose = readers.filter { name in waiting.contains { $0.due(for: name) == next } }
+      said += ", the next due for \(whose.joined(separator: " and ")) at \(time(next))"
+      if read.onlyBy == nil, let another = waiting.map(\.dueForOneThatFailedNone).min(),
+        another < next
+      {
+        said += ", and for a reviewer that failed no turn of it at \(time(another))"
+      }
     }
     if !givenUp.isEmpty {
       said +=
@@ -684,6 +720,7 @@ struct CommitsPassedOver: Equatable {
     let lines = try linesNoted(in: clone)
     let changes = lines.compactMap { NotReviewedLine($0) }
     let parts = lines.compactMap { PartLine($0) }
+    let baselines = Set(lines.compactMap { BaselineLine($0)?.commit })
     let place = try WhereEntriesStand(in: clone, changes, and: [read.commit])
     var readBefore: [String] = []
     for one in try entriesThatWent(
@@ -691,7 +728,9 @@ struct CommitsPassedOver: Equatable {
     ).went {
       guard one.entry.encloses(read.path), one.commit != read.commit,
         place.ancestry.reaches(read.commit, one.commit),
-        isReadWhole(one.path, at: one.commit, lines: parts)
+        isReadWhole(one.path, at: one.commit, lines: parts),
+        // the lines of ./ at the commit of a baseline are the baseline's too, which may have left out these files
+        one.path != PathNotReviewed.everything || !baselines.contains(one.commit)
       else { continue }
       readBefore.append(one.commit)
     }

@@ -8,11 +8,11 @@ import Testing
 #if os(Linux)
   /// Out of memory, what the gate started dies before the session that started the gate.
   @Test func aProgramAndWhatItStartsDieFirstOutOfMemory() throws {
-    let (end, text) = try attempt([
+    let (end, text) = try attemptInOneLog([
       "sh", "-c", "cat /proc/self/oom_score_adj; sh -c 'cat /proc/self/oom_score_adj'",
     ])
     #expect(end == .exited(0))
-    #expect(text.asOneLog == "900\n900")
+    #expect(text == "900\n900")
   }
 
   /// In a process of its own, as every test that starts a program changes this one's score meanwhile.
@@ -20,7 +20,7 @@ import Testing
     await #expect(processExitsWith: .success) {
       let file = URL(fileURLWithPath: "/proc/self/oom_score_adj")
       try Data("500".utf8).write(to: file)
-      _ = try attempt(["true"])
+      _ = try attemptInOneLog(["true"])
       let own = try String(contentsOf: file, encoding: .utf8)
       try #require(own == "500\n")
     }

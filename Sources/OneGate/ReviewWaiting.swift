@@ -214,7 +214,7 @@ private struct RunOfReviews {
   /// With nothing under way, waits until a reviewer is tried again whose quota was spent and that is still to read a plan, or
   /// for `lookAgainAfter`, and says why: false where there is none, or nothing more begins, or once a signal came.
   private mutating func waitForARest() -> Bool {
-    guard stops == nil, !isInterrupted, let looked else { return false }
+    guard stops == nil, interruptingSignal == nil, let looked else { return false }
     let waited = underWay.restsWaitedFor(by: given.reviewers.map(\.name), at: looked)
     guard let first = waited.map(\.until).min() else { return false }
     for (plan, reviewers, until) in waited {
@@ -226,17 +226,17 @@ private struct RunOfReviews {
     }
     let limit = min(first, Date().addingTimeInterval(TimeInterval(times.untilTheNextLook)))
     // in short sleeps, as a signal ends the run at once
-    while Date() < limit, !isInterrupted {
+    while Date() < limit, interruptingSignal == nil {
       Thread.sleep(forTimeInterval: min(0.2, max(0, limit.timeIntervalSinceNow)))
     }
-    return !isInterrupted
+    return interruptingSignal == nil
   }
 
   /// What the machine gives is read again, and whether the program is still the one that runs. One that is not, another memory
   /// of all reviews, or anything refused, is said and has nothing more begin. The memory is no bound to set on reviews that
   /// are under way: by a lower one the kernel could kill them, and each would be noted as its range's failure.
   private mutating func readWhatIsGiven() {
-    guard stops == nil, !isInterrupted else { return }
+    guard stops == nil, interruptingSignal == nil else { return }
     let ending = "nothing more is begun, and the run ends once what is under way has"
     do {
       if let why = try program.whyReplaced() {
@@ -264,7 +264,7 @@ private struct RunOfReviews {
         }
       }
     } catch {
-      if isInterrupted { return }
+      if interruptingSignal != nil { return }
       stops = .refused(error)
       say(.failed("one-gate review: \(ending), as \(error)"))
     }
@@ -308,7 +308,7 @@ private struct RunOfReviews {
 
   /// One line for the work of all reviewers.
   private func sayHowFarBehind() {
-    if isInterrupted { return }
+    if interruptingSignal != nil { return }
     say(
       .passed(
         "one-gate review: \(underWay.howFarBehind(places, waiting: waiting, at: Date()))"))
@@ -329,7 +329,7 @@ private struct RunOfReviews {
   /// came.
   @discardableResult
   private mutating func look() -> Date? {
-    if isInterrupted { return nil }
+    if interruptingSignal != nil { return nil }
     looks += 1
     let (machine, reviewers, home, isTheFirst, now) = (
       given.machine, given.reviewers, home, looks == 1, Date()
@@ -344,7 +344,7 @@ private struct RunOfReviews {
       }
     }
     // what a signal ended says nothing of the clones
-    if isInterrupted { return nil }
+    if interruptingSignal != nil { return nil }
     var saidNow: Set<String> = []
     for one in found {
       for line in one.said where saidNow.insert(line).inserted && !saidLast.contains(line) {
@@ -421,7 +421,7 @@ private struct RunOfReviews {
 
   /// What did not finish of each plan for which no reviewer is left to ask is noted, by this thread, as that takes seconds.
   private mutating func noteWhatWasAnswered() {
-    if isInterrupted { return }
+    if interruptingSignal != nil { return }
     for plan in underWay.plansAnswered(by: given.reviewers.map(\.name)) {
       // one with no note is given each time, as a spent quota is not to speak for it
       let answers = known.compactMap { reviewer in
@@ -441,7 +441,7 @@ private struct RunOfReviews {
         try sayWhatTheGateDoes(with: toReview, by: given.reviewers, say: say)
       } catch {
         // a signal's own line says what it ended
-        if isInterrupted { return }
+        if interruptingSignal != nil { return }
         say(.failed("one-gate review: \(plan.clone) \(plan.commit.prefix(12)): \(error)"))
         fails(plan.clone)
       }
@@ -491,7 +491,7 @@ extension ReviewTurn {
       let end = stage.endByAnError
       let known = end == .notBegun ? "; no reviewer was started" : ""
       // after a signal the points that were not told are said too, as nothing else tells anyone to send them
-      if !isInterrupted || error is PointsNotTold {
+      if interruptingSignal == nil || error is PointsNotTold {
         say(
           .failed(
             "one-gate review: \(error)\(known)\(said(ofWhatFollows: end, by: times.afterAnError))"))

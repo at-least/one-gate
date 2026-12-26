@@ -80,7 +80,7 @@ private func inAClone(_ work: (Clone) throws -> Void) throws {
     #expect(
       saidOfTheParts(of: [read], for: ["other"]).first?.contains(
         "the baseline of fake at \(commit.prefix(12)) reads the repository whole as it stood there: 2 of 3 parts open, "
-          + "each fake's alone, the next due at ") == true)
+          + "each fake's alone, the next due for fake at ") == true)
     // a turn that left nothing but what a baseline leaves out has read its part
     try clone.note(
       "other m read-part-5-of-5 ./ \(commit) failed at 2026-12-21T00:44:05+0800: x; not read: [\"f.png\"]",
@@ -214,7 +214,8 @@ private func inAClone(_ work: (Clone) throws -> Void) throws {
     #expect(try clone.open() == [opened: ["app", "port/a"]])
     #expect(
       saidOfTheParts(of: try clone.reads(), for: ["fake"]).first?.hasSuffix(
-        "and 1 of its 1 part is read here no more, as the baseline has its files") == true)
+        "and 1 of its 1 part is read here no more, as the baseline has the files of it that were left to read"
+      ) == true)
   }
 }
 
@@ -275,5 +276,155 @@ private func inAClone(_ work: (Clone) throws -> Void) throws {
       #expect(said.count == 2)
       #expect(said.allSatisfy { $0.contains("counts for nothing, as the baseline of fake") })
     }
+  }
+}
+
+/// No line says that the entry went, as it went between two reviewers' ranges, and it went twice: the baseline has what nobody
+/// was asked about before its commit alone, so by the first time the path would be the baseline's, and by the last it is not.
+@Test func aPathWhoseLastTimeIsAfterTheBaselineIsNotTheBaselinesByItsFirst() throws {
+  try inAClone { clone in
+    let start = try clone.made(["port/a": "0\n"], notReviewing: port)
+    try clone.note("fake m start \(start)", on: start)
+    let first = try clone.made(["port/a": "1\n"], notReviewing: port)
+    let opened = try clone.made([:])
+    let second = try clone.made(["port/a": "2\n"], notReviewing: port)
+    let last = try clone.made([:])
+    try clone.note("fake m baseline \(opened)", on: opened)
+    #expect(try clone.open() == [opened: ["app", "port/a"]])
+    for (after, tip) in [(start, first), (first, second)] {
+      try clone.note("fake m range \(after)..\(tip) 0", on: tip)
+      // on one commit, so that the first of the two is read first
+      try clone.note("fake m not-reviewed \(after)..\(tip) 1 port/", on: last)
+    }
+    try clone.note("other m range \(opened)..\(last) 0", on: last)
+    #expect(try clone.open() == [opened: ["app"], last: ["port/a"]])
+  }
+}
+
+/// The first time, which no line tells of, is the baseline's too, and was read before it: it is known still once the path went
+/// again after the baseline, which has nothing of that second time, and what it covered is given no second time.
+@Test func aPathThatWentBeforeTheBaselineAndAgainAfterItIsReadForItsSecondTimeAlone() throws {
+  try inAClone { clone in
+    let start = try clone.made(["port/a": "0\n"], notReviewing: port)
+    try clone.note("fake m start \(start)", on: start)
+    let first = try clone.made(["port/a": "1\n"], notReviewing: port)
+    let opened = try clone.made([:])
+    let closed = try clone.made([:], notReviewing: port)
+    let after = try clone.made([:])
+    try clone.note("fake m range \(start)..\(closed) 0", on: closed)
+    try clone.note("fake m not-reviewed \(start)..\(closed) 1 port/", on: closed)
+    try clone.note("other m range \(opened)..\(after) 0", on: after)
+    let once = try #require(try clone.reads().first)
+    #expect(try CommitsPassedOver(of: ["port/a"], in: once, in: clone.folder).commits == [first])
+    try clone.note("other m read-part-1-of-1 port/ \(after) 0", on: after)
+    let commit = try clone.made(["app": "1\n"])
+    try clone.note("fake m baseline \(commit)", on: commit)
+    #expect(try clone.open() == [commit: ["app", "port/a"]])
+
+    let second = try clone.made(["port/a": "2\n"], notReviewing: port)
+    try clone.note("fake m range \(after)..\(second) 0", on: second)
+    try clone.note("fake m not-reviewed \(after)..\(second) 1 port/", on: second)
+    let last = try clone.made([:])
+    try clone.note(thatThePortWentIn: (second, last))
+    #expect(try clone.open() == [commit: ["app"], last: ["port/a"]])
+    let again = try #require(try clone.reads().first { $0.commit == last })
+    #expect(try CommitsPassedOver(of: ["port/a"], in: again, in: clone.folder).commits == [second])
+  }
+}
+
+/// Of the parts of a path that went before the baseline, one has a file that an entry names again beside one that the baseline
+/// has, one such a file alone, and one a file that went again later: each is told once, by what became of what was left of it.
+@Test func aPartOfWhichTheBaselineHasTheRestIsToldOnce() throws {
+  try inAClone { clone in
+    func entry(_ path: String) -> String {
+      "{ \"path\": \"\(path)\", \"why\": \"it stands still\" }"
+    }
+    let closed = try clone.made(
+      ["port/a": "a\n", "port/b": large, "port/c": large, "port/d": large], notReviewing: port)
+    try clone.note("fake m start \(closed)", on: closed)
+    let opened = try clone.made([:])
+    try clone.note(thatThePortWentIn: (closed, opened))
+    let commit = try clone.made(["app": "1\n"])
+    try clone.note("fake m baseline \(commit)", on: commit)
+    let named = try clone.made(
+      [:], notReviewing: entry("port/a"), entry("port/c"), entry("port/d"))
+    try clone.note("fake m range \(opened)..\(named) 0", on: named)
+    let last = try clone.made([:], notReviewing: entry("port/a"), entry("port/c"))
+    try clone.note("fake m range \(named)..\(last) 0", on: last)
+    try clone.note("fake m not-reviewed-went \(named)..\(last) port/d", on: last)
+
+    let reads = try clone.reads()
+    let path = try #require(reads.first { $0.path == "port/" })
+    try #require(path.parts == [["port/a", "port/b"], ["port/c"], ["port/d"]])
+    #expect(path.open == [])
+    #expect(path.ended == 1)
+    #expect(path.takenByTheBaseline == 1)
+    #expect(
+      saidOfTheParts(of: [path], for: ["fake"]).first?.hasSuffix(
+        ", and 1 of its 3 parts is read by nobody, as \"not-reviewed\" names its files again, and 1 of its 3 parts is read "
+          + "here no more, as the baseline has the files of it that were left to read") == true)
+    let baseline = try #require(reads.first { $0.onlyBy != nil })
+    try #require(baseline.parts == [["app", "port/a", "port/b"], ["port/c"], ["port/d"]])
+    #expect(baseline.open.map(\.files) == [["app", "port/b"]])
+    #expect(baseline.ended == 1)
+    #expect(baseline.leftOutWhole == 0)
+    #expect(try clone.open()[last] == ["port/d"])
+  }
+}
+
+/// Another reviewer may have a failed part of a path at once, and is told when. Of a baseline there is none, so the time of its
+/// own reviewer is all that is told.
+@Test func theLineOfABaselineTellsNoTimeOfAnotherReviewer() throws {
+  try inAClone { clone in
+    let closed = try clone.made(["port/a": "a\n", "port/b.png": "\u{0}"], notReviewing: port)
+    let opened = try clone.made([:])
+    try clone.note("fake m start \(closed)", on: closed)
+    try clone.note(thatThePortWentIn: (closed, opened))
+    try clone.note("fake m baseline \(opened)", on: opened)
+    let failed = "2026-12-21T00:44:05+0800"
+    for path in ["./", "port/"] {
+      try clone.note(
+        "fake m read-part-1-of-1 \(path) \(opened) failed at \(failed): x; not read: all",
+        on: opened)
+    }
+    let late = reviewTimeFormat().string(
+      from: try #require(rangeLineTime(failed)).addingTimeInterval(rangeWait))
+    let reads = try clone.reads()
+    let ofTheBaseline = try #require(
+      saidOfTheParts(of: reads.filter { $0.onlyBy != nil }, for: ["fake", "other"]).first)
+    #expect(ofTheBaseline.hasSuffix("each fake's alone, the next due for fake at \(late)"))
+    let ofThePath = try #require(
+      saidOfTheParts(of: reads.filter { $0.onlyBy == nil }, for: ["fake"]).first)
+    #expect(
+      ofThePath.contains(
+        "the next due for fake at \(late), and for a reviewer that failed no turn of it at "))
+  }
+}
+
+/// Where the whole repository went from "not-reviewed" at the commit of the baseline, the lines of ./ there are the baseline's
+/// too, which leaves out a picture: what changed that is given with the next read of it, as nobody looked at it before.
+@Test func whatABaselineLeftOutIsNotTakenAsReadBefore() throws {
+  try inAClone { clone in
+    let all = #"{ "path": "./", "why": "it stands still" }"#
+    let start = try clone.made(["port/b.png": "\u{0}"], notReviewing: all)
+    try clone.note("fake m start \(start)", on: start)
+    let first = try clone.made(["port/b.png": "\u{0}1"], notReviewing: all)
+    try clone.note("fake m range \(start)..\(first) 0", on: first)
+    try clone.note("fake m not-reviewed \(start)..\(first) 1 ./", on: first)
+    let opened = try clone.made([:])
+    try clone.note("fake m range \(first)..\(opened) 0", on: opened)
+    try clone.note("fake m not-reviewed-went \(first)..\(opened) ./", on: opened)
+    try clone.note("fake m baseline \(opened)", on: opened)
+    try clone.note("fake m read-part-1-of-1 ./ \(opened) 0", on: opened)
+    let second = try clone.made(["port/b.png": "\u{0}2"], notReviewing: port)
+    try clone.note("fake m range \(opened)..\(second) 0", on: second)
+    try clone.note("fake m not-reviewed \(opened)..\(second) 1 port/", on: second)
+    let last = try clone.made([:])
+    try clone.note(thatThePortWentIn: (second, last))
+    let read = try #require(try clone.reads().first { $0.commit == last })
+    #expect(
+      // of two ranges that end in one second, either may be told first
+      Set(try CommitsPassedOver(of: ["port/b.png"], in: read, in: clone.folder).commits)
+        == [first, second])
   }
 }

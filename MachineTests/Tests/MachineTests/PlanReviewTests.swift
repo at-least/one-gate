@@ -98,7 +98,7 @@
       // a review again appends its line to the note origin holds
       let again = try oneGate(
         "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(again.end == .exited(0), "\(again.text)")
+      #expect(again.end == .exited(0), "\(again.log)")
       let line = "fake a-model plan \(commit)^..\(commit) 1"
       #expect(try noteOnOrigin(of: commit, in: checkout) == "\(line)\n\n\(line)")
       // and the checkout holds origin's notes alone, as its gate fetches them, and none it wrote
@@ -140,9 +140,9 @@
       try write(["reviewer.sh": "#!/bin/sh\necho 'Points raised: 0'\n"], in: home)
       let again = try oneGate(
         "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: environment))
-      #expect(again.end == .exited(0), "\(again.text)")
+      #expect(again.end == .exited(0), "\(again.log)")
       #expect(
-        again.text.contains("the gate lets the work on plans/a.md through"), "\(again.text)")
+        again.log.contains("the gate lets the work on plans/a.md through"), "\(again.log)")
     }
   }
 
@@ -218,18 +218,18 @@
       try git(["push", "--quiet", "origin", "main"], in: checkout)
       let changed = try oneGate(
         "review", "plan", "HEAD", in: checkout, environment: .ofThisProcess(adding: environment))
-      #expect(changed.end == .exited(0), "\(changed.text)")
+      #expect(changed.end == .exited(0), "\(changed.log)")
       #expect(
-        changed.text.contains("the gate holds the work on plans/a.md back"), "\(changed.text)")
-      #expect(changed.text.contains("one-gate review plan \(added)"), "\(changed.text)")
+        changed.log.contains("the gate holds the work on plans/a.md back"), "\(changed.log)")
+      #expect(changed.log.contains("one-gate review plan \(added)"), "\(changed.log)")
       try requirePassed(
         oneGate(
           "review", "plan", added, in: checkout, environment: .ofThisProcess(adding: environment)))
       let again = try oneGate(
         "review", "plan", "HEAD", in: checkout, environment: .ofThisProcess(adding: environment))
-      #expect(again.end == .exited(0), "\(again.text)")
+      #expect(again.end == .exited(0), "\(again.log)")
       #expect(
-        again.text.contains("the gate lets the work on plans/a.md through"), "\(again.text)")
+        again.log.contains("the gate lets the work on plans/a.md through"), "\(again.log)")
     }
   }
 

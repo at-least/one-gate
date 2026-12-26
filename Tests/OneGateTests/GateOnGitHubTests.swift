@@ -112,13 +112,13 @@ private func failureNote(printed: String, status: String?) throws -> String {
       try git(["clone", "--quiet", "\(temp)/origin", clone], in: temp)
       if !isThere { try git(["remote", "set-url", "origin", "\(temp)/gone"], in: clone) }
       // of a run whose first job failed, which fetches no other notes before
-      let (end, text) = try attempt(
+      let (end, text) = try attemptInOneLog(
         ["bash", "-c", noting], in: clone,
         environment: .ofThisProcess(adding: [
           "RUNNER_TEMP": temp, "HOME": temp, "DUE": "failure", "SYSTEMS": "",
           "RUN": "the run's page",
         ]))
-      let said = text.asOneLog
+      let said = text
       #expect(end == .exited(isThere ? 0 : 1), "\(said)")
       #expect(said.contains("origin has no refs/notes/gate-failed yet") == isThere, "\(said)")
       #expect(
@@ -199,7 +199,7 @@ func aScheduleRunsACommitOfWhichAnotherSystemAloneFailed(note: String, isRun: Bo
     }
     let gateStep = try script(ofStep: "one-gate test --all --note")
     let path = "\(temp)/bin:\(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")"
-    let (end, _) = try attempt(
+    let (end, _) = try attemptInOneLog(
       ["bash", "-c", gateStep],
       environment: .ofThisProcess(adding: ["RUNNER_TEMP": temp, "RUNNER_OS": "Linux", "PATH": path])
     )

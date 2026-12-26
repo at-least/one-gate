@@ -72,9 +72,9 @@ package func oneGateByItsName(givenBeside environment: [String: String] = [:]) t
 /// `first` is a command of the shell that starts it, run before it: `ulimit -Sn 128`.
 package func oneGate(
   _ words: String..., in folder: String, environment: [String: String] = [:],
-  first: String? = nil, stoppingAfter seconds: Int = programBound
-) throws -> (end: End, text: OutputAndErrors) {
-  try oneGate(words, in: folder, environment, first, seconds)
+  first: String? = nil, stoppingAfter bound: Duration = programTimeBound
+) throws -> (end: End, log: String) {
+  try oneGate(words, in: folder, environment, first, bound)
 }
 
 /// As `oneGate`, on a machine whose temporary folder is this call's own, where no other run has left anything. Before all else
@@ -82,18 +82,18 @@ package func oneGate(
 /// kill theirs at any time: a test that compares all that it prints, or that goes by where a line stands in it, runs it so.
 package func oneGateOnAMachineOfItsOwn(
   _ words: String..., in folder: String, first: String? = nil
-) throws -> (end: End, text: OutputAndErrors) {
-  try inFolder { try oneGate(words, in: folder, ["TMPDIR": $0], first, programBound) }
+) throws -> (end: End, log: String) {
+  try inFolder { try oneGate(words, in: folder, ["TMPDIR": $0], first, programTimeBound) }
 }
 
 private func oneGate(
   _ words: [String], in folder: String, _ environment: [String: String], _ first: String?,
-  _ seconds: Int
-) throws -> (end: End, text: OutputAndErrors) {
+  _ bound: Duration
+) throws -> (end: End, log: String) {
   let limited = first.map { ["sh", "-c", "\($0) && exec \"$@\"", "sh"] } ?? []
-  return try attempt(
+  return try attemptInOneLog(
     limited + oneGateByItsName(givenBeside: environment) + words, in: folder,
-    environment: .ofThisProcess(adding: environment), stoppingAfter: seconds)
+    environment: .ofThisProcess(adding: environment), stoppingAfter: bound)
 }
 
 public func folderOfOneGate() throws -> String {

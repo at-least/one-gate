@@ -182,6 +182,24 @@ private struct PrintingStacks {
   #expect(TurnsOfStacks(asked: 1).saidOfThoseNotAsked == "")
 }
 
+/// The cause is said by the stop alone only where it is the stop's too: one of another time or with another mend is another.
+@Test func whyTheProcessesOfAHungRunAreNotNamedIsSaidOnceForOneCauseAndTwiceForTwo() {
+  let cause = MayStillRun.NotKnown(why: "no file was left to open", mend: "Close some")
+  let notNamed = ProcessesNotNamed(
+    said: "they cannot be named (no file was left to open)", cause: cause)
+  func reason(beside cause: MayStillRun.NotKnown?) -> String {
+    notNamed.reason(
+      beside: Stop(
+        after: nil, isKilled: false, mayStillRun: MayStillRun(program: 7, notKnown: cause)))
+  }
+  #expect(reason(beside: cause).hasSuffix("for the cause told below with what may still run"))
+  var another = cause
+  another.when = .asTheSignalCame
+  another.mend = nil
+  #expect(reason(beside: another) == notNamed.said)
+  #expect(reason(beside: nil) == notNamed.said)
+}
+
 /// Those a busy thread went by in turn called each other nowhere, and the sums that follow the threads are of none.
 @Test func ofSeveralWaysABusyThreadIsToldByTheOneMostLooksMet() {
   let sampled = """

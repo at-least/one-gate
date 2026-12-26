@@ -42,21 +42,21 @@ private func withUv(
 @Test func whatAnInstallLeftUnfinishedIsDeletedAndSaid() throws {
   func stopped(_ made: String, _ folder: String, _ environment: [String: String]) throws {
     let stopped = try oneGate("standard", in: folder, environment: environment)
-    #expect(stopped.end == .exited(128 + SIGTERM), "\(stopped.text.asOneLog)")
+    #expect(stopped.end == .exited(128 + SIGTERM), "\(stopped.log)")
     #expect(
-      stopped.text.asOneLog.contains(
+      stopped.log.contains(
         "Deleted: \(made), whose install did not finish; the run's temporary folder "),
-      "\(stopped.text.asOneLog)")
-    #expect(stopped.text.asOneLog.contains(" Left: nothing"), "\(stopped.text.asOneLog)")
+      "\(stopped.log)")
+    #expect(stopped.log.contains(" Left: nothing"), "\(stopped.log)")
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/\(made)"))
   }
   func failed(_ made: String, _ folder: String, _ environment: [String: String]) throws {
     let failed = try oneGate("standard", in: folder, environment: environment)
-    #expect(failed.end == .exited(1), "\(failed.text.asOneLog)")
+    #expect(failed.end == .exited(1), "\(failed.log)")
     #expect(
-      failed.text.asOneLog.contains("gate: deleted \(made), whose install did not finish"),
-      "\(failed.text.asOneLog)")
-    #expect(failed.text.asOneLog.contains("no network"), "\(failed.text.asOneLog)")
+      failed.log.contains("gate: deleted \(made), whose install did not finish"),
+      "\(failed.log)")
+    #expect(failed.log.contains("no network"), "\(failed.log)")
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/\(made)"))
   }
   let signal = "kill -TERM $PPID; while :; do :; done"
@@ -84,14 +84,14 @@ private func withUv(
     "[ \"$1\" = ci ] || exit 1; mkdir node_modules; cp package-lock.json node_modules/.package-lock.json"
   try with("npm", saying: npm, in: web) { folder, environment in
     let first = try oneGate("test", in: folder, environment: environment)
-    #expect(first.end == .exited(0), "\(first.text.asOneLog)")
+    #expect(first.end == .exited(0), "\(first.log)")
     try FileManager.default.removeItem(atPath: "\(folder)/web/node_modules")
     let again = try oneGate("test", in: folder, environment: environment)
-    #expect(again.end == .exited(0), "\(again.text.asOneLog)")
-    #expect(again.text.asOneLog.contains("so it was not checked again"), "\(again.text.asOneLog)")
+    #expect(again.end == .exited(0), "\(again.log)")
+    #expect(again.log.contains("so it was not checked again"), "\(again.log)")
     #expect(
-      again.text.asOneLog.contains("gate: installed web/node_modules, which was not there"),
-      "\(again.text.asOneLog)")
+      again.log.contains("gate: installed web/node_modules, which was not there"),
+      "\(again.log)")
     #expect(FileManager.default.fileExists(atPath: "\(folder)/web/node_modules"))
 
     // and one that is not the lock's is refused there too
@@ -102,10 +102,10 @@ private func withUv(
       ],
       in: folder)
     let other = try oneGate("test", in: folder, environment: environment)
-    #expect(other.end == .exited(1), "\(other.text.asOneLog)")
+    #expect(other.end == .exited(1), "\(other.log)")
     #expect(
-      other.text.asOneLog.contains("node_modules/p is there, and the lock names none"),
-      "\(other.text.asOneLog)")
+      other.log.contains("node_modules/p is there, and the lock names none"),
+      "\(other.log)")
   }
 }
 
@@ -129,18 +129,18 @@ private func withUv(
       try write(["one-gate.json": gate], in: folder)
       try write(["no-network": ""], in: "\(folder)/..")
       let failed = try oneGate("reads", in: folder, environment: environment)
-      #expect(failed.end == .exited(69), "\(failed.text.asOneLog)")
-      #expect(failed.text.asOneLog.contains("no network"), "\(failed.text.asOneLog)")
-      #expect(!failed.text.asOneLog.contains("src: unit"), "\(failed.text.asOneLog)")
+      #expect(failed.end == .exited(69), "\(failed.log)")
+      #expect(failed.log.contains("no network"), "\(failed.log)")
+      #expect(!failed.log.contains("src: unit"), "\(failed.log)")
       try FileManager.default.removeItem(atPath: "\(folder)/../no-network")
 
       let look = try oneGate("reads", in: folder, environment: environment)
-      #expect(look.end == .exited(0), "\(look.text.asOneLog)")
+      #expect(look.end == .exited(0), "\(look.log)")
       #expect(
-        look.text.asOneLog.contains("gate: installed web/node_modules, which was not there"),
-        "\(look.text.asOneLog)")
+        look.log.contains("gate: installed web/node_modules, which was not there"),
+        "\(look.log)")
       #expect(
-        said(in: "\(folder)/../tracers") == "0\n", "once, untraced: \(look.text.asOneLog)")
+        said(in: "\(folder)/../tracers") == "0\n", "once, untraced: \(look.log)")
     }
   }
 #endif
@@ -158,12 +158,12 @@ private func withUv(
     let uv = "echo sync >> syncs; mkdir -p .venv/lib; [ $(wc -l < syncs) = 1 ] || exit 0; \(end)"
     try with("uv", saying: uv, in: files) { folder, environment in
       let refused = try oneGate("standard", in: folder, environment: environment)
-      #expect(refused.end != .exited(0), "\(refused.text.asOneLog)")
+      #expect(refused.end != .exited(0), "\(refused.log)")
       #expect(
         try String(contentsOfFile: "\(folder)/syncs", encoding: .utf8) == "sync\n",
-        "\(refused.text.asOneLog)")
+        "\(refused.log)")
       #expect(
-        !FileManager.default.fileExists(atPath: "\(folder)/.venv"), "\(refused.text.asOneLog)")
+        !FileManager.default.fileExists(atPath: "\(folder)/.venv"), "\(refused.log)")
     }
   }
 }
@@ -190,8 +190,8 @@ func aVenvThatLacksAPackageIsToldByWhetherTheLockIsRight(lock: Int, why: String)
   try withUv(sync: "exit 3", lock: lock) { folder, uv in
     try write(["a/.venv/pyvenv.cfg": "\n"], in: folder)
     let refused = try oneGate("standard", in: folder, environment: uv)
-    #expect(refused.end == .exited(1), "\(refused.text.asOneLog)")
-    #expect(refused.text.asOneLog.contains(why), "\(refused.text.asOneLog)")
+    #expect(refused.end == .exited(1), "\(refused.log)")
+    #expect(refused.log.contains(why), "\(refused.log)")
     #expect(FileManager.default.fileExists(atPath: "\(folder)/a/.venv/pyvenv.cfg"))
   }
 }

@@ -225,7 +225,7 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
   }
   var arePinsStale = false
   let ofThePins =
-    isInterrupted
+    interruptingSignal != nil
     ? 0
     : ending {
       // whether the layout came to its end or not, as a manifest may be written by then
@@ -236,7 +236,7 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     say(
       whatIsNextAfterTheMove(
         isFormatPassed: status == 0, leftAnything: leftByTheMove, arePinsStale: arePinsStale))
-  } else if hasBegunTheLayout, !isInterrupted {
+  } else if hasBegunTheLayout, interruptingSignal == nil {
     say(
       .passed(
         "gate: one-gate format asks the formatters and the linters of the layout alone, and the rest of the standard was "

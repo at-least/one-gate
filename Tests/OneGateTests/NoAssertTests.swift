@@ -133,16 +133,18 @@ func anAssertBehindItsModuleIsSwiftsBesideOneOfTheFilesOwn(call: String) {
     try write(["main.swift": program], in: folder)
     try buildByTheStandard(options: ["-O"], in: folder)
     for (at, (call, _, message)) in shapes.enumerated() {
-      let ran = try (0..<3).map { try attempt(["\(folder)/main", "\(at * 3 + $0)"], in: folder) }
+      let ran = try (0..<3).map {
+        try attemptInOneLog(["\(folder)/main", "\(at * 3 + $0)"], in: folder)
+      }
       #expect(ran[0].end == .exited(0), "\(call)")
-      #expect(ran[0].text.asOneLog == "went on with 1", "\(call)")
+      #expect(ran[0].log == "went on with 1", "\(call)")
       #expect(ran[1].end != .exited(0), "\(call)")
-      #expect(ran[1].text.asOneLog.contains("Fatal error: \(message)"), "\(call)")
+      #expect(ran[1].log.contains("Fatal error: \(message)"), "\(call)")
       #expect(ran[2].end == .exited(0), "\(call)")
-      #expect(ran[2].text.asOneLog.contains(message), "\(call)")
+      #expect(ran[2].log.contains(message), "\(call)")
       // each on a line of its own
-      #expect(ran[2].text.asOneLog.split(separator: "\n").contains("went on with 1"), "\(call)")
-      #expect(ran[2].text.asOneLog.split(separator: "\n").count == 2, "\(call)")
+      #expect(ran[2].log.split(separator: "\n").contains("went on with 1"), "\(call)")
+      #expect(ran[2].log.split(separator: "\n").count == 2, "\(call)")
     }
   }
 }

@@ -13,8 +13,8 @@ private struct Sent {
   let home: String
 
   /// As in the container, which the whole gate on Linux is run in, as no test here has docker.
-  func oneGate(_ words: String...) throws -> (end: End, text: OutputAndErrors) {
-    try attempt(
+  func oneGate(_ words: String...) throws -> (end: End, log: String) {
+    try attemptInOneLog(
       ["\(try folderOfOneGate())/one-gate"] + words, in: clone,
       // a gate that is killed leaves its folder, which goes with the test's
       environment: .ofThisProcess(adding: [
@@ -24,39 +24,39 @@ private struct Sent {
 
   func unattended() throws -> (end: End, text: String, last: String) {
     let ran = try oneGate("test", "--all", "--note", "--unattended")
-    return (ran.end, ran.text.asOneLog, String(ran.text.asOneLog.split(separator: "\n").last ?? ""))
+    return (ran.end, ran.log, String(ran.log.split(separator: "\n").last ?? ""))
   }
 
   /// With `programs`, each a shell's lines by its name, first on the PATH, out of the folder `bin` of the home. `isInside`
   /// says that it is as in the container.
   func oneGate(
     beside programs: [String: String], isInside: Bool = true, _ words: String...
-  ) throws -> (end: End, text: OutputAndErrors) {
+  ) throws -> (end: End, log: String) {
     try running(
       "\(try folderOfOneGate())/one-gate", beside: programs, isInside: isInside, words)
   }
 
   func running(
     _ program: String, beside programs: [String: String], isInside: Bool = true, _ words: [String]
-  ) throws -> (end: End, text: OutputAndErrors) {
+  ) throws -> (end: End, log: String) {
     for (name, script) in programs {
       try write(["bin/\(name)": "#!/bin/sh\nbeside=${0%/*}\n\(script)\n"], in: home)
       try makeExecutable("\(home)/bin/\(name)")
     }
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-    return try attempt(
+    return try attemptInOneLog(
       ["env"] + (isInside ? ["ONE_GATE_CONTAINER=a test"] : onThisMachine())
         + [program] + words, in: clone,
       environment: .ofThisProcess(adding: ["HOME": home, "PATH": "\(home)/bin:\(path)"]),
-      stoppingAfter: secondsUntilATestGivesUp)
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
   }
 
   /// With nothing that names a committer to git but the clone's own configuration and `given`, variables as env takes
   /// them.
   func withNoNameOfGits(naming given: [String], _ words: String...) throws -> (
-    end: End, text: OutputAndErrors
+    end: End, log: String
   ) {
-    try attempt(
+    try attemptInOneLog(
       ["env"]
         + ["GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL", "XDG_CONFIG_HOME"].flatMap {
           ["-u", $0]
@@ -70,12 +70,12 @@ private struct Sent {
   #if os(Linux)
     /// As on a machine whose docker is the script `docker`, which has the whole gate begin outside its container.
     func oneGate(withDocker docker: String, _ words: String...) throws -> (
-      end: End, text: OutputAndErrors
+      end: End, log: String
     ) {
       try write(["bin/docker": "#!/bin/sh\n\(docker)\n"], in: home)
       try makeExecutable("\(home)/bin/docker")
       let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-      return try attempt(
+      return try attemptInOneLog(
         ["env"] + onThisMachine() + ["\(try folderOfOneGate())/one-gate"] + words, in: clone,
         environment: .ofThisProcess(adding: ["HOME": home, "PATH": "\(home)/bin:\(path)"]))
     }
@@ -90,7 +90,7 @@ private struct Sent {
     /// docker's that come first, its words in `$*`.
     func unattendedInAContainer(
       passesInside: Bool = false, afterwards: String = "true", before: String = ""
-    ) throws -> (end: End, text: OutputAndErrors) {
+    ) throws -> (end: End, log: String) {
       let inside =
         passesInside
         ? "'\(try besideTheTests("interrupted-gate"))' as-one-gate"
@@ -132,7 +132,7 @@ private struct Sent {
       try write(["bin/docker": docker], in: home)
       try makeExecutable("\(home)/bin/docker")
       let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-      return try attempt(
+      return try attemptInOneLog(
         [try besideTheTests("interrupted-gate"), "unattended"], in: clone,
         environment: .ofThisProcess(adding: [
           "ONE_GATE_CONTAINER": "a test", "HOME": home, "CFFIXED_USER_HOME": home,
@@ -231,11 +231,11 @@ func aSignalInTheMakingOfANoteLeavesNoRefOfIt(at: String) throws {
       exec /usr/bin/git "$@"
       """
     let ran = try sent.oneGate(beside: ["git": git], "test", "--all", "--note")
-    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.log)")
     #expect(
-      ran.text.asOneLog.contains("\ngate: ended by SIGTERM, exit status 143, "),
-      "\(ran.text.asOneLog)")
-    #expect(!ran.text.asOneLog.contains("was not started"), "\(ran.text.asOneLog)")
+      ran.log.contains("\ngate: ended by SIGTERM, exit status 143, "),
+      "\(ran.log)")
+    #expect(!ran.log.contains("was not started"), "\(ran.log)")
     let own = "refs/notes/gate-unpushed/"
     let atTheSignal = try String(contentsOfFile: "\(sent.home)/bin/refs", encoding: .utf8)
     #expect(atTheSignal.contains(own), "\(atTheSignal)")
@@ -244,7 +244,7 @@ func aSignalInTheMakingOfANoteLeavesNoRefOfIt(at: String) throws {
     let deletions = try String(contentsOfFile: "\(sent.home)/bin/deletions", encoding: .utf8)
     // each note's ref is of its own, and git is asked once for the deletion of each
     let asked = deletions.split(separator: "\n")
-    #expect(!asked.isEmpty, "\(ran.text.asOneLog)")
+    #expect(!asked.isEmpty, "\(ran.log)")
     #expect(Set(asked).count == asked.count, "\(deletions)")
   }
 }
@@ -325,10 +325,10 @@ private struct QuestionAtASignal: CustomTestStringConvertible, Sendable {
 private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtASignal) throws {
   try withAGate("true", files: asked.gate) { sent in
     for words in asked.before {
-      let ran = try attempt(
+      let ran = try attemptInOneLog(
         ["\(try folderOfOneGate())/one-gate"] + words, in: sent.clone,
         environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
-      try #require(ran.end == asked.endOfThoseBefore, "\(ran.text.asOneLog)")
+      try #require(ran.end == asked.endOfThoseBefore, "\(ran.log)")
     }
     try write(asked.written, in: sent.clone)
     var time = 0
@@ -352,14 +352,14 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
       guard FileManager.default.fileExists(atPath: "\(sent.home)/bin/signalled-\(time)") else {
         break
       }
-      #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text.asOneLog)")
-      let said = ran.text.asOneLog.components(separatedBy: asked.untrue).count - 1
+      #expect(ran.end == .exited(128 + SIGTERM), "\(ran.log)")
+      let said = ran.log.components(separatedBy: asked.untrue).count - 1
       #expect(
         said == (asked.isSaidOfTheTimesBefore ? time - 1 : 0),
-        "at the time \(time): \(ran.text.asOneLog)")
+        "at the time \(time): \(ran.log)")
       #expect(
-        !ran.text.asOneLog.contains("was not started"), "at the time \(time): \(ran.text.asOneLog)")
-      try #require(time < 20, "\(ran.text.asOneLog)")
+        !ran.log.contains("was not started"), "at the time \(time): \(ran.log)")
+      try #require(time < 20, "\(ran.log)")
     }
     #expect(time > 1, "it was never asked")
   }
@@ -388,9 +388,9 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
       exec /usr/bin/git "$@"
       """
     let ran = try sent.oneGate(beside: ["git": git], "test", "--all")
-    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text.asOneLog)")
-    #expect(ran.text.asOneLog.contains("gate: kept out/one out/two "), "\(ran.text.asOneLog)")
-    #expect(!ran.text.asOneLog.contains("is not deleted"), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.log)")
+    #expect(ran.log.contains("gate: kept out/one out/two "), "\(ran.log)")
+    #expect(!ran.log.contains("is not deleted"), "\(ran.log)")
     let left = try FileManager.default.contentsOfDirectory(atPath: kept)
     #expect(left.count == older.count + 1, "\(left)")
   }
@@ -405,13 +405,13 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
       "case \"$*\" in *\" log \"*) kill -TERM $PPID; sleep 900 ;; esac; exec /usr/bin/git \"$@\""
     let ran = try sent.running(
       try besideTheTests("interrupted-gate"), beside: ["git": git], ["commits-said", commit])
-    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.log)")
     #expect(
-      ran.text.asOneLog.contains(
+      ran.log.contains(
         "a signal ended one-gate before git had listed them: git log --oneline \(commit)..\(commit) in "
       ),
-      "\(ran.text.asOneLog)")
-    #expect(!ran.text.asOneLog.contains("git cannot list them"), "\(ran.text.asOneLog)")
+      "\(ran.log)")
+    #expect(!ran.log.contains("git cannot list them"), "\(ran.log)")
   }
 }
 
@@ -425,13 +425,13 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
       exec "/usr/bin/${0##*/}" "$@"
       """
     let ran = try sent.oneGate(beside: ["sha256sum": hash, "shasum": hash], "test", "--all")
-    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text.asOneLog)")
-    #expect(ran.text.asOneLog.contains("uses passed"), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.log)")
+    #expect(ran.log.contains("uses passed"), "\(ran.log)")
     #expect(
-      ran.text.asOneLog.contains("\ngate: ended by SIGTERM, exit status 143, "),
-      "\(ran.text.asOneLog)")
-    #expect(!ran.text.asOneLog.contains("changed out/"), "\(ran.text.asOneLog)")
-    #expect(!ran.text.asOneLog.contains("gate: failed at "), "\(ran.text.asOneLog)")
+      ran.log.contains("\ngate: ended by SIGTERM, exit status 143, "),
+      "\(ran.log)")
+    #expect(!ran.log.contains("changed out/"), "\(ran.log)")
+    #expect(!ran.log.contains("gate: failed at "), "\(ran.log)")
   }
 }
 
@@ -483,11 +483,11 @@ private func refuseEachPush(to origin: String) throws {
     let asked = try sent.oneGate("passed")
     #expect(asked.end == .exited(1))
     #expect(
-      asked.text.asOneLog.contains(" failed on \(system): failed at src/unit: "),
-      "\(asked.text.asOneLog)")
+      asked.log.contains(" failed on \(system): failed at src/unit: "),
+      "\(asked.log)")
     // the system no run was noted of is named beside it
     #expect(
-      asked.text.asOneLog.contains(" has no pass of every step on "), "\(asked.text.asOneLog)")
+      asked.log.contains(" has no pass of every step on "), "\(asked.log)")
   }
 }
 
@@ -578,10 +578,10 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
     #expect(sent.note(undecided)?.hasSuffix(once) == true)
     let asked = try sent.oneGate("passed")
     #expect(
-      asked.text.asOneLog.contains(
+      asked.log.contains(
         " has no pass on \(system), and no failure that is surely its own: failed at src/unit; then passed"
       ),
-      "\(asked.text.asOneLog)")
+      "\(asked.log)")
   }
 }
 
@@ -598,10 +598,10 @@ func aStepThatPassedAtTheSecondTryAloneRunsInTheNextRunOfTheChangedSteps(
     #expect(ran.end == .exited(status), "\(ran.text)")
     #expect(sent.timesRan() == 2, "one in each try: \(ran.text)")
     let next = try sent.oneGate("test")
-    #expect(next.end == .exited(0), "\(next.text.asOneLog)")
-    #expect(sent.timesRan() == 3, "\(next.text.asOneLog)")
+    #expect(next.end == .exited(0), "\(next.log)")
+    #expect(sent.timesRan() == 3, "\(next.log)")
     let last = try sent.oneGate("test")
-    #expect(sent.timesRan() == 3, "it has passed by then: \(last.text.asOneLog)")
+    #expect(sent.timesRan() == 3, "it has passed by then: \(last.log)")
   }
 }
 
@@ -739,19 +739,19 @@ private let undecided = "gate-undecided/\(system.lowercased())"
     let ran = try sent.oneGate(
       beside: ["one-gate": "exec '\(try folderOfOneGate())/one-gate' \"$@\""], "test", "--all",
       "--note", "--unattended")
-    #expect(ran.end == .exited(76), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(76), "\(ran.log)")
     #expect(
-      ran.text.asOneLog.hasSuffix(", and passed when it ran once more (exit status 76)"),
-      "\(ran.text.asOneLog)")
-    let second = try sent.outputOfTheSecondTry(in: ran.text.asOneLog)
+      ran.log.hasSuffix(", and passed when it ran once more (exit status 76)"),
+      "\(ran.log)")
+    let second = try sent.outputOfTheSecondTry(in: ran.log)
     #expect(
       second.contains("gate: no pass is recorded, as this run is the second try of a gate that"),
       "\(second)")
-    #expect(sent.timesRan() == 2, "one by each: \(ran.text.asOneLog)")
+    #expect(sent.timesRan() == 2, "one by each: \(ran.log)")
     let noted = try other.oneGate("test", "--all", "--note")
-    #expect(noted.end == .exited(0), "\(noted.text.asOneLog)")
-    #expect(noted.text.asOneLog.contains(" already passed on "), "\(noted.text.asOneLog)")
-    #expect(sent.timesRan() == 2, "\(noted.text.asOneLog)")
+    #expect(noted.end == .exited(0), "\(noted.log)")
+    #expect(noted.log.contains(" already passed on "), "\(noted.log)")
+    #expect(sent.timesRan() == 2, "\(noted.log)")
     #expect(sent.note("gate/\(system.lowercased())")?.hasPrefix("\(system), Swift ") == true)
   }
 }
@@ -772,22 +772,22 @@ func aSecondTryThatFindsAnotherRunsPassSaysThatNothingRanOnceMore(afterACheck: B
       beside: ["one-gate": "exec '\(try folderOfOneGate())/one-gate' \"$@\""], "test", "--all",
       "--note", "--unattended")
     let failed = afterACheck ? "stopped at src/build" : "failed at src/unit"
-    #expect(ran.end == .exited(76), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(76), "\(ran.log)")
     #expect(
-      ran.text.asOneLog.hasSuffix(
+      ran.log.hasSuffix(
         ": \(failed), and another run passed every step (exit status 76)"),
-      "\(ran.text.asOneLog)")
-    #expect(!ran.text.asOneLog.contains("when it ran once more"), "\(ran.text.asOneLog)")
+      "\(ran.log)")
+    #expect(!ran.log.contains("when it ran once more"), "\(ran.log)")
     #expect(
-      ran.text.asOneLog.contains(
+      ran.log.contains(
         " did not pass: \(failed), and nothing ran once more, as another run passed every step.\n"),
-      "\(ran.text.asOneLog)")
-    let note = try #require(sent.note(undecided), "\(ran.text.asOneLog)")
+      "\(ran.log)")
+    let note = try #require(sent.note(undecided), "\(ran.log)")
     #expect(note.hasSuffix(" \(failed); then another run passed every step"), "\(note)")
     #expect(sent.note("gate-failed") == nil)
     #expect(sent.note("gate/\(system.lowercased())") == nil)
     let times = sent.timesRan()
-    #expect(times == (afterACheck ? 1 : 2), "\(ran.text.asOneLog)")
+    #expect(times == (afterACheck ? 1 : 2), "\(ran.log)")
     let next = try sent.unattended()
     #expect(next.end == .exited(0), "\(next.text)")
     #expect(sent.timesRan() == times, "\(next.text)")
@@ -808,7 +808,7 @@ func aSecondTryThatFindsAnotherRunsPassSaysThatNothingRanOnceMore(afterACheck: B
     describedStep("uses", "true"))
   try withAGate("true", files: ["one-gate.json": gate, ".gitignore": "/out/\n"]) { sent in
     let passed = try sent.oneGate("test", "--all")
-    #expect(passed.end == .exited(0), "\(passed.text.asOneLog)")
+    #expect(passed.end == .exited(0), "\(passed.log)")
     try git(["commit", "--quiet", "--allow-empty", "--message", "the same files"], in: sent.clone)
     try git(["checkout", "--quiet", "--detach"], in: sent.origin)
     try git(["push", "--quiet", "origin", "HEAD:main"], in: sent.clone)
@@ -849,13 +849,13 @@ func aSecondTryThatFindsAnotherRunsPassSaysThatNothingRanOnceMore(afterACheck: B
     """
   try withAGate("echo ran >>\"$HOME\"/ran") { sent in
     let ran = try sent.oneGate(beside: ["git": git], "test", "--all", "--note", "--unattended")
-    #expect(ran.end == .exited(78), "\(ran.text.asOneLog)")
-    #expect(sent.timesRan() == 1, "\(ran.text.asOneLog)")
-    let note = try #require(sent.note(undecided), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(78), "\(ran.log)")
+    #expect(sent.timesRan() == 1, "\(ran.log)")
+    let note = try #require(sent.note(undecided), "\(ran.log)")
     let whose = "every step had passed before that, by the pass recorded"
     #expect(note.hasSuffix("; then \(whose)"), "\(note)")
-    #expect(ran.text.asOneLog.hasSuffix(", and \(whose) (exit status 78)"), "\(ran.text.asOneLog)")
-    #expect(!ran.text.asOneLog.contains("another run"), "\(ran.text.asOneLog)")
+    #expect(ran.log.hasSuffix(", and \(whose) (exit status 78)"), "\(ran.log)")
+    #expect(!ran.log.contains("another run"), "\(ran.log)")
   }
 }
 
@@ -966,7 +966,7 @@ func aStepThatFailsForWhatItShipsIsNotedAsTheCommitsFailure(build: String, uses:
     try withAGate("true", files: files) { sent in
       let ran = try sent.oneGate(
         beside: ["swift": swift], "test", "--all", "--note", "--unattended")
-      let text = ran.text.asOneLog
+      let text = ran.log
       #expect(ran.end == .exited(status), "\(text)")
       #expect(sent.timesRan() == 2, "\(text)")
       let second = try sent.outputOfTheSecondTry(in: text)
@@ -997,9 +997,9 @@ func aStepThatFailsForWhatItShipsIsNotedAsTheCommitsFailure(build: String, uses:
     #expect(sent.note("gate-undecided/\(system.lowercased())") == nil)
     let asked = try sent.oneGate("passed")
     #expect(
-      asked.text.asOneLog.contains(
+      asked.log.contains(
         " failed on \(system): stopped at the standard, before its first part"),
-      "\(asked.text.asOneLog)")
+      "\(asked.log)")
   }
 }
 
@@ -1042,8 +1042,8 @@ func aStepThatFailsForWhatItShipsIsNotedAsTheCommitsFailure(build: String, uses:
     """
   try withAGate("touch ../ended") { sent in
     let ran = try sent.oneGate(beside: ["git": git], "test", "--all")
-    #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
-    #expect(ran.text.asOneLog.contains("gate: recorded for the tree "), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(0), "\(ran.log)")
+    #expect(ran.log.contains("gate: recorded for the tree "), "\(ran.log)")
     let times = try String(
       contentsOfFile: "\(sent.clone)/.git/gate-records/times", encoding: .utf8)
     #expect(times.contains("src/unit"), "\(times)")
@@ -1067,12 +1067,12 @@ func aRefusedStandardSaysWhichFilesChangedWhileItRan(command: String) throws {
       PATH=${PATH#*:} exec swift "$@"
       """
     let ran = try sent.oneGate(beside: ["git": git, "swift": swift], command)
-    #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(1), "\(ran.log)")
     let named =
       "gate: files changed while it ran, so what it says is of no one tree: deleted Package.resolved\n"
-    let last = try #require(ran.text.asOneLog.components(separatedBy: named).last)
-    #expect(last != ran.text.asOneLog, "\(ran.text.asOneLog)")
-    #expect(last.contains("src/off.swift"), "\(ran.text.asOneLog)")
+    let last = try #require(ran.log.components(separatedBy: named).last)
+    #expect(last != ran.log, "\(ran.log)")
+    #expect(last.contains("src/off.swift"), "\(ran.log)")
   }
 }
 
@@ -1095,7 +1095,7 @@ func aFileThatChangedBeforeTheCheckOfTheStandardIsHeldToIt(asked: String, comman
       PATH=${PATH#*:} exec swift "$@"
       """,
     ]
-    func ran(changing: Bool, _ command: String) throws -> (end: End, text: OutputAndErrors) {
+    func ran(changing: Bool, _ command: String) throws -> (end: End, log: String) {
       let programs = answers.map { name, script in
         (name, "changes=\(changing && name == asked ? "1" : "")\n\(script)")
       }
@@ -1103,13 +1103,13 @@ func aFileThatChangedBeforeTheCheckOfTheStandardIsHeldToIt(asked: String, comman
         beside: Dictionary(uniqueKeysWithValues: programs), isInside: false, command)
     }
     let before = try ran(changing: false, "standard")
-    #expect(before.end == .exited(0), "\(before.text.asOneLog)")
+    #expect(before.end == .exited(0), "\(before.log)")
     let after = try ran(changing: true, command)
-    #expect(after.end == .exited(1), "\(after.text.asOneLog)")
-    #expect(after.text.asOneLog.contains("src/off.swift"), "\(after.text.asOneLog)")
+    #expect(after.end == .exited(1), "\(after.log)")
+    #expect(after.log.contains("src/off.swift"), "\(after.log)")
     #expect(
-      !after.text.asOneLog.contains("the files met the standard as they are"),
-      "\(after.text.asOneLog)")
+      !after.log.contains("the files met the standard as they are"),
+      "\(after.log)")
   }
 }
 
@@ -1156,13 +1156,13 @@ func aRunWhereGhIsNotSignedInSaysSoAndQuotesNoAdvice(
         + "known, as GitHub did not say: "
     // the line's seconds stand after gh's last line
     let after = status == 4 ? " (" : "\n"
-    #expect(ran.text.asOneLog.contains("\(ofTheWorkflow)\(why)\(after)"), "\(ran.text.asOneLog)")
+    #expect(ran.log.contains("\(ofTheWorkflow)\(why)\(after)"), "\(ran.log)")
     #expect(
-      ran.text.asOneLog.contains(
+      ran.log.contains(
         " kinds of key OneGate knows; no private repository's name was looked for, as GitHub did not give them: \(why)\(after)"
       ),
-      "\(ran.text.asOneLog)")
-    #expect(ran.text.asOneLog.contains("GH_TOKEN") == (status != 4), "\(ran.text.asOneLog)")
+      "\(ran.log)")
+    #expect(ran.log.contains("GH_TOKEN") == (status != 4), "\(ran.log)")
   }
 }
 
@@ -1177,21 +1177,21 @@ func aRunWhereGhIsNotSignedInSaysSoAndQuotesNoAdvice(
     PATH=${PATH#*:} exec git "$@"
     """
   try withAGate("true") { sent in
-    func ran() throws -> (end: End, text: OutputAndErrors) {
+    func ran() throws -> (end: End, log: String) {
       try sent.oneGate(beside: ["git": git], "standard")
     }
     let killed = try ran()
-    #expect(killed.end == .exited(0), "\(killed.text.asOneLog)")
+    #expect(killed.end == .exited(0), "\(killed.log)")
     #expect(
-      killed.text.asOneLog.contains("git add ended with signal 9 since it began"),
-      "\(killed.text.asOneLog)")
+      killed.log.contains("git add ended with signal 9 (SIGKILL) since it began"),
+      "\(killed.log)")
     let next = try ran()
     #expect(
-      next.text.asOneLog.contains("gate: the files meet the standard ("), "\(next.text.asOneLog)")
+      next.log.contains("gate: the files meet the standard ("), "\(next.log)")
     let third = try ran()
     #expect(
-      third.text.asOneLog.contains("the files met the standard as they are"),
-      "\(third.text.asOneLog)")
+      third.log.contains("the files met the standard as they are"),
+      "\(third.log)")
   }
 }
 
@@ -1209,11 +1209,11 @@ func aRunWhereGhIsNotSignedInSaysSoAndQuotesNoAdvice(
     // origin's HEAD links to its main, which is gone
     try OneGateFixtures.git(["update-ref", "-d", "refs/remotes/origin/main"], in: sent.clone)
     let ran = try sent.oneGate(beside: ["git": git], isInside: false, "test")
-    #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(1), "\(ran.log)")
     #expect(
-      ran.text.asOneLog.contains(
+      ran.log.contains(
         " is not known, as git show-ref --exists is of git 2.43 or later, and git version 2.39.5 answered: install git "
-          + "2.43 or later here"), "\(ran.text.asOneLog)")
+          + "2.43 or later here"), "\(ran.log)")
   }
 }
 
@@ -1226,9 +1226,9 @@ func aRunLooksAtTheFilesNoOftenerThanItNeeds(command: String, looks: Int) throws
     """
   try withAGate("true") { sent in
     let ran = try sent.oneGate(beside: ["git": git], command)
-    #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(0), "\(ran.log)")
     let taken = try String(contentsOfFile: "\(sent.home)/bin/looks", encoding: .utf8)
-    #expect(taken.split(separator: "\n").count == looks, "\(ran.text.asOneLog)")
+    #expect(taken.split(separator: "\n").count == looks, "\(ran.log)")
   }
 }
 
@@ -1318,16 +1318,16 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   try withAGate("if [ -e ../killed ]; then rm ../killed; else : >../killed; fi") { sent in
     let ran = try sent.oneGate(
       beside: ["git": git], "test", "--all", "--note", "--unattended")
-    #expect(ran.end == .exited(78), "\(ran.text.asOneLog)")
+    #expect(ran.end == .exited(78), "\(ran.log)")
     #expect(
-      ran.text.asOneLog.contains(
-        "git cannot add every file to the tree: git add ended with signal 9"),
-      "\(ran.text.asOneLog)")
+      ran.log.contains(
+        "git cannot add every file to the tree: git add ended with signal 9 (SIGKILL)"),
+      "\(ran.log)")
     let note = try #require(
-      sent.note("gate-undecided/\(system.lowercased())"), "\(ran.text.asOneLog)")
+      sent.note("gate-undecided/\(system.lowercased())"), "\(ran.log)")
     #expect(note.contains(" stopped at no step it names"), "\(note)")
     #expect(
-      !ran.text.asOneLog.contains("A step writes files of the checkout"), "\(ran.text.asOneLog)")
+      !ran.log.contains("A step writes files of the checkout"), "\(ran.log)")
   }
 }
 
@@ -1344,9 +1344,9 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     let script = "echo ran >>\"${RAN:-$HOME/ran}\"; ! \(inAContainer)"
     try withAGate(script, files: ofAnImage) { sent in
       let here = try sent.oneGate("test")
-      #expect(here.end == .exited(0), "\(here.text.asOneLog)")
+      #expect(here.end == .exited(0), "\(here.log)")
       let ran = try sent.unattendedInAContainer()
-      let text = ran.text.asOneLog
+      let text = ran.log
       #expect(ran.end == .exited(1), "\(text)")
       #expect(sent.timesRan() == 3, "here, and in each try: \(text)")
       #expect(try sent.failure() == ["gate: failed at src/unit"], "\(text)")
@@ -1358,8 +1358,8 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
         second.contains("gate: the steps that failed run in a container of its own, "), "\(second)")
       #expect(second.contains("gate: recorded in this clone that src/unit failed, "), "\(second)")
       let next = try sent.oneGate("test")
-      #expect(next.end == .exited(0), "\(next.text.asOneLog)")
-      #expect(sent.timesRan() == 4, "\(next.text.asOneLog)")
+      #expect(next.end == .exited(0), "\(next.log)")
+      #expect(sent.timesRan() == 4, "\(next.log)")
     }
   }
 
@@ -1377,7 +1377,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     let files = ofAnImage.merging(["one-gate.json": gate, ".gitignore": "/made\n/needed\n"]) { $1 }
     try withAGate("true", files: files) { sent in
       let ran = try sent.unattendedInAContainer()
-      let text = ran.text.asOneLog
+      let text = ran.log
       #expect(ran.end == .exited(76), "\(text)")
       let second = try sent.outputOfTheSecondTry(in: text)
       let counted = try String(contentsOfFile: "\(sent.home)/ran", encoding: .utf8)
@@ -1412,7 +1412,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       "true", files: ofAnImage.merging(["one-gate.json": describedGate(step)]) { $1 }
     ) { sent in
       let ran = try sent.unattendedInAContainer()
-      #expect(ran.end == .exited(76), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(76), "\(ran.log)")
       #expect(sent.note("gate-failed") == nil)
       let note = sent.note(undecided)
       #expect(
@@ -1432,15 +1432,15 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     ) { sent in
       try write(["ran.away": ""], in: sent.home)
       let failed = try sent.unattendedInAContainer()
-      #expect(failed.end == .exited(1), "\(failed.text.asOneLog)")
+      #expect(failed.end == .exited(1), "\(failed.log)")
       let held = try sent.oneGate("test")
-      #expect(held.end == .exited(1), "\(held.text.asOneLog)")
-      #expect(sent.timesRan() == 3, "in each try, and here: \(held.text.asOneLog)")
+      #expect(held.end == .exited(1), "\(held.log)")
+      #expect(sent.timesRan() == 3, "in each try, and here: \(held.log)")
 
       try FileManager.default.removeItem(atPath: "\(sent.home)/ran.away")
       try sent.push(["other": "1"])
       let passed = try sent.unattendedInAContainer(passesInside: true)
-      let text = passed.text.asOneLog
+      let text = passed.log
       #expect(passed.end == .exited(0), "\(text)")
       #expect(sent.timesRan() == 4, "\(text)")
       let record = try String(
@@ -1450,8 +1450,8 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       // of other files than that run's, for which nothing at all would run
       try sent.push(["other": "2"])
       let next = try sent.oneGate("test")
-      #expect(next.end == .exited(0), "\(next.text.asOneLog)")
-      #expect(sent.timesRan() == 4, "\(next.text.asOneLog)")
+      #expect(next.end == .exited(0), "\(next.log)")
+      #expect(sent.timesRan() == 4, "\(next.log)")
     }
   }
 
@@ -1464,7 +1464,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     try withAGate("echo ran >>\"$RAN\"", files: ofAnImage) { sent in
       let ran = try sent.unattendedInAContainer(
         before: "[ \"$1\" != \(failing) ] || { echo asked >>\"$home/asked\"; exit 1; }")
-      let text = ran.text.asOneLog
+      let text = ran.log
       #expect(ran.end == .exited(78), "\(text)")
       #expect(text.contains(said), "\(text)")
       let asked = try String(contentsOfFile: "\(sent.home)/asked", encoding: .utf8)
@@ -1483,9 +1483,9 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       "true", files: ofAnImage.merging(["one-gate.json": describedGate(step)]) { $1 }
     ) { sent in
       let ran = try sent.unattendedInAContainer()
-      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
-      #expect(sent.timesRan() == 2, "\(ran.text.asOneLog)")
-      #expect(try sent.failure() == ["gate: failed at src/slow"], "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
+      #expect(sent.timesRan() == 2, "\(ran.log)")
+      #expect(try sent.failure() == ["gate: failed at src/slow"], "\(ran.log)")
       #expect(sent.note(undecided) == nil)
     }
   }
@@ -1496,12 +1496,12 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     try withAGate("echo ran >>\"${RAN:-/dev/null}\"; [ ! -e other ]", files: ofAnImage) { sent in
       // it is given no RAN, so it is not counted
       let passed = try sent.oneGate("test", "--all")
-      #expect(passed.end == .exited(0), "\(passed.text.asOneLog)")
+      #expect(passed.end == .exited(0), "\(passed.log)")
       try sent.push(["other": "1"])
       let ran = try sent.unattendedInAContainer()
-      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
-      #expect(sent.timesRan() == 2, "one in each try of the later commit: \(ran.text.asOneLog)")
-      #expect(try sent.failure() == ["gate: failed at src/unit"], "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
+      #expect(sent.timesRan() == 2, "one in each try of the later commit: \(ran.log)")
+      #expect(try sent.failure() == ["gate: failed at src/unit"], "\(ran.log)")
       #expect(sent.note(undecided) == nil)
     }
   }
@@ -1530,7 +1530,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
           "ONE_GATE_CONTAINER": "a test", "HOME": sent.home, "RAN": "\(sent.home)/ran",
         ]), output: .file("\(sent.home)/watcher"), errors: .file("\(sent.home)/watcher"))
       let ran = try sent.unattendedInAContainer(passesInside: true)
-      #expect(ran.end == .exited(isSignalled ? 128 + SIGTERM : 0), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(isSignalled ? 128 + SIGTERM : 0), "\(ran.log)")
       let ofTheOther = said(in: "\(sent.home)/other")
       #expect(try other.wait() == .exited(0), "\(said(in: "\(sent.home)/watcher"))")
       #expect(
@@ -1539,9 +1539,9 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
         ), "\(ofTheOther)")
       guard isSignalled else { return }
       #expect(
-        ran.text.asOneLog.contains(
+        ran.log.contains(
           #/s into the first try of the gate \(which was in the run in the container gate-[^ ]+ \(which was in the step src\/unit\)\)/#
-        ), "\(ran.text.asOneLog)")
+        ), "\(ran.log)")
     }
   }
 
@@ -1559,7 +1559,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     try withAGate("echo ran >>\"$RAN\"", files: ["one-gate.Dockerfile": "FROM debian:13\n"]) {
       sent in
       let ran = try sent.unattendedInAContainer(passesInside: true, before: killed)
-      let text = ran.text.asOneLog
+      let text = ran.log
       #expect(ran.end == .exited(78), "\(text)")
       #expect(sent.timesRan() == 1, "\(text)")
       let note = try #require(sent.note(undecided), "\(text)")
@@ -1576,8 +1576,8 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       "build", "[ -e \"$RAN\" ] && exit 0; echo ran >>\"$RAN\"; exit 1")
     try withAGate("true", checks: [flaky], files: ofAnImage) { sent in
       let ran = try sent.unattendedInAContainer(passesInside: true)
-      #expect(ran.end == .exited(76), "\(ran.text.asOneLog)")
-      let second = try sent.outputOfTheSecondTry(in: ran.text.asOneLog)
+      #expect(ran.end == .exited(76), "\(ran.log)")
+      let second = try sent.outputOfTheSecondTry(in: ran.log)
       #expect(
         second.contains("and the pass is not recorded in this clone, nor what its steps shipped"),
         "\(second)")
@@ -1594,12 +1594,12 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   func aRunThatIsTracedIsAskedForNoNote(words: [String]) throws {
     try withAGate("echo ran >>\"$HOME\"/ran") { sent in
       for ran in 0...1 {
-        let traced = try attempt(
+        let traced = try attemptInOneLog(
           [
             "strace", "-f", "-o", "/dev/null", "\(try folderOfOneGate())/one-gate", "test", "--all",
           ] + words, in: sent.clone,
           environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
-        let text = traced.text.asOneLog
+        let text = traced.log
         #expect(traced.end == .exited(77), "\(text)")
         #expect(
           text.contains(
@@ -1610,7 +1610,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
         #expect(try gitAnswer(["for-each-ref", "refs/notes"], in: sent.origin).isEmpty, "\(text)")
         // a pass of the tree and its times stand in the clone at the second
         let untraced = try sent.oneGate("test", "--all")
-        #expect(untraced.end == .exited(0), "\(untraced.text.asOneLog)")
+        #expect(untraced.end == .exited(0), "\(untraced.log)")
       }
     }
   }
@@ -1621,12 +1621,12 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   func filesAStepChangedInAContainerAreNotedAsTheCommitsFailure(script: String) throws {
     try withAGate(script, files: ofAnImage) { sent in
       let ran = try sent.unattendedInAContainer()
-      #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
-      #expect(ran.text.asOneLog.contains("and it recorded no pass of "), "\(ran.text.asOneLog)")
-      #expect(ran.text.asOneLog.contains("src/made"), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(1), "\(ran.log)")
+      #expect(ran.log.contains("and it recorded no pass of "), "\(ran.log)")
+      #expect(ran.log.contains("src/made"), "\(ran.log)")
       #expect(
         try sent.failure() == atTheEnd(as: "files of the checkout changed while the steps ran"),
-        "\(ran.text.asOneLog)")
+        "\(ran.log)")
       #expect(sent.note("gate-undecided/linux") == nil)
     }
   }
@@ -1639,14 +1639,14 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   ) throws {
     try withAGate(script, files: ofAnImage) { sent in
       let ran = try sent.unattendedInAContainer(afterwards: "rm -rf .git")
-      #expect(ran.end == .exited(isTheCommits ? 1 : 78), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(isTheCommits ? 1 : 78), "\(ran.log)")
       #expect(
-        ran.text.asOneLog.contains("the record of that cannot be read there"),
-        "\(ran.text.asOneLog)")
+        ran.log.contains("the record of that cannot be read there"),
+        "\(ran.log)")
       if isTheCommits {
         #expect(
           try sent.failure() == atTheEnd(as: "files of the checkout changed while the steps ran"),
-          "\(ran.text.asOneLog)")
+          "\(ran.log)")
       } else {
         #expect(sent.note("gate-failed") == nil)
       }
@@ -1658,7 +1658,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   @Test func aCommitWithNoContainerFileIsNotedAsTheCommitsFailure() throws {
     try withAGate("true") { sent in
       let ran = try sent.unattendedInAContainer()
-      let text = ran.text.asOneLog
+      let text = ran.log
       #expect(ran.end == .exited(1), "\(text)")
       #expect(text.contains("gate: one-gate.Dockerfile is not there, and "), "\(text)")
       #expect(text.contains("\nMend it before new work: "), "\(text)")
@@ -1676,17 +1676,17 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     let script = "chmod 444 .git/gate-records/$(git rev-parse HEAD^{tree})"
     try withAGate(script, files: ofAnImage) { sent in
       let ran = try sent.unattendedInAContainer()
-      #expect(ran.end == .exited(78), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(78), "\(ran.log)")
       #expect(
-        ran.text.asOneLog.contains("recorded for no tree, as recording it failed"),
-        "\(ran.text.asOneLog)")
+        ran.log.contains("recorded for no tree, as recording it failed"),
+        "\(ran.log)")
       #expect(
-        ran.text.asOneLog.contains(
+        ran.log.contains(
           ": a fault of one-gate.Dockerfile that keeps its image from being built or its container from starting ends so "
-            + "too.\n"), "\(ran.text.asOneLog)")
-      #expect(ran.text.asOneLog.contains("and it recorded no pass of "), "\(ran.text.asOneLog)")
+            + "too.\n"), "\(ran.log)")
+      #expect(ran.log.contains("and it recorded no pass of "), "\(ran.log)")
       #expect(sent.note("gate-failed") == nil)
-      let note = try #require(sent.note("gate-undecided/linux"), "\(ran.text.asOneLog)")
+      let note = try #require(sent.note("gate-undecided/linux"), "\(ran.log)")
       #expect(note.contains(" stopped at no step it names, with exit status 1"), "\(note)")
     }
   }
@@ -1734,7 +1734,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
 /// At a signal to the run that nobody watches its gate is asked to end, and that says nothing of the commit.
 @Test func anUnattendedRunThatIsSignalledEndsWithTheSignalsStatusAndNotesNothing() throws {
   try withAGate("touch ../held; exec sleep 900") { sent in
-    let (_, text) = try attempt(
+    let (_, text) = try attemptInOneLog(
       [
         "sh", "-c",
         """
@@ -1744,11 +1744,11 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
         """, "\(try folderOfOneGate())/one-gate",
       ], in: sent.clone,
       environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
-    #expect(text.asOneLog.hasSuffix("\nstatus \(128 + SIGTERM)"), "\(text.asOneLog)")
+    #expect(text.hasSuffix("\nstatus \(128 + SIGTERM)"), "\(text)")
     #expect(
-      text.asOneLog.contains("gate: ended by SIGTERM, exit status \(128 + SIGTERM)"),
-      "\(text.asOneLog)")
-    #expect(try filesOfAllItPrinted(in: text.asOneLog).count == 1, "\(text.asOneLog)")
+      text.contains("gate: ended by SIGTERM, exit status \(128 + SIGTERM)"),
+      "\(text)")
+    #expect(try filesOfAllItPrinted(in: text).count == 1, "\(text)")
     #expect(try gitAnswer(["for-each-ref", "refs/notes"], in: sent.origin).isEmpty)
   }
 }
@@ -1765,9 +1765,9 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     let committer = ["GIT_COMMITTER_NAME=gate", "GIT_COMMITTER_EMAIL=gate@example.com"]
     for named in [[], committer] {
       let ran = try sent.withNoNameOfGits(naming: named, "test", "--all", "--note", "--unattended")
-      #expect(ran.end == .exited(77), "\(ran.text.asOneLog)")
-      #expect(ran.text.asOneLog.contains("\ngit config user.name \""), "\(ran.text.asOneLog)")
-      #expect(ran.text.asOneLog.contains("\ngit config user.email \""), "\(ran.text.asOneLog)")
+      #expect(ran.end == .exited(77), "\(ran.log)")
+      #expect(ran.log.contains("\ngit config user.name \""), "\(ran.log)")
+      #expect(ran.log.contains("\ngit config user.email \""), "\(ran.log)")
       #expect(!FileManager.default.fileExists(atPath: "\(sent.clone)/../ran"))
     }
   }
@@ -1890,33 +1890,33 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
 @Test func aRunThatCannotBeginIsToldByAStatusOfItsOwnAndNotNoted() throws {
   try withAGate("true") { sent in
     let without = try sent.oneGate("test", "--all", "--unattended")
-    #expect(without.end == .exited(77), "\(without.text.asOneLog)")
+    #expect(without.end == .exited(77), "\(without.log)")
     #expect(
-      without.text.asOneLog.contains("one-gate test --all --note --unattended"),
-      "\(without.text.asOneLog)")
-    let noSwift = try attempt(
+      without.log.contains("one-gate test --all --note --unattended"),
+      "\(without.log)")
+    let noSwift = try attemptInOneLog(
       ["\(try folderOfOneGate())/one-gate", "test", "--all", "--note", "--unattended"],
       in: sent.clone,
       environment: .ofThisProcess(adding: ["HOME": sent.home, "PATH": "\(sent.home)/empty"]))
-    #expect(noSwift.end == .exited(77), "\(noSwift.text.asOneLog)")
+    #expect(noSwift.end == .exited(77), "\(noSwift.log)")
 
     #if os(Linux)
       // a docker that does not answer is the machine's, not the commit's, and so is one that ends with 0 all the same
       for docker in ["echo no daemon; exit 1", "echo no daemon >&2"] {
         let noDocker = try sent.oneGate(
           withDocker: docker, "test", "--all", "--note", "--unattended")
-        #expect(noDocker.end == .exited(77), "\(noDocker.text.asOneLog)")
+        #expect(noDocker.end == .exited(77), "\(noDocker.log)")
         #expect(
-          noDocker.text.asOneLog.contains("docker does not answer"), "\(noDocker.text.asOneLog)")
-        #expect(sent.note("gate-failed") == nil, "\(noDocker.text.asOneLog)")
+          noDocker.log.contains("docker does not answer"), "\(noDocker.log)")
+        #expect(sent.note("gate-failed") == nil, "\(noDocker.log)")
       }
       // the program beside the tests is built without Swift's libraries in it, so no container can run it
       let notStatic = try sent.oneGate(
         withDocker: "[ \"$1\" != info ] || echo systemd", "test", "--all", "--note", "--unattended")
-      #expect(notStatic.end == .exited(77), "\(notStatic.text.asOneLog)")
+      #expect(notStatic.end == .exited(77), "\(notStatic.log)")
       #expect(
-        notStatic.text.asOneLog.contains(" reads Swift's libraries from this machine ("),
-        "\(notStatic.text.asOneLog)")
+        notStatic.log.contains(" reads Swift's libraries from this machine ("),
+        "\(notStatic.log)")
     #endif
 
     // a description of a later OneGate's, which this one refuses, and then a checkout with no description at all
@@ -1948,12 +1948,12 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       try git(["checkout", "--quiet", "--detach"], in: sent.origin)
       try git(["push", "--quiet", "origin", "HEAD:main"], in: sent.clone)
       let unasked = try sent.oneGate("reads")
-      #expect(unasked.end == .exited(1), "\(unasked.text.asOneLog)")
+      #expect(unasked.end == .exited(1), "\(unasked.log)")
       #expect(sent.note("gate-reads") == nil)
       let look = try sent.oneGate("reads", "--note")
-      #expect(look.end == .exited(1), "\(look.text.asOneLog)")
+      #expect(look.end == .exited(1), "\(look.log)")
       #expect(
-        look.text.asOneLog.contains("reads files its reads do not name"), "\(look.text.asOneLog)")
+        look.log.contains("reads files its reads do not name"), "\(look.log)")
       #expect(sent.note("gate-reads")?.contains(#""judged":true"#) == true)
     }
     try withAGate("cat src/a") { sent in
@@ -1961,37 +1961,37 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       try write(["strace": "#!/bin/sh\nexit 1\n"], in: sent.home)
       try makeExecutable("\(sent.home)/strace")
       let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-      let without = try attempt(
+      let without = try attemptInOneLog(
         ["\(try folderOfOneGate())/one-gate", "reads", "--note"], in: sent.clone,
         environment: .ofThisProcess(adding: [
           "ONE_GATE_CONTAINER": "a test", "HOME": sent.home, "PATH": "\(sent.home):\(path)",
         ]))
-      #expect(without.end == .exited(69), "\(without.text.asOneLog)")
+      #expect(without.end == .exited(69), "\(without.log)")
       #expect(sent.note("gate-reads") == nil)
       try FileManager.default.removeItem(atPath: "\(sent.home)/strace")
-      let traced = try attempt(
+      let traced = try attemptInOneLog(
         [
           "strace", "-f", "-o", "/dev/null", "\(try folderOfOneGate())/one-gate", "reads", "--note",
         ], in: sent.clone,
         environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
-      #expect(traced.end == .exited(69), "\(traced.text.asOneLog)")
+      #expect(traced.end == .exited(69), "\(traced.log)")
       #expect(
-        traced.text.asOneLog.contains("this process is traced by process "),
-        "\(traced.text.asOneLog)")
+        traced.log.contains("this process is traced by process "),
+        "\(traced.log)")
       #expect(sent.note("gate-reads") == nil)
       try refuseEachPush(to: sent.origin)
       let look = try sent.oneGate("reads", "--note")
-      #expect(look.end == .exited(75), "\(look.text.asOneLog)")
+      #expect(look.end == .exited(75), "\(look.log)")
       #expect(sent.note("gate-reads") == nil)
 
       try FileManager.default.removeItem(atPath: "\(sent.origin)/.git/hooks/update")
       let taken = try sent.oneGate("reads", "--note")
-      #expect(taken.end == .exited(0), "\(taken.text.asOneLog)")
+      #expect(taken.end == .exited(0), "\(taken.log)")
       let commit = try gitAnswer(["rev-parse", "--short=12", "HEAD"], in: sent.clone)
       #expect(
-        taken.text.asOneLog.hasSuffix(
+        taken.log.hasSuffix(
           "this look at the reads is noted on \(commit) and pushed, refs/notes/gate-reads"),
-        "\(taken.text.asOneLog)")
+        "\(taken.log)")
       #expect(sent.note("gate-reads")?.contains(#""judged":true"#) == true)
     }
   }
@@ -2005,7 +2005,7 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       try git(["pull", "--quiet"], in: sent.clone)
       try git(["checkout", "--quiet", passed], in: sent.clone)
       let look = try sent.oneGate("reads", "--note")
-      #expect(look.end == .exited(0), "\(look.text.asOneLog)")
+      #expect(look.end == .exited(0), "\(look.log)")
       #expect(sent.note("gate-reads") == nil, "main's tip has none")
       let note = try gitAnswer(["notes", "--ref=gate-reads", "show", passed], in: sent.origin)
       #expect(note.contains(#""judged":true"#), "\(note)")
@@ -2021,12 +2021,12 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       describedStep("after", #"\#(file); rmdir "$f"; mv "$f.away" "$f"; cat src/a"#))
     try withAGate("true", files: ["one-gate.json": gate]) { sent in
       let look = try sent.oneGate("reads", "--note")
-      #expect(look.end == .exited(69), "\(look.text.asOneLog)")
+      #expect(look.end == .exited(69), "\(look.log)")
       #expect(
-        look.text.asOneLog.contains("the traced run could not note when src/lost ran, "),
-        "\(look.text.asOneLog)")
+        look.log.contains("the traced run could not note when src/lost ran, "),
+        "\(look.log)")
       #expect(
-        sent.note("gate-reads")?.contains(#""judged":false"#) == true, "\(look.text.asOneLog)")
+        sent.note("gate-reads")?.contains(#""judged":false"#) == true, "\(look.log)")
     }
   }
 
@@ -2034,9 +2034,9 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   @Test(.startsAStrace) func aLookAtTheReadsThatJudgedNoneIsNotedAsThat() throws {
     try withAGate("cat src/a", checks: [describedCheck("build", "exit 1")]) { sent in
       let look = try sent.oneGate("reads", "--note")
-      #expect(look.end == .exited(69), "\(look.text.asOneLog)")
+      #expect(look.end == .exited(69), "\(look.log)")
       #expect(
-        sent.note("gate-reads")?.contains(#""judged":false"#) == true, "\(look.text.asOneLog)")
+        sent.note("gate-reads")?.contains(#""judged":false"#) == true, "\(look.log)")
     }
   }
 #else
@@ -2044,13 +2044,13 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   @Test func aLookAtTheReadsIsSentToLinux() throws {
     try withAGate("cat src/a") { sent in
       for words in [["reads"], ["reads", "--note"]] {
-        let look = try attempt(
+        let look = try attemptInOneLog(
           ["\(try folderOfOneGate())/one-gate"] + words, in: sent.clone,
           environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
-        #expect(look.end == .exited(1), "\(look.text.asOneLog)")
+        #expect(look.end == .exited(1), "\(look.log)")
         #expect(
-          look.text.asOneLog.contains("strace, which macOS has not: run it on Linux"),
-          "\(look.text.asOneLog)")
+          look.log.contains("strace, which macOS has not: run it on Linux"),
+          "\(look.log)")
       }
       #expect(sent.note("gate-reads") == nil)
     }

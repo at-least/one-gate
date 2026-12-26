@@ -454,7 +454,7 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
     }
     try git(["push", "--quiet", "origin", ref], in: clone)
     func begins() throws -> WhereRangesBegin {
-      try fetchReviewNotes(repository: clone, bound: 60) { _ in }
+      try fetchReviewNotes(repository: clone, bound: .seconds(60)) { _ in }
       return try WhereRangesBegin(in: clone)
     }
     let before = try begins()

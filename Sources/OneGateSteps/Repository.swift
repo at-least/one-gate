@@ -9,7 +9,7 @@ package struct Repository {
       root = try answer(git(["rev-parse", "--show-toplevel"]), in: folder)
     } catch let error as Refused {
       // git ran and said no; one that cannot start, or ran past its bound, says why itself
-      guard case .exited? = error.end else { throw error }
+      guard error.isOfTheProgramItself else { throw error }
       throw Refused(
         "no git repository holds \(folder): run the gate in the repository's checkout (git rev-parse: \(error))"
       )
@@ -23,14 +23,14 @@ package struct Repository {
       try copyTheIndex(of: root, to: index)
       // every file git can add is added, so the tree is written of the rest; one outside a sparse checkout's cone that is
       // on the disk too, whose change git passes over without a word else
-      let (end, said) = try attempt(
+      let (end, said) = try attemptInOneLog(
         git(
           ["-c", "advice.addEmbeddedRepo=false", "add", "--all", "--sparse", "--ignore-errors"],
           index: index), in: root)
       let id = try read(["write-tree"], index: index)
       let staged = paths(try read(["ls-files", "--stage", "-z"], index: index))
       let tagged = paths(try read(["ls-files", "-v", "-z"], index: index))
-      return (id, untrustedBecause(added: (end, said.asOneLog), staged: staged, tagged: tagged))
+      return (id, untrustedBecause(added: (end, said), staged: staged, tagged: tagged))
     }
   }
 
@@ -73,10 +73,10 @@ package struct Repository {
   /// A failure is named by its git words, not by what runs git.
   @discardableResult
   package func read(
-    _ words: [String], index: String? = nil, stoppingAfter seconds: Int = programBound
+    _ words: [String], index: String? = nil, stoppingAfter bound: Duration = programTimeBound
   ) throws -> String {
     do {
-      return try answer(git(words, index: index), in: root, stoppingAfter: seconds)
+      return try answer(git(words, index: index), in: root, stoppingAfter: bound)
     } catch {
       throw failure(of: words, error)
     }
@@ -155,7 +155,7 @@ func untrustedBecause(
 ) -> UntrustedTree? {
   guard added.end == .exited(0) else {
     // one that a signal ended may have printed nothing
-    let said = added.text.isEmpty ? "git add ended with \(added.end)" : added.text
+    let said = added.text.isEmpty ? "git add ended with \(added.end.whatHappened)" : added.text
     return .notAdded(by: added.end, said: "git cannot add every file to the tree: \(said)")
   }
   if let inner = staged.first(where: { $0.hasPrefix("160000 ") }) {

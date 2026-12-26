@@ -12,21 +12,21 @@ package func answerOfSwiftPackage(_ words: [String], in folder: String) throws -
 /// `options` are the build's, the build system's among them: the list reads what that build made. `seconds` bound each
 /// of the two programs it runs.
 package func swiftTests(
-  package: String, options: [String] = [], stoppingAfter seconds: Int = programBound
+  package: String, options: [String] = [], stoppingAfter bound: Duration = programTimeBound
 )
   throws -> [String: Int]
 {
   // asked in the package's build folder, as the list after it needs that folder and waits for a build there itself
   let targets = try swiftTestTargets(
     description: try answer(
-      ["swift", "package", "describe", "--type", "json"], in: package, stoppingAfter: seconds))
+      ["swift", "package", "describe", "--type", "json"], in: package, stoppingAfter: bound))
   guard !targets.isEmpty else {
     throw Refused(
       "the package in \(package) has no test target: add one (.testTarget) to its Package.swift")
   }
   let counts = swiftTestsByTarget(
     list: try answer(
-      ["swift", "test", "list", "--skip-build"] + options, in: package, stoppingAfter: seconds))
+      ["swift", "test", "list", "--skip-build"] + options, in: package, stoppingAfter: bound))
   let empty = targets.filter { counts[$0.c99name] == nil }
   guard empty.isEmpty else {
     let named = empty.map { "\($0.name) (\($0.path))" }.joined(separator: ", ")
@@ -111,11 +111,11 @@ package func refuseSwiftTestsOtherThan(
   if end == .exited(0), swiftTestsPassed(output, counts: Array(counts.values)) { return }
   let runs = swiftTestRuns(in: output)
   let said: String
-  if end != .exited(0) || runs.contains(where: { !$0.passed }) {
-    let wanted = counts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }
-    said =
-      "swift test ended with \(end)\(end == .exited(0) ? " and a run failed" : ""): mend what failed, as each "
-      + "test target's tests were to run and pass, \(wanted.joined(separator: ", "))"
+  let aRunFailed = runs.contains { !$0.passed }
+  if end != .exited(0) || aRunFailed {
+    said = saidOfASwiftTest(
+      endedWith: end, but: end == .exited(0) ? " and a run failed" : "", aTestFailed: aRunFailed,
+      counts: counts)
   } else {
     var unmatched = runs.map(\.tests)
     var missed: [String] = []
@@ -141,6 +141,21 @@ package func refuseSwiftTestsOtherThan(
   let lines = [why(output), notPrinted()].filter { !$0.isEmpty }.joined(separator: "\n")
   throw Refused(
     failure(output, why: lines, said: said + named), end: end == .exited(0) ? nil : end)
+}
+
+/// How a refused `swift test` ended, `but` behind an end that is well, and what is to be mended. In a run that was stopped
+/// that is what `aTestFailed` knows to have failed, and else no test.
+func saidOfASwiftTest(
+  endedWith end: End, but: String, aTestFailed: Bool, counts: [String: Int]
+) -> String {
+  let wanted = counts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }
+    .joined(separator: ", ")
+  let whole = "as each test target's tests were to run and pass, \(wanted)"
+  if case .stoppedByThisProcess = end {
+    return
+      "swift test ended with \(end.whatHappenedInAStep(mend: nil, ifStopped: aTestFailed ? ["mend what failed"] : [])), \(whole)"
+  }
+  return "swift test ended with \(end.whatHappened)\(but): mend what failed, \(whole)"
 }
 
 /// Empty where each that started ended.
@@ -201,7 +216,7 @@ func saidOfTestsNotStarted(_ output: String, listed: [ListedSwiftTest], end: End
   let said =
     "\nthe tests listed that the output does not show started, \(left.count)\(byDisplayName): \(names)\(more)"
   // one past its bound was given the time to write all it held
-  if case .stopped = end { return said }
+  if case .stoppedByThisProcess = end { return said }
   return said
     + ". A test writes its lines to a file in blocks, so the last of them are lost when the run is ended: the one that "
     + "ended it may be among these"

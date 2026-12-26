@@ -213,7 +213,7 @@
       try run(
         ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
         errors: .ofThisProcess)
-      let (end, log) = try attempt(
+      let (end, log) = try attemptInOneLog(
         [
           "xcodebuild", "build", "-project", "Fixture.xcodeproj", "-scheme", "Tool",
           "-derivedDataPath",
@@ -221,14 +221,14 @@
         ], in: folder)
       #expect(end != .exited(0))
       #expect(
-        log.asOneLog.contains("error: initialization of immutable value 'unused' was never used"))
+        log.contains("error: initialization of immutable value 'unused' was never used"))
       for flag in [
         "-swift-version 6", "-warnings-as-errors", "-enable-upcoming-feature ExistentialAny",
         "-enable-upcoming-feature MemberImportVisibility",
         "-enable-upcoming-feature InternalImportsByDefault",
         "-strict-memory-safety",
       ] {
-        #expect(log.asOneLog.contains(flag), "\(flag)")
+        #expect(log.contains(flag), "\(flag)")
       }
     }
   }
@@ -297,13 +297,13 @@
       try #require(leftOut != ofTheSpec)
       try write(["LeftOut.xcscheme": leftOut], in: schemes)
       func xcodebuild(_ action: String, _ scheme: String, looks: Int) throws -> String {
-        let (end, log) = try attempt(
+        let (end, log) = try attemptInOneLog(
           [
             "xcodebuild", action, "-project", "Kite.xcodeproj", "-scheme", scheme, "-destination",
             "platform=macOS", "-derivedDataPath", "dd",
           ], in: folder, environment: .ofThisProcess(adding: ["TEST_RUNNER_LOOKS": "\(looks)"]))
-        try #require(end == .exited(0), "\(log.asOneLog)")
-        return log.asOneLog
+        try #require(end == .exited(0), "\(log)")
+        return log
       }
       _ = try xcodebuild("build-for-testing", "Spec", looks: 0)
       // one that waits for no other to begin is given a second, and one that waits for it a minute

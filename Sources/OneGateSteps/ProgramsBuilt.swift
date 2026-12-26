@@ -14,7 +14,7 @@ struct BuildForTests {
   func identifiersOfXcodesOwn() throws -> Set<String> {
     let words = ["xcode-select", "-p"]
     let xcode = try askingTheMachine {
-      try answer(words, environment: environment, stoppingAfter: secondsForAnAnswer)
+      try answer(words, environment: environment, stoppingAfter: .seconds(secondsForAnAnswer))
     }
     .trimmingCharacters(in: .newlines)
     func foldersIn(_ folder: String, _ below: String) throws -> [String] {

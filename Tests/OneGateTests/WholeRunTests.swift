@@ -26,20 +26,31 @@ private func ran(
   }
 }
 
-/// A first run that hung until its bound is not given as long again. A second one is told by how it ended, as each that
-/// did not end by itself.
+/// A first run that hung until its bound is not given as long again. A second one is told by how it ended, and kept by the
+/// same words as the first, as those of its end hold numbers of processes.
 @Test func theBoundIsNamedOfTheFirstRunAloneAndEndsTheWholeRun() throws {
-  let first = try ran([.stopped(after: 9)])
+  let first = try ran([.pastItsBound(of: 9)])
   #expect(first.began == 1)
-  #expect(first.run.end == .failed(at: "its bound of 9s, where it was ended"))
-  #expect(first.run.failures.map(\.told) == ["its bound of 9s, where it was ended"])
+  #expect(first.run.end == .failed(at: "its bound of 9 s, where it was ended"))
+  #expect(first.run.failures.map(\.told) == ["its bound of 9 s, where it was ended"])
 
   let second = try ran(
-    [.exited(1), .stopped(after: 9)], stopped: [.parts(["failed at p/a"])])
+    [
+      .exited(1),
+      .stoppedByThisProcess(
+        Stop(
+          after: .seconds(9), isKilled: true,
+          mayStillRun: MayStillRun(program: 7, groups: [.init(number: 7)]))),
+    ], stopped: [.parts(["failed at p/a"])])
   #expect(second.began == 2)
-  let ended = "no step it names, as it ended with \(End.stopped(after: 9))"
-  #expect(second.run.end == .failed(at: ended))
-  #expect(second.run.failures.map(\.told) == ["failed at p/a", ended])
+  #expect(second.run.end == first.run.end)
+  let told = second.run.failures.map(\.told)
+  #expect(told.first == "failed at p/a")
+  #expect(
+    told.last?.hasPrefix("no step it names, as it ended with its stop past its bound of 9 s: ")
+      == true,
+    "\(told)")
+  #expect(told.last?.contains("group 7 was still there ") == true, "\(told)")
 }
 
 /// What failed is compared with a later commit's by this, so it names neither the file nor the error.
@@ -292,9 +303,9 @@ private func ran(
 /// A run a signal, its bound or the machine ended says nothing sure of the commit, whichever of its two tries it was.
 @Test func aFailureIsTheCommitsWhereTheGateEndedByItselfAtEachTry() throws {
   for (ends, isTheCommits) in [
-    ([.exited(1), .exited(1)], true), ([.stopped(after: 9)], false),
+    ([.exited(1), .exited(1)], true), ([.pastItsBound(of: 9)], false),
     ([.signaled(SIGKILL), .exited(1)], false), ([.exited(1), .signaled(SIGKILL)], false),
-    ([.exited(1), .stopped(after: 9)], false), ([.exited(137), .exited(137)], false),
+    ([.exited(1), .pastItsBound(of: 9)], false), ([.exited(137), .exited(137)], false),
   ] as [([End], Bool)] {
     for stopped in [WhereAGateStopped.parts(["failed at p/a"]), .look(.standard)] {
       let run = try ran(ends, stopped: [stopped, stopped]).run

@@ -1,4 +1,5 @@
 import Foundation
+import OneGateFixtures
 import OneGateSteps
 import Testing
 
@@ -24,7 +25,7 @@ import Testing
   ] as [([Int32], EndOfATurn)] {
     for status in statuses { #expect(turn(.exited(status)) == end, "\(status)") }
   }
-  #expect(turn(.stopped(after: 1)) == .noEndCame)
+  #expect(turn(.pastItsBound(of: 1)) == .noEndCame)
   #expect(turn(.signaled(SIGKILL)) == .notBegun)
   #expect(EndOfAGivenReview(.exited(128 + SIGTERM)) == .endedThere(by: SIGTERM))
   #expect(EndOfAGivenReview(.exited(255)) == .failed(.exited(255)))

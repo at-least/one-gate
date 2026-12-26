@@ -227,12 +227,12 @@ func anExitTestThatWasNotRunIsToldByWhoseSandboxItWas(isInASandbox: Bool?, whose
         in: folder)
       try buildByTheStandard(options: ["-default-isolation", "MainActor"], in: folder)
       let direct = try answer(["\(folder)/main"])
-      let (end, said) = try attempt(
+      let (end, said) = try attemptInOneLog(
         ["sandbox-exec", "-p", "(version 1)(allow default)", "\(folder)/main"])
-      let isWithinOne = said.asOneLog.contains("sandbox_apply: Operation not permitted")
+      let isWithinOne = said.contains("sandbox_apply: Operation not permitted")
       #expect(isInASandbox() == isWithinOne)
       #expect(direct == "\(isWithinOne)")
-      if !isWithinOne { #expect(said.asOneLog == "true", "ended with \(end)") }
+      if !isWithinOne { #expect(said == "true", "ended with \(end)") }
     }
   }
 #else

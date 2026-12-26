@@ -45,7 +45,7 @@ package func refuseADetektThatMissesThePlant(
   }
   guard detektReportsThePlant(text) else {
     let said =
-      "detekt ended with \(end) without reporting both plants in \(plant), the println as ForbiddenMethodCall at "
+      "detekt ended with \(end.whatHappened) without reporting both plants in \(plant), the println as ForbiddenMethodCall at "
       + "4:5 and the Java platform type as HasPlatformType at 7:1: mend what the lines above say"
     throw Refused(failure(text, why: why(text), said: said))
   }
@@ -112,10 +112,10 @@ private func lineOfCompilerErrors(_ text: String) -> Substring? {
 /// Runs detekt's program, and again with `--debug` where its analysis could not resolve some lines, as it says which
 /// with that word alone, and much else.
 func attemptDetekt(_ words: [String]) throws -> (end: End, text: String) {
-  let (end, log) = try attempt(words)
-  if lineOfCompilerErrors(log.asOneLog) == nil { return (end, log.asOneLog) }
-  let (endOfTheSecond, whole) = try attempt(words + [detektDebug])
-  return (endOfTheSecond, whole.asOneLog)
+  let (end, log) = try attemptInOneLog(words)
+  if lineOfCompilerErrors(log) == nil { return (end, log) }
+  let (endOfTheSecond, whole) = try attemptInOneLog(words + [detektDebug])
+  return (endOfTheSecond, whole)
 }
 
 let detektDebug = "--debug"
@@ -150,7 +150,9 @@ func detektRunRefusal(end: End, text: String, linesByHand: String) -> String? {
     let lines = found.isEmpty ? why(text) : found.joined(separator: "\n")
     return failure(
       text, why: lines,
-      said: "detekt ended with \(end), reporting the lines above: mend each as its rule asks")
+      said:
+        "detekt ended with \(end.whatHappened), reporting the lines above: mend each as its rule asks"
+    )
   }
   return nil
 }

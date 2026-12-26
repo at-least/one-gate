@@ -77,9 +77,9 @@ func swiftVersion(
 func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> String {
   // its errors taken too, and dropped where it answers: the Swift of macOS writes its driver's version there, with no
   // newline, and the gate's own output would carry it
-  let (end, printed, errors) = try attemptWithErrorsApart(words)
+  let (end, printed, errors) = try attempt(words)
   guard end == .exited(0) else {
-    throw Refused("\(words.joined(separator: " ")) ended with \(end): \(errors)")
+    throw Refused("\(words.joined(separator: " ")) ended with \(end.whatHappened): \(errors)")
   }
   guard let version = try swiftVersion(in: printed, by: words.joined(separator: " ")) else {
     throw Refused(
@@ -93,7 +93,7 @@ func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> Str
 }
 
 /// The seconds git has to fetch or push a note.
-let networkBound = 120
+let networkBound: Duration = .seconds(120)
 
 /// A push that origin answered and whose ref it did not take, as one that moved since it was fetched or that a hook of its
 /// keeps: git push ends with 1 then, and with 128 where origin gave no answer.
@@ -146,12 +146,12 @@ extension Repository {
   /// Makes this clone's refs of the notes what origin holds now, one that origin does not have gone: those whose name
   /// begins with one of `beginnings`. They are named by a pattern, as a fetch of one ref that origin does not hold is refused.
   func fetchNotes(
-    _ beginnings: [String] = [notesFolder], stoppingAfter seconds: Int = networkBound
+    _ beginnings: [String] = [notesFolder], stoppingAfter bound: Duration = networkBound
   ) throws {
     try read(
       [
         "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", "--refmap=", "origin",
-      ] + beginnings.map { "+\($0)*:\($0)*" }, stoppingAfter: seconds)
+      ] + beginnings.map { "+\($0)*:\($0)*" }, stoppingAfter: bound)
   }
 
   /// Origin's folder, where it is one of this machine and no address.
@@ -219,7 +219,7 @@ extension Repository {
 }
 
 /// Seconds that git is given to delete a ref, one small file, for whose lock it waits `refLockWaitedFor` at the most.
-private let refDeletedWithin = 60
+private let refDeletedWithin: Duration = .seconds(60)
 
 /// Deletes the ref a note was built in once it is pushed or given up, and says where it is left (`tellOfWhatIsLeft`). Git
 /// refuses none that was never written.
@@ -246,7 +246,7 @@ struct FilesAsARunBegan {
   /// `last` is the look the run ended with, nil where it had none. Where git cannot be trusted with the files that is said,
   /// as none is compared. Nothing is said after a signal, whose own line is the last.
   func sayWhichChanged(asOf last: LookAtTheFiles? = nil, _ say: (Line) -> Void) {
-    if isInterrupted { return }
+    if interruptingSignal != nil { return }
     let notTold = "gate: whether files changed while it ran is not known, as"
     if let untrusted = look.untrustedBecause { return say(.passed("\(notTold) \(untrusted)")) }
     do {
@@ -258,7 +258,7 @@ struct FilesAsARunBegan {
           "gate: files changed while it ran, so what it says is of no one tree: "
             + (try repository.changesSaid(from: look.id, to: now)).joined(separator: ", ")))
     } catch {
-      if isInterrupted { return }
+      if interruptingSignal != nil { return }
       say(.passed("\(notTold) git gives no answer: \(error)"))
     }
   }
@@ -406,7 +406,7 @@ private func runAll(
       do {
         try keepShipped(shipped, of: repository, tree: tree, entry: entry, say: say)
       } catch {
-        if isInterrupted { throw error }
+        if interruptingSignal != nil { throw error }
         if try haveChanged(shipped, in: repository, say: say) {
           sayToTheStarter(.afterItsLastPart(.shippedFilesChanged), say: say)
         }
@@ -431,7 +431,7 @@ private func runAll(
     tellOfTheRecord("every part, for the tree \(tree)")
   } catch {
     // a signal is no failure to record: the gate ends with it
-    if isInterrupted { throw error }
+    if interruptingSignal != nil { throw error }
     say(
       .passed(
         "gate: the pass is recorded for no tree, as recording it failed: \(error)"
@@ -541,7 +541,7 @@ private func haveChanged(
       try sha256(ofWhatIsLeftOf: file.path, in: repository.root) != file.sha256
     }
   } catch {
-    if isInterrupted { throw error }
+    if interruptingSignal != nil { throw error }
     say(
       .failed(
         "gate: what is left of the files shipped cannot be read, so whether a later part wrote them is not known: \(error)"
@@ -580,7 +580,7 @@ private func keep(_ passes: StepPasses, say: (Line) -> Void) -> LookAtTheFiles? 
   do {
     return try passes.record()
   } catch {
-    if !isInterrupted {
+    if interruptingSignal == nil {
       say(
         .passed(
           "gate: how a step ended is not recorded, so one that passed runs again, and one that failed may be skipped by a "
@@ -718,7 +718,7 @@ private func lookForPassesFetchingNotes(
     of: names, on: toolchain, servingEach: kinds, with: tools)
   guard try repository.mayHaveANewerPass(than: known.servingEachStep) else { return known }
   do {
-    try repository.fetchNotes(stoppingAfter: 20)
+    try repository.fetchNotes(stoppingAfter: .seconds(20))
   } catch {
     try refuseIfInterrupted()
     say(

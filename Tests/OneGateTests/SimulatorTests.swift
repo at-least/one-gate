@@ -206,7 +206,7 @@ func gateSimulatorRefusesWordsItCannotTakeBeforeItMakesOne(words: [String], says
 @Test(
   arguments: [
     (.exited(0), true), (.exited(22), true), (.signaled(SIGKILL), false),
-    (.stopped(after: 180), false), (nil, false),
+    (.pastItsBound(of: 180), false), (nil, false),
   ] as [(End?, Bool)])
 func aSimctlThatWasEndedGaveNoAnswer(end: End?, isAnswer: Bool) {
   #expect(isAnAnswer(end) == isAnswer)

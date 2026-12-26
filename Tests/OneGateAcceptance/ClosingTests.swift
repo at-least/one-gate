@@ -63,14 +63,14 @@ private func findings(_ numbers: ClosedRange<Int>) -> [String: String] {
   let files = Dictionary(
     uniqueKeysWithValues: ids.enumerated().map { ("\($1).md", finding($0 + 1)) })
   try withAReviewedRepository(findings: files) { reviewed in
-    let (end, printed) = try attempt(
+    let (end, printed) = try attemptInOneLog(
       [
         // by the shell, as the call takes its ids side by side
         "sh", "-c",
         "exec \"$0\" review close $(seq -f \(prefix)%.0f 1 \(count)) not-taken-up 'the port stands' still",
         try besideTheTests("one-gate"),
       ], in: reviewed.checkout, environment: .ofThisProcess(adding: reviewed.environment))
-    let text = printed.asOneLog
+    let text = printed
     #expect(end == .exited(0), "\(text)")
     #expect(
       text.contains("closed \(count) findings of kite as not-taken-up, pushed to "), "\(text)")

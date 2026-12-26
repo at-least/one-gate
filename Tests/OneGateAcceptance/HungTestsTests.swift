@@ -34,15 +34,22 @@
         """
       try write(["hangs": hangs], in: folder)
       try makeExecutable("\(folder)/hangs")
-      let (end, text) = try attempt(
+      let (end, text) = try attemptInOneLog(
         [
           try besideTheTests("interrupted-gate"), "ends-hung-tests", "\(folder)/hangs",
           "\(folder)/output",
         ]
-          + more, in: folder, stoppingAfter: secondsUntilATestGivesUp)
-      try work(end, text.asOneLog)
+          + more, in: folder, stoppingAfter: .seconds(secondsUntilATestGivesUp))
+      try work(end, text)
       output(try String(contentsOfFile: "\(folder)/output", encoding: .utf8))
     }
+  }
+
+  /// With its mend.
+  private func timesTheCauseIsSaid(in text: String) -> Int {
+    let causes = text.components(separatedBy: "(no file was left to open)").count - 1
+    let mends = text.components(separatedBy: "ulimit -n").count - 1
+    return max(causes, mends)
   }
 
   /// The processes cannot be read then, so what the run started may still run: that is said beside its output, which is
@@ -52,10 +59,11 @@
       #expect(end == .exited(0), "\(text)")
       #expect(text.contains("printed: the last line before it hung\n"), "\(text)")
       #expect(text.contains("seen: no stack was printed as it hung: "), "\(text)")
-      #expect(text.contains("what it had started in groups of its own may still run, "), "\(text)")
+      #expect(text.contains(" had started may still run, which is not known, as "), "\(text)")
       #expect(text.contains("look for it with ps "), "\(text)")
       #expect(
         text.contains("\nwhether they were still being printed is not known, as "), "\(text)")
+      #expect(timesTheCauseIsSaid(in: text) == 1, "\(text)")
     }
   }
 
@@ -133,9 +141,13 @@
     try endedWithNoFileLeft("unnamed") { end, text in
       #expect(end == .exited(0), "\(text)")
       #expect(text.contains("printed: the last line before it hung\n"), "\(text)")
-      #expect(text.contains("seen: no stack was read as it hung, as what the program "), "\(text)")
-      #expect(text.contains(" had started cannot be named, "), "\(text)")
-      #expect(text.contains("what it had started in groups of its own may still run, "), "\(text)")
+      #expect(
+        text.contains(
+          "seen: no stack was read as it hung, as the system's processes could not be read, for the cause told below"
+        ),
+        "\(text)")
+      #expect(timesTheCauseIsSaid(in: text) == 1, "\(text)")
+      #expect(text.contains(" had started may still run, which is not known, as "), "\(text)")
       #expect(!text.contains("no process of its tests was running"), "\(text)")
     }
   }
@@ -157,17 +169,17 @@
       try write(["silent": silent], in: folder)
       try makeExecutable("\(folder)/silent")
       // whose own temporary folder is left, as it can open none to delete it
-      let (end, text) = try attempt(
+      let (end, text) = try attemptInOneLog(
         [
           try besideTheTests("interrupted-gate"), "ends-a-silent-run", "\(folder)/silent",
           "\(folder)/file",
         ], in: folder, environment: .ofThisProcess(adding: ["TMPDIR": folder]),
-        stoppingAfter: secondsUntilATestGivesUp)
-      #expect(end == .exited(1), "\(text.asOneLog)")
-      #expect(text.asOneLog.contains("the last line before it hung\n"), "\(text.asOneLog)")
+        stoppingAfter: .seconds(secondsUntilATestGivesUp))
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("the last line before it hung\n"), "\(text)")
       #expect(
-        text.asOneLog.contains(" printed nothing for 5 s after these lines"), "\(text.asOneLog)")
-      #expect(text.asOneLog.contains("\nno stack was read as it hung, as "), "\(text.asOneLog)")
+        text.contains(" printed nothing for 5 s after these lines"), "\(text)")
+      #expect(text.contains("\nno stack was read as it hung, as "), "\(text)")
     }
   }
 

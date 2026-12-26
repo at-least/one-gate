@@ -67,7 +67,7 @@ enum PointsOfAReview {
 private func endedByItself(_ end: End) -> Bool {
   switch end {
   case .exited(let status): status <= 128
-  case .signaled, .stopped: false
+  case .signaled, .stoppedByThisProcess: false
   }
 }
 
@@ -109,10 +109,10 @@ func reviewEnd(
     stream.suffix(3).contains { $0.contains(quotaSpent) }
   }
   if endedByItself(ended), saysSo { return .quotaSpent }
-  guard ended == .exited(0) else { return .failed("the reviewer ended with \(ended)") }
+  guard ended == .exited(0) else { return .failed("the reviewer ended with \(ended.whatHappened)") }
   guard !last.isEmpty else {
     return .failed(
-      "the reviewer ended with \(ended) and wrote nothing on standard output, where its answer is read"
+      "the reviewer ended with \(ended.whatHappened) and wrote nothing on standard output, where its answer is read"
         + (errors.isEmpty
           ? ", nor on standard error" : ": what it wrote is on standard error alone"))
   }
@@ -247,7 +247,7 @@ func answerOnAPlan(
     case .points(let points):
       do {
         guard try note(end) else { return nil }
-      } catch  where isInterrupted && points > 0 {
+      } catch  where interruptingSignal != nil && points > 0 {
         throw PointsNotTold(
           description:
             "whether the review is noted is not known, as a signal ended that, and its points were not told: send "
@@ -762,7 +762,7 @@ private func appendNoteWithTheRefsHeld(
   func written() throws -> String { try answer(git(["rev-parse", writing]), in: root) }
   /// The commit of origin's ref, which `writing` is made, nil where origin has no such ref.
   func takeOrigins() throws -> String? {
-    _ = try attempt(gitThatWritesRefs(["update-ref", "-d", writing]), in: root)
+    _ = try attemptInOneLog(gitThatWritesRefs(["update-ref", "-d", writing]), in: root)
     let there = try answer(
       git(["ls-remote", "origin", ref]), in: root, stoppingAfter: networkBound)
     if there.isEmpty { return nil }
@@ -797,13 +797,13 @@ private func appendNoteWithTheRefsHeld(
         ]), in: root)
     }
     let its = try written()
-    let pushed = try attempt(
+    let pushed = try attemptInOneLog(
       git(["push", "--quiet", "origin", "\(writing):\(ref)"]), in: root,
       stoppingAfter: networkBound)
     if pushed.end == .exited(0) { return true }
     try refuseIfInterrupted()
-    let words = pushed.text.asOneLog
-    let ended = "ended with \(pushed.end): \(why(words))"
+    let words = pushed.log
+    let ended = "ended with \(pushed.end.whatHappened): \(why(words))"
     let said = "the note \(lines[0]) was not pushed to origin's \(ref): git push \(ended)"
     let answered = file.map { "; the review's answer is \($0)" } ?? ""
     let now: String?

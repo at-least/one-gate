@@ -326,6 +326,20 @@ private func refusal(
   #expect(try judged(ofTwoTargets, output: another).tests == [])
 }
 
+/// What failed before it was stopped is to be mended too, and else no test is said to have failed.
+@Test func aRunStoppedAtItsBoundNamesTheKeyThatGivesItLongerAndWhatFailedOnlyWhereATestDid() throws
+{
+  let hung = refusal([begun] + passes("a()"), end: .pastItsBound(of: 1))
+  #expect(
+    hung.contains(", or give it longer (\"stops-after\"), as each test target's tests were to run"),
+    "\(hung)")
+  #expect(!hung.contains("mend what failed"), "\(hung)")
+  let failed = refusal([begun, try issue("a()", at: 5, ["the kite"])], end: .pastItsBound(of: 1))
+  #expect(
+    failed.contains(", or give it longer (\"stops-after\"); mend what failed, as each"),
+    "\(failed)")
+}
+
 /// A stream that is cut has no count of a run that passed, and the line says which source has.
 @Test func aCutEventStreamLeavesTheCountToTheOutputAndSaysSo() throws {
   let whole = """

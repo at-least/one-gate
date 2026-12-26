@@ -54,6 +54,13 @@ func pointersAstray(in text: String, root: URL) -> [String] {
   #expect(pointersAstray(in: text, root: root) == [])
 }
 
+/// The run that a unit stops says how its gate ended once that is over, by the longest that may take.
+@Test func theTimeAUnitGivesAnUnattendedRunIsTheLongestThatTheEndOfItsGateTakes() throws {
+  let longest = try Running.mostTimeToEnd(endingWithin: graceOfAGate)
+  #expect(
+    try readme().contains("the unit waits longer than \(longest.inSeconds)\nbefore it kills it"))
+}
+
 /// A name moved or renamed leaves the README's pointer naming nothing, which is told with its line.
 @Test func aPointerToANameNoLongerThereIsTold() {
   let text =
@@ -518,9 +525,9 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     try git(["remote", "add", "origin", "\(folder)/../origin.git"], in: folder)
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     func push(_ words: String...) throws -> (end: End, text: String) {
-      let ran = try attempt(
+      let ran = try attemptInOneLog(
         ["env", "PATH=\(bin):\(path)", "git", "push", "origin"] + words, in: folder)
-      return (ran.end, ran.text.asOneLog)
+      return (ran.end, ran.log)
     }
     let first = try push("main")
     #expect(first.end == .exited(0), "\(first)")
@@ -548,12 +555,12 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     #expect(hidden.text.contains(" key: a.txt:1: a GitHub token\n"), "\(hidden)")
     // a commit that is not here, as git push itself gives none: git rev-list fails, and nothing is taken for its list
     let absent = String(repeating: "1234567890", count: 4)
-    let notListed = try attempt(
+    let notListed = try attemptInOneLog(
       [
         "sh", "-c", "echo refs/heads/main \(absent) refs/heads/main 0 | exec \"$@\"", "sh", "env",
         "PATH=\(bin):\(path)", ".git/hooks/pre-push", "origin", "../origin.git",
       ], in: folder)
-    #expect(notListed.end == .exited(128), "\(notListed.text.asOneLog)")
-    #expect(!notListed.text.asOneLog.contains(itsLine), "\(notListed.text.asOneLog)")
+    #expect(notListed.end == .exited(128), "\(notListed.log)")
+    #expect(!notListed.log.contains(itsLine), "\(notListed.log)")
   }
 }

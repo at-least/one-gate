@@ -37,7 +37,7 @@ private let files = [
 @Test func theProgramSkipsAStepThatPassedUnderTheSameCountsAndRunsItWhereOneWasRaised() throws {
   try inRepository(files) { folder in
     let first = try oneGate("test", in: folder)
-    try #require(first.end == .exited(0), "\(first.text.asOneLog)")
+    try #require(first.end == .exited(0), "\(first.log)")
     let git = try gitAnswer(["rev-parse", "--path-format=absolute", "--git-dir"], in: folder)
     let records = ["unit", "more"].map { "\(git)/gate-records/steps/src/\($0)" }
     let kept = try records.map { try String(contentsOfFile: $0, encoding: .utf8) }
@@ -48,8 +48,8 @@ private let files = [
           toFile: record, atomically: true, encoding: .utf8)
       }
       let run = try oneGate("test", in: folder)
-      #expect(run.end == .exited(0), "\(run.text.asOneLog)")
-      return run.text.asOneLog
+      #expect(run.end == .exited(0), "\(run.log)")
+      return run.log
     }
 
     let same = try ran()
@@ -76,7 +76,7 @@ private let files = [
   try inRepository(files) { origin in
     let all = try oneGate(
       "test", "--all", in: origin, environment: ["ONE_GATE_CONTAINER": "a test"])
-    try #require(all.end == .exited(0), "\(all.text.asOneLog)")
+    try #require(all.end == .exited(0), "\(all.log)")
     let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: origin)
     let head = try gitAnswer(["rev-parse", "HEAD"], in: origin).prefix(12)
     let records = try gitAnswer(
@@ -98,8 +98,8 @@ private let files = [
       try git(["clone", "--quiet", origin, clone], in: origin)
       try write(files, in: clone)
       let run = try oneGate("test", in: clone)
-      #expect(run.end == .exited(0), "\(run.text.asOneLog)")
-      return run.text.asOneLog
+      #expect(run.end == .exited(0), "\(run.log)")
+      return run.log
     }
 
     let same = try ran("same", noted: asOfBefore(pass))

@@ -26,7 +26,7 @@ let reviewNotesFetched = "refs/notes/one-gate-commit-review/"
 /// Origin's notes are fetched only when a plan holds back a change, so a run with nothing unpublished (on GitHub, or of
 /// a commit `one-gate due` named) touches no network. Where origin's branch is not fetched the check says so and passes.
 package func refuseWorkOnPlansNotReviewed(
-  repository: String, fetchBound: Int = networkBound, say: (Line) -> Void
+  repository: String, fetchBound: Duration = networkBound, say: (Line) -> Void
 ) throws {
   guard let commits = try unpublishedCommits(repository: repository),
     let published = try publishedBranch(of: repository)
@@ -270,7 +270,7 @@ private struct NotesOfOrigin {
   /// Nil where they were fetched.
   let whyNotFetched: String?
 
-  init(fetchedInto repository: String, bound: Int, say: (Line) -> Void) throws {
+  init(fetchedInto repository: String, bound: Duration, say: (Line) -> Void) throws {
     do {
       try fetchReviewNotes(repository: repository, bound: bound, say: say)
       whyNotFetched = nil
@@ -315,9 +315,9 @@ func gitThatWritesRefs(_ words: [String]) -> [String] {
 
 /// Origin's review notes fetched into `reviewNotesFetched`, refused with what git said where they are not. The flags and
 /// bound are fetchNotes's, as for origin's gate notes.
-func fetchReviewNotes(repository: String, bound: Int, say: (Line) -> Void) throws {
+func fetchReviewNotes(repository: String, bound: Duration, say: (Line) -> Void) throws {
   let (end, said) = try holdingTheRefsOfReviews(of: repository, say: say) {
-    try attempt(
+    try attemptInOneLog(
       gitThatWritesRefs(
         [
           "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", "--refmap=",
@@ -327,7 +327,8 @@ func fetchReviewNotes(repository: String, bound: Int, say: (Line) -> Void) throw
   guard end == .exited(0) else {
     throw FetchOfOriginFailed(
       Refused(
-        "origin's notes were not fetched, git fetch ended with \(end): \(said.asOneLog)", end: end))
+        "origin's notes were not fetched, git fetch ended with \(end.whatHappened): \(said)",
+        end: end))
   }
 }
 

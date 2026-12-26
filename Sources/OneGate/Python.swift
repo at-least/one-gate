@@ -134,8 +134,8 @@ private func findingsOfRuff(
     started + ["check", "--config", configuration, "--no-cache", "--quiet", "--output-format=json"]
     + options
   return try portions(of: files.map(asAPath), after: words).flatMap { some in
-    let (end, output, errors) = try attemptWithErrorsApart(
-      words + some, in: repository, stoppingAfter: programBound)
+    let (end, output, errors) = try attempt(
+      words + some, in: repository, stoppingAfter: programTimeBound)
     try refuseARunThatDidNotRead(
       "ruff", (end, errors), files: some.count, openAtOnce: try openFilesAllowed())
     guard
@@ -143,7 +143,8 @@ private func findingsOfRuff(
       end == .exited(findings.isEmpty ? 0 : 1)
     else {
       throw Refused(
-        "\(output)\n\(errors)\nruff ended with \(end) and no finding it reports as JSON")
+        "\(output)\n\(errors)\nruff ended with \(end.whatHappened) and no finding it reports as JSON"
+      )
     }
     return findings.map { finding in
       var finding = finding
@@ -310,7 +311,7 @@ private func basedpyright(
   for check in pyrightChecksLeftOut { configuration[check] = "none" }
   let file = "\(scratch)/pyrightconfig.json"
   try JSONSerialization.data(withJSONObject: configuration).write(to: URL(fileURLWithPath: file))
-  let (end, output, errors) = try attemptWithErrorsApart(
+  let (end, output, errors) = try attempt(
     [
       "node", try PinnedTool.basedpyright.fetched(), "--project", file, "--outputjson",
       "--warnings",
@@ -320,7 +321,8 @@ private func basedpyright(
     !report.generalDiagnostics.isEmpty || end == .exited(0)
   else {
     throw Refused(
-      "\(output)\n\(errors)\nbasedpyright ended with \(end) and no finding it reports as JSON")
+      "\(output)\n\(errors)\nbasedpyright ended with \(end.whatHappened) and no finding it reports as JSON"
+    )
   }
   guard report.summary.filesAnalyzed >= files.count else {
     throw Refused(
@@ -405,29 +407,30 @@ private func installPythonPackages(ofLockIn lock: String, repository: String) th
   let sync = ["uv", "sync", "--locked", "--all-packages", "--all-groups", "--no-install-workspace"]
   if FileManager.default.fileExists(atPath: "\(folder)/.venv") {
     // packages beside the lock's are the writer's, an extra's or the project itself
-    let (end, output) = try attempt(
+    let (end, output) = try attemptInOneLog(
       uv + sync + ["--inexact", "--check"], in: folder, environment: environment)
     if end == .exited(0) { return }
     let install = "\(sync.joined(separator: " ")) --inexact in \(place)"
     // uv sync says the same of a lock to make again and of a package that is not there
-    let (lockEnd, lockSaid) = try attempt(
+    let (lockEnd, lockSaid) = try attemptInOneLog(
       uv + ["uv", "lock", "--check"], in: folder, environment: environment)
     switch lockEnd {
     case .exited(0):
       throw Refused(
-        "\(output.asOneLog)\n\(named).venv lacks what \(named)uv.lock names, which is what its pyproject.toml asks for: run "
+        "\(output)\n\(named).venv lacks what \(named)uv.lock names, which is what its pyproject.toml asks for: run "
           + install)
     case .exited(1):
       throw Refused(
-        "\(lockSaid.asOneLog)\n\(named)uv.lock is not what its pyproject.toml asks for: run uv lock and then \(install)"
+        "\(lockSaid)\n\(named)uv.lock is not what its pyproject.toml asks for: run uv lock and then \(install)"
       )
     default:
       throw Refused(
-        "\(lockSaid.asOneLog)\nwhether \(named).venv is what \(named)uv.lock names is not known, as uv lock --check ended with "
-          + "\(lockEnd): mend what uv says above, in \(place)")
+        "\(lockSaid)\nwhether \(named).venv is what \(named)uv.lock names is not known, as uv lock --check ended with "
+          + "\(lockEnd.whatHappened): mend what uv says above, in \(place)")
     }
   }
-  guard try attempt(git(["check-ignore", "--quiet", ".venv/a"]), in: folder).end == .exited(0)
+  guard
+    try attemptInOneLog(git(["check-ignore", "--quiet", ".venv/a"]), in: folder).end == .exited(0)
   else {
     throw Refused(
       "\(named).venv is not in .gitignore: add .venv/ there, as the gate installs the packages whose types it reads"
@@ -474,7 +477,7 @@ func layOutPython(_ files: [String], repository: String) throws {
       if run.end == .exited(0) {
         laidOut = sorted
       } else {
-        said.append("\(run.text)\nruff ended with \(run.end)")
+        said.append("\(run.text)\nruff ended with \(run.end.whatHappened)")
         let named = filesNamed(by: run.text, among: sorted)
         let leftOut = Set(named.joined())
         laidOut = sorted.filter { !leftOut.contains($0) }
@@ -567,13 +570,13 @@ private func refusalToSort(
       ]
     let end = try Running(
       whole, in: repository, input: copy, output: .file(printed), errors: .file(errors)
-    ).wait(stoppingAfter: programBound)
+    ).wait(stoppingAfter: programTimeBound)
     let said = try OneGate.printed(by: whole, to: errors, whichEndedWith: end)
     try refuseARunThatDidNotRead(
       "ruff on \(file)", (end, said), files: 1, openAtOnce: openAtOnce)
     // with 1 it has printed the file with what it could mend, and the rest is told of the file already
     guard end == .exited(0) || end == .exited(1) else {
-      return [said, "ruff on \(file) ended with \(end)"].filter { !$0.isEmpty }
+      return [said, "ruff on \(file) ended with \(end.whatHappened)"].filter { !$0.isEmpty }
         .joined(separator: "\n")
     }
     try FileManager.default.removeItem(atPath: copy)

@@ -7,14 +7,15 @@ import Testing
 
 /// What `reading` makes of the lines that a git of the shell's lines `script` prints, each given to `isRead` first.
 private func lines(
-  of script: String, stoppingAfter seconds: Int = 600, clock: @escaping ClockOfBounds = { .now },
+  of script: String, stoppingAfter bound: Duration = .seconds(600),
+  clock: @escaping ClockOfBounds = { .now },
   isRead: (String) throws -> Void = { _ in }
 ) throws -> [String] {
   try inFolder { folder in
     let git = "\(folder)/git"
     try Data("#!/bin/sh\n\(script)\n".utf8).write(to: URL(fileURLWithPath: git))
     try makeExecutable(git)
-    return try reading(whatIsPrintedBy: [git], in: folder, stoppingAfter: seconds, clock: clock) {
+    return try reading(whatIsPrintedBy: [git], in: folder, stoppingAfter: bound, clock: clock) {
       bytes in
       var lines: [String] = []
       while let line = try bytes.part(endedBy: UInt8(ascii: "\n")) {
@@ -30,9 +31,9 @@ private func lines(
 @Test(arguments: ["", "echo a line; "])
 func aProgramThatSaysNothingMoreIsStoppedAtItsBoundWhileItsOutputIsRead(first: String) throws {
   let refused = try #require(throws: Refused.self) {
-    try lines(of: "\(first)exec sleep 900", stoppingAfter: 1)
+    try lines(of: "\(first)exec sleep 900", stoppingAfter: .seconds(1))
   }
-  #expect(refused.end == .stopped(after: 1), "\(refused)")
+  #expect(refused.end == .pastItsBound(of: 1), "\(refused)")
 }
 
 /// What it prints is read to the bound, whether its reader takes it or gave up at the first line.
@@ -40,14 +41,14 @@ func aProgramThatSaysNothingMoreIsStoppedAtItsBoundWhileItsOutputIsRead(first: S
 func aProgramThatPrintsOnAndOnIsStoppedAtItsBound(readerGivesUp: Bool) throws {
   let refused = try #require(throws: Refused.self) {
     try inFolder { folder in
-      try reading(whatIsPrintedBy: ["yes"], in: folder, stoppingAfter: 1) { bytes in
+      try reading(whatIsPrintedBy: ["yes"], in: folder, stoppingAfter: .seconds(1)) { bytes in
         while let line = try bytes.part(endedBy: UInt8(ascii: "\n")) {
           if readerGivesUp { throw Refused("not to be read: \(line)") }
         }
       }
     }
   }
-  #expect(refused.end == .stopped(after: 1), "\(refused)")
+  #expect(refused.end == .pastItsBound(of: 1), "\(refused)")
 }
 
 /// The pipe stands open until the program has ended: closed at the bound, before that, a program that writes then is ended by
@@ -60,12 +61,12 @@ func aProgramThatPrintsOnAndOnIsStoppedAtItsBound(readerGivesUp: Bool) throws {
     let refused = try #require(throws: Refused.self) {
       try lines(
         of: "trap 'echo b && echo went >\(folder)/written; exit 0' TERM\n"
-          + ": >\(folder)/set; echo a; while :; do sleep 0.1; done", stoppingAfter: 60,
+          + ": >\(folder)/set; echo a; while :; do sleep 0.1; done", stoppingAfter: .seconds(60),
         clock: {
           FileManager.default.fileExists(atPath: "\(folder)/set") ? start + .seconds(120) : start
         })
     }
-    #expect(refused.end == .stopped(after: 60), "\(refused)")
+    #expect(refused.end == .pastItsBound(of: 60), "\(refused)")
     #expect(FileManager.default.fileExists(atPath: "\(folder)/written"))
   }
 }

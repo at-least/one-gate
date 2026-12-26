@@ -212,7 +212,7 @@ private func run(
     saying: more
   ) { folder, state in
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [
         // by env, as no program is started with the variable by its starter's environment
         "env", "ONE_GATE_STOPPED=\(state)/stopped",
@@ -223,10 +223,10 @@ private func run(
       environment: .ofThisProcess(adding: [
         // by which Foundation finds the home on macOS, and by no HOME
         "PATH": "\(state):\(path)", "HOME": "\(state)/home", "CFFIXED_USER_HOME": "\(state)/home",
-      ]), stoppingAfter: secondsUntilATestGivesUp)
-    let record = text.asOneLog.firstMatch(of: /\(the run's whole record: ([^)]+)\)/)?.output.1
+      ]), stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    let record = text.firstMatch(of: /\(the run's whole record: ([^)]+)\)/)?.output.1
     return Ran(
-      end: end, text: text.asOneLog, reports: "\(state)/reports",
+      end: end, text: text, reports: "\(state)/reports",
       asked: try String(contentsOfFile: "\(state)/asked", encoding: .utf8),
       logAsked: try String(contentsOfFile: "\(state)/log-asked", encoding: .utf8),
       exports: try String(contentsOfFile: "\(state)/exported", encoding: .utf8)
@@ -248,6 +248,18 @@ private func run(
     ), "\(ran.text)")
   #expect(try #require(Int(line.1)) >= 2)
   #expect(try #require(Int(line.2)) >= 1)
+}
+
+/// Its build is stopped at the bound, or its tests are: no test need have failed.
+@Test(arguments: [("build-does", 1), ("run-does", 20)])
+func aStepOfXcodesTestsStoppedAtItsBoundNamesTheKeyThatGivesItLonger(
+  hangs: String, seconds: Int
+) throws {
+  let ran = try run([hangs: "sleep 900"], saying: #", "stops-after": \#(seconds)"#)
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.text.contains("ended with its stop past its bound of \(seconds) s"), "\(ran.text)")
+  #expect(ran.text.contains(", or give it longer (\"stops-after\")"), "\(ran.text)")
+  #expect(!ran.text.contains("mend what the lines above say"), "\(ran.text)")
 }
 
 /// The run has the test picked alone, by its name in the list of the build, and passes though the other did not run.
@@ -274,7 +286,7 @@ private func run(
 
 /// Whether a report is being written says when their folder may be read, and nothing of the tests.
 @Test(arguments: [
-  ("exec sleep 900", 3, "it ended with its stop past its bound of 3 s, "),
+  ("exec sleep 900", 3, "it ended with its stop past its bound of 3 s: "),
   (
     "echo 'no such\nlist' >&2; exit 3", secondsUntilATestGivesUp,
     "it ended with exit status 3: no such list): "
@@ -1793,15 +1805,15 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
       ]
     ) { folder, state in
       let path = try #require(ProcessInfo.processInfo.environment["PATH"])
-      let crashed = try attempt(
+      let crashed = try attemptInOneLog(
         [try besideTheTests("one-gate"), "test", "p"], in: folder,
         environment: .ofThisProcess(
           adding: ["PATH": "\(state):\(path)"], leavingOut: ["CFFIXED_USER_HOME"]))
-      #expect(crashed.end == .exited(1), "\(crashed.text.asOneLog)")
+      #expect(crashed.end == .exited(1), "\(crashed.log)")
       #expect(
-        crashed.text.asOneLog.contains(
+        crashed.log.contains(
           "every test passed, but what this run built crashed since they began: "),
-        "\(crashed.text.asOneLog)")
+        "\(crashed.log)")
       let printed = try String(contentsOfFile: "\(state)/uuid", encoding: .utf8)
       let uuid = try #require(printed.wholeMatch(of: /([0-9a-f-]{36})\n/), "\(printed)")
       let all = try reportsThere(of: crasher, in: folderOfReports)
@@ -1825,13 +1837,13 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
         for no report has it in /Library/Logs/DiagnosticReports
         """)
       #expect(
-        crashed.text.asOneLog.contains(
+        crashed.log.contains(
           "report of it: \(crasher) (\(reports.joined(separator: ", "))); a process that held tests crashed as it exited"
         ),
-        "\(crashed.text.asOneLog)")
+        "\(crashed.log)")
       // and macOS's log, asked by the gate's own words, tells of it by its number and names that report
       #expect(
-        !crashed.text.asOneLog.contains("macOS's log cannot be read"), "\(crashed.text.asOneLog)")
+        !crashed.log.contains("macOS's log cannot be read"), "\(crashed.log)")
       let number = try String(contentsOfFile: "\(state)/number", encoding: .utf8)
         .trimmingCharacters(in: .newlines)
       #expect(

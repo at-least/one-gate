@@ -20,7 +20,7 @@ import Testing
     #expect(
       gradleRefusal(words)?.contains("start it by \"run\": [\"one-gate\", \"gradle\"") == true,
       "\(words)")
-    #expect(throws: Refused.self) { try attempt(words) }
+    #expect(throws: Refused.self) { try attemptInOneLog(words) }
   }
   #expect(gradleRefusal(ours) == nil)
   // a word that names gradlew is no start of it
@@ -74,7 +74,7 @@ import Testing
   @Test func theInitScriptIsWrittenAsGradleIsStarted() throws {
     let script = gradle([])[2]
     try? FileManager.default.removeItem(atPath: script)
-    let (end, _) = try attempt(["test", "-f", script])
+    let (end, _) = try attemptInOneLog(["test", "-f", script])
     #expect(end == .exited(0))
   }
 

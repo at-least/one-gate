@@ -832,7 +832,7 @@ package func rewriteToTheStandard(
   } catch {
     let files = changed()
     if !files.isEmpty { say(.passed(whatChanged(files))) }
-    if !notAsked.isEmpty, !isInterrupted {
+    if !notAsked.isEmpty, interruptingSignal == nil {
       say(
         .passed(
           "gate: not asked what the layout leaves to be mended by hand, as the layout before it was refused: "

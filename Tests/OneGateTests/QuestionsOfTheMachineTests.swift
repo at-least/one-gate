@@ -23,7 +23,7 @@ func aQuestionWithNoAnswerInItsTimeIsSaidToBeOfABusyMachineByItsLoadAlone(
   mean: Double?, processors: Int, said: String
 ) {
   let load = LoadOfTheMachine(mean: mean, processors: processors)
-  #expect(saidOfTheLoad(where: .stopped(after: 600), load: load) == "; \(said)")
+  #expect(saidOfTheLoad(where: .pastItsBound(of: 600), load: load) == "; \(said)")
   for end in [nil, .exited(0), .exited(1), .signaled(9)] as [End?] {
     #expect(saidOfTheLoad(where: end, load: load).isEmpty)
   }
@@ -37,9 +37,9 @@ func aQuestionWithNoAnswerInItsTimeIsSaidToBeOfABusyMachineByItsLoadAlone(
 
 @Test func theRefusalOfAQuestionSaysTheLoadWhereItWasEndedAtItsBoundAlone() throws {
   let hung = #expect(throws: Refused.self) {
-    try askingTheMachine { try answer(["sleep", "900"], stoppingAfter: 1) }
+    try askingTheMachine { try answer(["sleep", "900"], stoppingAfter: .seconds(1)) }
   }
-  #expect(hung?.end == .stopped(after: 1))
+  #expect(hung?.end == .pastItsBound(of: 1))
   #expect(
     hung?.description.contains(" busy to tell, as its load over the last 5 minutes is ") == true,
     "\(String(describing: hung))")

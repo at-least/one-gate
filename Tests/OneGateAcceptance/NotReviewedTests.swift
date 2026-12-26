@@ -46,7 +46,7 @@ private func standard(_ entries: [(path: String, why: String)]) throws -> (end: 
   let gate = describedGate(notReviewing: entries)
   return try inRepository(files.merging(["one-gate.json": gate]) { given, _ in given }) { folder in
     let (end, text) = try oneGate("standard", in: folder)
-    return (end, text.asOneLog)
+    return (end, text)
   }
 }
 
@@ -99,12 +99,12 @@ func aMistakenEntryIsRefusedByTheStandard(
     "\"path\": \"port/\",\n      \"why\"", with: "\"path\": \"port/\" }, { \"why\"")
   try inRepository(files.merging(["one-gate.json": gate]) { given, _ in given }) { folder in
     let (end, text) = try oneGate("standard", in: folder)
-    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(end == .exited(1), "\(text)")
     for (line, key) in [(4, "why"), (5, "path")] {
       #expect(
-        text.asOneLog.contains(
+        text.contains(
           "one-gate.json:\(line): an entry of \"not-reviewed\" has no \"\(key)\": add \"\(key)\": "),
-        "\(text.asOneLog)")
+        "\(text)")
     }
   }
 }

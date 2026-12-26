@@ -358,7 +358,8 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
     let added = try adding("plans/20261218-a.md", in: folder)
     #expect(try reviewLines(of: added, repository: folder) == [])
     try noteOnOrigin("agy m plan \(added)^..\(added) 0", kind: "agy", on: added, in: folder)
-    try fetchReviewNotes(repository: folder, bound: secondsUntilATestGivesUp, say: { _ in })
+    try fetchReviewNotes(
+      repository: folder, bound: .seconds(secondsUntilATestGivesUp), say: { _ in })
     // the commit before has none in a ref that is there
     #expect(try reviewLines(of: "HEAD^", repository: folder) == [])
     #expect(try reviewLines(of: added, repository: folder).count == 1)
@@ -571,14 +572,15 @@ private func withOldNotes(ofAReview end: String, _ work: (_ folder: String) thro
     try write(["src/a.swift": "let a = 1\n"], in: folder)
     var refusal: String?
     do {
-      try refuseWorkOnPlansNotReviewed(repository: folder, fetchBound: 1) { _ in }
+      try refuseWorkOnPlansNotReviewed(repository: folder, fetchBound: .seconds(1)) { _ in }
     } catch {
       refusal = "\(error)"
     }
     // by the bound's end, and not with the status of a git whose program ended by itself
     #expect(
       refusal?.contains(
-        "; origin's notes were not fetched, git fetch ended with \(End.stopped(after: 1))") == true,
+        "; origin's notes were not fetched, git fetch ended with \(End.pastItsBound(of: 1).whatHappened)"
+      ) == true,
       "\(refusal ?? "")")
   }
 }

@@ -177,9 +177,8 @@ package struct DescribedGradleDetekt: Equatable, Sendable {
         + "root:\n\(typedInAShell(["one-gate", "gradle", project, task]))\nand take the debug = true out again"
     ) { _ in
       // the plant fails its own module's task, at which Gradle would start no other
-      let (end, log) = try attempt(
+      let (end, text) = try attemptInOneLog(
         gradle([task, "--continue", "--console=plain"]), in: inPackage(root, project))
-      let text = log.asOneLog
       let others = tasksFailedButByFindings(text)
       guard others.isEmpty else {
         throw Refused(

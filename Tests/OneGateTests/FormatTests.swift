@@ -16,7 +16,7 @@ import Testing
 private func format<Seen>(
   _ files: [String: String], by standIns: [String: String], asLinters: [String: String] = [:],
   first: String? = nil, adding variables: [String: String] = [:],
-  _ look: (_ folder: String, _ ended: (end: End, text: OutputAndErrors)) throws -> Seen
+  _ look: (_ folder: String, _ ended: (end: End, log: String)) throws -> Seen
 ) throws -> Seen {
   let gate = ["src/a": "", "one-gate.json": describedGate(describedStep("unit", "true"))]
   return try inRepository(gate.merging(files) { $1 }) { folder in
@@ -207,9 +207,9 @@ func aFileSavedWhileItsFormatterRunsIsLeftAsItWasSaved(
     default: formatter.before
     }
   #expect(left == [formatter.laidOut, stays])
-  #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
+  #expect(ended.end == .exited(1), "\(ended.log)")
   let says = "\(names[1]) \(saved.says.replacing("TOOL", with: formatter.name))"
-  #expect(ended.text.asOneLog.contains(says), "\(ended.text.asOneLog)")
+  #expect(ended.log.contains(says), "\(ended.log)")
 }
 
 /// A formatter leaves such a file for one laid out already, and its text of then is not what stands there.
@@ -219,10 +219,10 @@ func aFileSavedWhileItsFormatterRunsIsLeftAsItWasSaved(
     by: ["biome": "echo 'late{}' >>\"$repository/b.css\"; echo 'a {}' >a.css"]
   ) { (try texts(["a.css", "b.css"], in: $0), $1) }
   #expect(left == ["a {}\n", "b{}\nlate{}\n"])
-  #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
+  #expect(ended.end == .exited(1), "\(ended.log)")
   #expect(
-    ended.text.asOneLog.contains("b.css was changed while Biome ran, and is left so"),
-    "\(ended.text.asOneLog)")
+    ended.log.contains("b.css was changed while Biome ran, and is left so"),
+    "\(ended.log)")
 }
 
 /// What it had written by then may be half of a file.
@@ -232,10 +232,10 @@ func aFormatterThatIsKilledLeavesEveryFileAsItWas(formatter: FormatterStoodInFor
     formatter.files, by: [formatter.program: formatter.killed]
   ) { (try texts(formatter.files.keys.sorted(), in: $0), $1) }
   #expect(left == [formatter.before, formatter.before])
-  #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
+  #expect(ended.end == .exited(1), "\(ended.log)")
   #expect(
-    ended.text.asOneLog.contains("\(formatter.name) crashed, and ended with "),
-    "\(ended.text.asOneLog)")
+    ended.log.contains("\(formatter.name) crashed, and ended with "),
+    "\(ended.log)")
 }
 
 /// ktfmt and Biome cut their file and then write it: where the disk is full between the two, the empty copy is no layout.
@@ -261,9 +261,9 @@ func aCopyThatItsFormatterRefusesIsNotWrittenBack(program: String, suffix: Strin
   let (left, ended) = try format(
     ["a.\(suffix)": "a\n", "b.\(suffix)": "b\n"], by: [program: script]
   ) { (try texts(["a.\(suffix)", "b.\(suffix)"], in: $0), $1) }
-  #expect(left == ["fun a() = 1\n", "b\n"], "\(ended.text.asOneLog)")
-  #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
-  #expect(ended.text.asOneLog.contains("No space left"), "\(ended.text.asOneLog)")
+  #expect(left == ["fun a() = 1\n", "b\n"], "\(ended.log)")
+  #expect(ended.end == .exited(1), "\(ended.log)")
+  #expect(ended.log.contains("No space left"), "\(ended.log)")
 }
 
 /// By the tools themselves: what one says of a file names it as it stands in the repository, and the file beside it is laid
@@ -285,14 +285,14 @@ func aFileThatDoesNotParseIsNamedByItsPathAndNotByItsCopys(
   let gate = describedGate(describedStep("unit", "true"))
   try inRepository([names[0]: before, names[1]: broken, "one-gate.json": gate]) { folder in
     let ended = try oneGate("format", in: folder)
-    #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
-    #expect(try texts(names, in: folder) == [laidOut, broken], "\(ended.text.asOneLog)")
-    let line = ended.text.asOneLog.split(separator: "\n").first {
+    #expect(ended.end == .exited(1), "\(ended.log)")
+    #expect(try texts(names, in: folder) == [laidOut, broken], "\(ended.log)")
+    let line = ended.log.split(separator: "\n").first {
       $0.contains(named) && !$0.contains("changed during")
     }
-    let said = try #require(line, "\(ended.text.asOneLog)")
-    #expect(!said.contains("/\(named)"), "\(ended.text.asOneLog)")
-    #expect(!said.contains("./"), "\(ended.text.asOneLog)")
+    let said = try #require(line, "\(ended.log)")
+    #expect(!said.contains("/\(named)"), "\(ended.log)")
+    #expect(!said.contains("./"), "\(ended.log)")
   }
 }
 
@@ -381,19 +381,19 @@ func moreFilesThanOneCommandTakesAreLookedAtAndLaidOut(layout: Layout) throws {
     let bound = "ulimit -Ss 1024"
     let checked = try oneGate("standard", in: folder, first: bound)
     for name in [names.first, names.last].compactMap(\.self) {
-      #expect(checked.text.asOneLog.contains(name), "\(checked.text.asOneLog.prefix(2000))")
+      #expect(checked.log.contains(name), "\(checked.log.prefix(2000))")
     }
     #expect(
-      checked.text.asOneLog.contains("one-gate format rewrites"),
-      "\(checked.text.asOneLog.suffix(2000))")
+      checked.log.contains("one-gate format rewrites"),
+      "\(checked.log.suffix(2000))")
     let ended = try oneGate("format", in: folder, first: bound)
-    #expect(ended.end == .exited(0), "\(ended.text.asOneLog.prefix(2000))")
+    #expect(ended.end == .exited(0), "\(ended.log.prefix(2000))")
     let notLaidOut = try names.filter {
       try String(contentsOfFile: "\(folder)/\($0)", encoding: .utf8) != layout.laidOut
     }
     #expect(notLaidOut.count == 0)
     let passed = try oneGate("standard", in: folder, first: bound)
-    #expect(passed.end == .exited(0), "\(passed.text.asOneLog.prefix(2000))")
+    #expect(passed.end == .exited(0), "\(passed.log.prefix(2000))")
   }
 }
 
@@ -508,8 +508,8 @@ private func toBeSorted(_ files: [String]) -> String {
       """
     ]
   ) { (try texts(["a.py", "b.py"], in: $0), $1) }
-  #expect(left == ["x = 1\ny = 2\n", "x = 1\n"], "\(ended.text.asOneLog)")
-  #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
+  #expect(left == ["x = 1\ny = 2\n", "x = 1\n"], "\(ended.log)")
+  #expect(ended.end == .exited(0), "\(ended.log)")
 }
 
 /// ruff is asked once which files are to be sorted, and lays all out in one run: a process for each file is time that
@@ -526,7 +526,7 @@ private func toBeSorted(_ files: [String]) -> String {
       """
     ]
   ) { folder, ended in
-    #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
+    #expect(ended.end == .exited(0), "\(ended.log)")
     return (try texts(names, in: folder), try texts([".git/runs"], in: folder))
   }
   #expect(left == names.map { $0 == "f150.py" ? "sorted\nb\n" : "a\nb\n" })
@@ -562,15 +562,15 @@ private func toBeSorted(_ files: [String]) -> String {
     "src/a": "", "one-gate.json": describedGate(describedStep("unit", "true")),
   ]) { folder in
     let ended = try oneGate("format", in: folder, environment: ["FORCE_COLOR": "1"])
-    #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
-    #expect(ended.text.asOneLog.contains("Failed to parse tool:3:"), "\(ended.text.asOneLog)")
-    #expect(ended.text.asOneLog.contains("ruff laid out the other files"), "\(ended.text.asOneLog)")
+    #expect(ended.end == .exited(1), "\(ended.log)")
+    #expect(ended.log.contains("Failed to parse tool:3:"), "\(ended.log)")
+    #expect(ended.log.contains("ruff laid out the other files"), "\(ended.log)")
     let says =
       "tool, tool:3: what ruff says above fits each of these files, so none of them was laid out"
-    #expect(ended.text.asOneLog.contains(says), "\(ended.text.asOneLog)")
+    #expect(ended.log.contains(says), "\(ended.log)")
     #expect(
       try texts(["a.py", "tool:3"], in: folder) == ["x = 1\n", "\(python)x  = 1\n"],
-      "\(ended.text.asOneLog)")
+      "\(ended.log)")
   }
 }
 
@@ -586,10 +586,10 @@ private func toBeSorted(_ files: [String]) -> String {
       """
     ]
   ) { (try texts(["a.py", "b.py"], in: $0), $1) }
-  #expect(left == ["a\n", "b\n"], "\(ended.text.asOneLog)")
-  #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
-  #expect(ended.text.asOneLog.contains("something else"), "\(ended.text.asOneLog)")
-  #expect(ended.text.asOneLog.contains("no Python file was laid out"), "\(ended.text.asOneLog)")
+  #expect(left == ["a\n", "b\n"], "\(ended.log)")
+  #expect(ended.end == .exited(1), "\(ended.log)")
+  #expect(ended.log.contains("something else"), "\(ended.log)")
+  #expect(ended.log.contains("no Python file was laid out"), "\(ended.log)")
 }
 
 /// It ends with 2 where it fails itself: a layout of imports not sorted would say nothing of that.
@@ -605,9 +605,9 @@ private func toBeSorted(_ files: [String]) -> String {
     ]
   ) { (try texts(["a.py", "b.py"], in: $0), $1) }
   #expect(left == ["a\n# sorted\n# laid out\n", "b\n"])
-  #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
-  #expect(ended.text.asOneLog.contains("ruff failed: No space left"), "\(ended.text.asOneLog)")
-  #expect(ended.text.asOneLog.contains("ruff on b.py ended with "), "\(ended.text.asOneLog)")
+  #expect(ended.end == .exited(1), "\(ended.log)")
+  #expect(ended.log.contains("ruff failed: No space left"), "\(ended.log)")
+  #expect(ended.log.contains("ruff on b.py ended with "), "\(ended.log)")
 }
 
 /// swift-format leaves out what a `.swift-format-ignore` names, and looks for one in every folder above a file. One above
@@ -628,18 +628,18 @@ func anIgnoreFileAboveTheRepositoryOrTheCopiesIsRefused(above: String) throws {
         "\(try realPath(ignoring))/.swift-format-ignore: swift-format leaves out what this file names, as it looks for one "
         + "in every folder above a file: remove it, "
       let ended = try oneGate("format", in: folder, environment: environment)
-      #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
-      #expect(ended.text.asOneLog.contains(says), "\(ended.text.asOneLog)")
+      #expect(ended.end == .exited(1), "\(ended.log)")
+      #expect(ended.log.contains(says), "\(ended.log)")
       #expect(try texts(["a.swift", "b.sh"], in: folder) == [source, "echo b\n"])
       let checked = try oneGate("standard", in: folder, environment: environment)
-      #expect(checked.end == .exited(1), "\(checked.text.asOneLog)")
+      #expect(checked.end == .exited(1), "\(checked.log)")
       // no copy is made for its look
       #expect(
-        checked.text.asOneLog.contains(says) == (above == "repository"),
-        "\(checked.text.asOneLog)")
+        checked.log.contains(says) == (above == "repository"),
+        "\(checked.log)")
       #expect(
-        checked.text.asOneLog.contains("a.swift:1:") == (above == "copies"),
-        "\(checked.text.asOneLog)")
+        checked.log.contains("a.swift:1:") == (above == "copies"),
+        "\(checked.log)")
     }
   }
 }
@@ -664,9 +664,9 @@ func anIgnoreFileAboveTheRepositoryOrTheCopiesIsRefused(above: String) throws {
     // a net for a swift-format that never ends, and no measure of a run that may first fetch ktfmt on a busy machine
     let ended = try oneGate(
       "format", in: folder, environment: ["TMPDIR": "\(beside)//link/../temporary"],
-      stoppingAfter: 600)
-    #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
-    #expect(try texts(files.keys.sorted(), in: folder) == laidOut, "\(ended.text.asOneLog)")
+      stoppingAfter: .seconds(600))
+    #expect(ended.end == .exited(0), "\(ended.log)")
+    #expect(try texts(files.keys.sorted(), in: folder) == laidOut, "\(ended.log)")
     // the folder of the files that tell what runs there are, with none in it
     let left = try FileManager.default.subpathsOfDirectory(atPath: "\(beside)/real/temporary")
     #expect(left.allSatisfy { $0.wholeMatch(of: /one-gate-runs[-0-9]*/) != nil }, "\(left)")
@@ -695,7 +695,7 @@ private let long = 200_000
 /// holds what it held, and the new file that a kill leaves beside it is cleared by the next run, which lays the file out.
 private func wrong(
   with file: String, in folder: String, holding before: String, by bound: String,
-  _ ended: (end: End, text: OutputAndErrors), environment: [String: String]
+  _ ended: (end: End, log: String), environment: [String: String]
 ) throws -> [String] {
   var wrong: [String] = []
   func want(_ holds: Bool, _ what: @autoclosure () throws -> String) rethrows {
@@ -705,27 +705,27 @@ private func wrong(
   let left = try String(contentsOfFile: "\(folder)/\(file)", encoding: .utf8)
   want(left == before, "it holds \(left.utf8.count) of \(before.utf8.count) bytes")
   if bound == boundOfAFile {
-    want(ended.end == .signaled(SIGXFSZ), "it ended with \(ended.end): \(ended.text.asOneLog)")
+    want(ended.end == .signaled(SIGXFSZ), "it ended with \(ended.end): \(ended.log)")
     want(beside.count == 1, "beside it stand \(beside)")
   } else {
     let said = "\(file) cannot be written: File too large: mend that"
     want(
-      ended.end == .exited(1) && ended.text.asOneLog.contains(said),
-      "\(ended.end): \(ended.text.asOneLog)")
+      ended.end == .exited(1) && ended.log.contains(said),
+      "\(ended.end): \(ended.log)")
     want(beside == [], "beside it stand \(beside)")
   }
   let next = try oneGate("format", in: folder, environment: environment)
-  want(next.end == .exited(0), "the next run ended with \(next.end): \(next.text.asOneLog)")
+  want(next.end == .exited(0), "the next run ended with \(next.end): \(next.log)")
   for name in beside {
     want(
-      next.text.asOneLog.contains("gate: removed \(name), "),
-      "the next run said \(next.text.asOneLog)")
+      next.log.contains("gate: removed \(name), "),
+      "the next run said \(next.log)")
   }
   let after = try newFilesLeft(in: folder)
   want(after == [], "the next run left \(after)")
   want(
     try String(contentsOfFile: "\(folder)/\(file)", encoding: .utf8) != before,
-    "the next run did not lay it out: \(next.text.asOneLog)")
+    "the next run did not lay it out: \(next.log)")
   return wrong
 }
 
@@ -792,15 +792,15 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
   func aFileWhoseMountRefusesTheRenameIsLeftAndToldInTheSystemsWords() throws {
     let description = describedGate(describedStep("unit", "true")) + "\n"
     try inRepository(["src/a": "", "one-gate.json": description]) { folder in
-      let ended = try attempt(
+      let ended = try attemptInOneLog(
         [
           "unshare", "--user", "--map-root-user", "--mount", "sh", "-c",
           "mount --bind one-gate.json one-gate.json && exec env \"$@\"", "sh",
         ] + onThisMachine() + ["\(try folderOfOneGate())/one-gate", "format"], in: folder)
-      #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
+      #expect(ended.end == .exited(1), "\(ended.log)")
       #expect(
-        ended.text.asOneLog.contains("one-gate.json cannot be written: Device or resource busy: "),
-        "\(ended.text.asOneLog)")
+        ended.log.contains("one-gate.json cannot be written: Device or resource busy: "),
+        "\(ended.log)")
       #expect(try texts(["one-gate.json"], in: folder) == [description])
       #expect(try newFilesLeft(in: folder) == [])
     }
@@ -818,7 +818,7 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
       ln -sf gate/described.json one-gate.json
       """
   ) { folder, ended in
-    #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
+    #expect(ended.end == .exited(0), "\(ended.log)")
     let files = ["a.css", "b.css", "gate/described.json"]
     let left = try texts(files, in: folder)
     #expect(left == ["a {}\n", "b {}\n", description])
@@ -838,12 +838,12 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
     ["a.css": "a{}\n", "b.css": "b{}\n"], by: ["biome": "rm a.css; echo 'b {}' >b.css"]
   ) { (try texts(["a.css", "b.css"], in: $0), $1) }
   #expect(left == ["a{}\n", "b {}\n"])
-  #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
+  #expect(ended.end == .exited(1), "\(ended.log)")
   #expect(
-    ended.text.asOneLog.contains(
+    ended.log.contains(
       "a.css: its copy, which Biome laid out, was not read back, as the system answered No such file"
     ),
-    "\(ended.text.asOneLog)")
+    "\(ended.log)")
 }
 
 // MARK: what a run that was killed left
@@ -860,8 +860,8 @@ private func aNewFile(_ digit: Int) -> String {
   try inRepository(["src/a": "", "one-gate.json": description]) { folder in
     try write([kept[0]: "mine", kept[1]: "mine"], in: folder)
     let ended = try oneGate("format", in: folder)
-    #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
-    #expect(!ended.text.asOneLog.contains("removed"), "\(ended.text.asOneLog)")
+    #expect(ended.end == .exited(0), "\(ended.log)")
+    #expect(!ended.log.contains("removed"), "\(ended.log)")
     #expect(try texts(kept, in: folder) == ["mine", "mine"])
   }
 }
@@ -874,14 +874,14 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
   try inRepository(["src/a": "", "one-gate.json": description, "ignored": ignored]) { folder in
     try write([left[0]: "half", left[1]: "half", ".gitignore": ignored], in: folder)
     let ended = try oneGate("format", in: folder)
-    #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
+    #expect(ended.end == .exited(0), "\(ended.log)")
     #expect(try texts(left, in: folder) == [nil, nil])
     for name in left {
       #expect(
-        ended.text.asOneLog.contains(
+        ended.log.contains(
           "gate: removed \(name), which a run of one-gate format that was killed left as it wrote it"
         ),
-        "\(ended.text.asOneLog)")
+        "\(ended.log)")
     }
   }
 }
@@ -893,9 +893,9 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
   try inRepository(["src/a": "", "onegate.json": description]) { folder in
     try write([left: "onegate"], in: folder)
     let ended = try oneGate("format", in: folder)
-    #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
-    #expect(ended.text.asOneLog.contains("gate: removed \(left), "), "\(ended.text.asOneLog)")
-    #expect(!ended.text.asOneLog.contains("\(left): one-gate written"), "\(ended.text.asOneLog)")
+    #expect(ended.end == .exited(0), "\(ended.log)")
+    #expect(ended.log.contains("gate: removed \(left), "), "\(ended.log)")
+    #expect(!ended.log.contains("\(left): one-gate written"), "\(ended.log)")
     #expect(try texts([left, "one-gate.json"], in: folder) == [nil, description])
   }
 }
@@ -910,7 +910,7 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
     cp "$repository/\(new)" "$repository/.git/left"
     """
   try format(["a.css": "a {}\n"], by: ["biome": script]) { folder, ended in
-    #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
+    #expect(ended.end == .exited(0), "\(ended.log)")
     let inner = try String(contentsOfFile: "\(folder)/.git/inner", encoding: .utf8)
     #expect(inner.hasSuffix("\n0\n"), "\(inner)")
     #expect(!inner.contains("removed"), "\(inner)")
@@ -921,7 +921,7 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
     #expect(try texts([".git/left"], in: folder) == ["half\n"])
     let next = try oneGate(
       "format", in: folder, environment: try standingIn(["biome": ":"], for: folder))
-    #expect(next.text.asOneLog.contains("gate: removed \(new), "), "\(next.text.asOneLog)")
+    #expect(next.log.contains("gate: removed \(new), "), "\(next.log)")
   }
 }
 
@@ -965,13 +965,13 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
   try inRepository(["src/a": "", "one-gate.json": description, left[0]: "half"]) { folder in
     try write([left[1]: "half"], in: folder)
     let refused = try oneGate("test", in: folder)
-    #expect(refused.end == .exited(1), "\(refused.text.asOneLog)")
+    #expect(refused.end == .exited(1), "\(refused.log)")
     #expect(
-      refused.text.asOneLog.contains("rm -- \(left[0]) \(left[1])"), "\(refused.text.asOneLog)")
+      refused.log.contains("rm -- \(left[0]) \(left[1])"), "\(refused.log)")
     let ended = try oneGate("format", in: folder)
-    #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
+    #expect(ended.end == .exited(0), "\(ended.log)")
     #expect(try texts(left, in: folder) == ["half", nil])
-    #expect(!ended.text.asOneLog.contains("removed \(left[0])"), "\(ended.text.asOneLog)")
+    #expect(!ended.log.contains("removed \(left[0])"), "\(ended.log)")
   }
 }
 
@@ -1001,9 +1001,9 @@ func whatNoFormatterMendsIsToldWithItsPlaceAndRuleAndTheFileStaysLaidOut(
   let gate = describedGate(describedStep("unit", "true"))
   try inRepository([file: before, "one-gate.json": gate]) { folder in
     let ended = try oneGate("format", in: folder)
-    #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
-    #expect(ended.text.asOneLog.contains(finding), "\(ended.text.asOneLog)")
-    #expect(ended.text.asOneLog.hasSuffix("\n\(lastOfAFormat)"), "\(ended.text.asOneLog)")
+    #expect(ended.end == .exited(1), "\(ended.log)")
+    #expect(ended.log.contains(finding), "\(ended.log)")
+    #expect(ended.log.hasSuffix("\n\(lastOfAFormat)"), "\(ended.log)")
     #expect(try texts([file], in: folder) == [laidOut])
   }
 }
@@ -1025,8 +1025,8 @@ func aFormatterThatWouldChangeItsOwnLayoutIsTold(
   let ended = try format(
     ["a.\(suffix)": "\n"], by: [program: ":"], asLinters: [program: asALinter]
   ) { $1 }
-  #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
-  #expect(ended.text.asOneLog.contains(finding), "\(ended.text.asOneLog)")
+  #expect(ended.end == .exited(1), "\(ended.log)")
+  #expect(ended.log.contains(finding), "\(ended.log)")
 }
 
 /// The linter of a language whose layout is refused would say the same of the same files once more; the others are asked.
@@ -1035,7 +1035,7 @@ func aFormatterThatWouldChangeItsOwnLayoutIsTold(
   try inRepository([
     "src/a.py": "l = 1\n", "src/b.swift": "let b = (\n", "one-gate.json": gate,
   ]) { folder in
-    let text = try oneGate("format", in: folder).text.asOneLog
+    let text = try oneGate("format", in: folder).log
     #expect(text.contains("src/a.py:1: Ambiguous variable name: `l` [E741]"), "\(text)")
     let says =
       "gate: not asked what the layout leaves to be mended by hand, as the layout before it was refused: swift-format's "
@@ -1050,9 +1050,9 @@ func aFormatterThatWouldChangeItsOwnLayoutIsTold(
 /// out.
 @Test func aRunThatPassesNamesWhatChangedAsOneThatIsRefusedDoes() throws {
   let ended = try format(["a.css": "a{}\n"], by: ["biome": "echo 'a {}' >a.css"]) { $1 }
-  #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
+  #expect(ended.end == .exited(0), "\(ended.log)")
   #expect(
-    ended.text.asOneLog
+    ended.log
       == "gate: changed during this run, by the layout or by another's save: a.css\n\(lastOfAFormat)"
   )
 }
@@ -1063,12 +1063,12 @@ func aFormatterThatWouldChangeItsOwnLayoutIsTold(
     ["a.css": "a{}\n", "b.css": "b {}\n", "c.swift": "let c = (\n"],
     by: ["biome": "echo 'a {}' >a.css"]
   ) { $1 }
-  #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
-  let said = ended.text.asOneLog.split(separator: "\n").map(String.init)
+  #expect(ended.end == .exited(1), "\(ended.log)")
+  let said = ended.log.split(separator: "\n").map(String.init)
   #expect(
     said.first == "gate: changed during this run, by the layout or by another's save: a.css",
-    "\(ended.text.asOneLog)")
-  #expect(ended.text.asOneLog.contains("c.swift:"), "\(ended.text.asOneLog)")
+    "\(ended.log)")
+  #expect(ended.log.contains("c.swift:"), "\(ended.log)")
 }
 
 /// A Swift file that is gone, or that may not be read, as the run comes to read it. git, which is asked of its attributes
@@ -1090,9 +1090,9 @@ func aSwiftFileThatIsNotReadLeavesTheOtherLanguagesLaidOut(command: String, says
       try FileManager.default.setAttributes(
         [.posixPermissions: 0o644], ofItemAtPath: "\(folder)/b.swift")
     }
-    #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
-    #expect(ended.text.asOneLog.contains(says), "\(ended.text.asOneLog)")
-    #expect(try texts(["a.css"], in: folder) == ["a {}\n"], "\(ended.text.asOneLog)")
+    #expect(ended.end == .exited(1), "\(ended.log)")
+    #expect(ended.log.contains(says), "\(ended.log)")
+    #expect(try texts(["a.css"], in: folder) == ["a {}\n"], "\(ended.log)")
   }
 }
 
@@ -1109,13 +1109,13 @@ func aSwiftFileThatIsNotReadLeavesTheOtherLanguagesLaidOut(command: String, says
   ) { folder, ended in
     try FileManager.default.setAttributes(
       [.posixPermissions: 0o644], ofItemAtPath: "\(folder)/run")
-    #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
+    #expect(ended.end == .exited(1), "\(ended.log)")
     let said = "/run was not read, as the system answered Permission denied: "
     #expect(
-      ended.text.asOneLog.components(separatedBy: said).count == 2, "\(ended.text.asOneLog)")
+      ended.log.components(separatedBy: said).count == 2, "\(ended.log)")
     #expect(
       try texts(["a.css", "b.sh"], in: folder) == ["a {}\n", "#!/bin/bash\n"],
-      "\(ended.text.asOneLog)")
+      "\(ended.log)")
   }
 }
 
@@ -1134,8 +1134,8 @@ func aSwiftFileThatIsNotReadLeavesTheOtherLanguagesLaidOut(command: String, says
         "shfmt": "grep -E '^(Name|VmHWM):' /proc/$PPID/status >\"$repository/.git/peak\"",
       ]
     ) { folder, ended in
-      #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
-      #expect(ended.text.asOneLog.contains(" a\(count).css"), "\(ended.text.asOneLog)")
+      #expect(ended.end == .exited(0), "\(ended.log)")
+      #expect(ended.log.contains(" a\(count).css"), "\(ended.log)")
       return try String(contentsOfFile: "\(folder)/.git/peak", encoding: .utf8)
     }
     let said = peak.split(whereSeparator: \.isWhitespace)

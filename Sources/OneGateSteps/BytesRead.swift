@@ -42,7 +42,7 @@ package struct BytesRead: ~Copyable {
     if !rest.isEmpty { return true }
     // by the system's own call, as a FileHandle on macOS may keep each block until the caller's work is over
     while true {
-      if let limit, isInterrupted || clock() > limit {
+      if let limit, interruptingSignal != nil || clock() > limit {
         throw Refused("\(name) had not ended as its reader waited no longer for it")
       }
       let count = unsafe read(descriptor, &block, block.count)
@@ -189,21 +189,21 @@ func pipeToRead(in scratch: String, whatIsPrintedBy words: [String]) throws -> (
 /// disk, and answers what `read` made of it once the program ended with 0. It comes by a pipe that has a name, as a program
 /// is given its output by a path. What `read` leaves of it is read past, so that the program
 /// ends as it would have, and an error of `read` is thrown where that is with 0 alone: at any other end the program's refusal is, as
-/// what `read` could not read may be what that end left of a line. The program has `seconds` in all, its output read by then
+/// what `read` could not read may be what that end left of a line. The program has `bound` in all, its output read by then
 /// too: past them it is ended and refused as any other. Once a signal asks this process to end it is asked too, and is killed
-/// `grace` seconds later. `clock` is what `seconds` go by.
+/// once `grace` is over. `clock` is what `bound` goes by.
 package func reading<Made>(
   whatIsPrintedBy words: [String], in folder: String,
   environment: ProgramEnvironment = .ofThisProcess(), reading input: String = "/dev/null",
-  stoppingAfter seconds: Int = programBound,
-  endingWithin grace: Int = Running.secondsToEnd,
+  stoppingAfter bound: Duration = programTimeBound,
+  endingWithin grace: Duration = Running.timeToEnd,
   clock: @escaping ClockOfBounds = { .now },
   _ read: (inout BytesRead) throws -> Made
 ) throws -> Made {
   try inFolder { scratch in
     let errors = "\(scratch)/errors"
     let (pipe, descriptor) = try pipeToRead(in: scratch, whatIsPrintedBy: words)
-    let limit = clock() + .seconds(seconds)
+    let limit = clock() + bound
     let program: Running
     do {
       program = try Running(
@@ -224,10 +224,12 @@ package func reading<Made>(
     // where the rest cannot be read either, the program's end below or this error says enough
     try? bytes.takeTheRest()
     let left = clock().duration(to: limit)
-    var end = try program.wait(
-      stoppingAfter: left > .zero ? Int(left.components.seconds) + 1 : 0)
+    let end: End
     // by the whole of its time, and not by what its reader left of that
-    if case .stopped = end { end = .stopped(after: seconds) }
+    switch try program.wait(upTo: max(left, .zero)) {
+    case .ended(let its): end = its
+    case .running(let still): end = try still.stop().past(bound)
+    }
     guard end == .exited(0) else {
       throw refusal(
         of: words, end, saying: try printed(by: words, to: errors, whichEndedWith: end), "")

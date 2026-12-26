@@ -104,7 +104,7 @@
   /// The file at `path` of the findings' main, nil where there is none.
   private func findingsFile(_ path: String, beside checkout: String) throws -> String? {
     let findings = "\((checkout as NSString).deletingLastPathComponent)/findings.git"
-    let (end, text) = try attempt(["git", "--git-dir", findings, "show", "main:\(path)"])
+    let (end, text) = try attemptInOneLog(["git", "--git-dir", findings, "show", "main:\(path)"])
     return end == .exited(0) ? text : nil
   }
 
@@ -127,7 +127,7 @@
         echo 'Points raised: 0'
 
         """, in: home)
-      func one() throws -> (end: End, text: String) {
+      func one() throws -> (end: End, log: String) {
         try oneGate(
           "review", "one", "--reviewer", "fake", "range", "\(start)..\(tip)", in: clone,
           environment: environment)
@@ -139,7 +139,7 @@
         "\(text)")
       #expect(try FileManager.default.contentsOfDirectory(atPath: clone) == [".git"])
       let again = try one()
-      #expect(again.end == .exited(79), "\(again.text)")
+      #expect(again.end == .exited(79), "\(again.log)")
     }
   }
 
@@ -152,7 +152,7 @@
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
       let first = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(first.end == .exited(0), "\(first.text)")
+      #expect(first.end == .exited(0), "\(first.log)")
       #expect(try noteOnOrigin(of: start, in: checkout) == "fake a-model start \(start)")
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       let tip = try pushed(["string.txt": "no string\n"], "Leave out the string", in: checkout)
@@ -191,9 +191,9 @@
       _ = try theAnswerKept(in: home, ofTheRangeEndingAt: tip)
       let again = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(again.end == .exited(0), "\(again.text)")
+      #expect(again.end == .exited(0), "\(again.log)")
       #expect(
-        again.text.contains("\(tip.prefix(12)), the default branch's tip, is reviewed already"))
+        again.log.contains("\(tip.prefix(12)), the default branch's tip, is reviewed already"))
     }
   }
 
@@ -278,19 +278,19 @@
       try reviewer("echo 'QUOTA SPENT until Monday'\nexit 1\n", in: home)
       let spent = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(spent.end == .exited(0), "\(spent.text)")
-      #expect(spent.text.contains("fake's quota is spent, so the range "), "\(spent.text)")
+      #expect(spent.end == .exited(0), "\(spent.log)")
+      #expect(spent.log.contains("fake's quota is spent, so the range "), "\(spent.log)")
       #expect(try !hasANoteOnOrigin(tip, of: "fake", in: checkout))
       #expect(
         try findingsFile("kite/failed-range-\(tip.prefix(12))-fake.md", beside: checkout) == nil)
       try reviewer("echo 'a private word'\nexit 3\n", in: home)
       let failed = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(failed.end == .exited(1), "\(failed.text)")
+      #expect(failed.end == .exited(1), "\(failed.log)")
       #expect(
-        failed.text.contains("the review failed, as the reviewer ended with"), "\(failed.text)")
+        failed.log.contains("the review failed, as the reviewer ended with"), "\(failed.log)")
       let id = "kite/failed-range-\(tip.prefix(12))-fake"
-      let open = try #require(try findingsFile("\(id).md", beside: checkout), "\(failed.text)")
+      let open = try #require(try findingsFile("\(id).md", beside: checkout), "\(failed.log)")
       #expect(open.contains("state: open"))
       #expect(open.contains("failures: 1"))
       #expect(!open.contains("a private word"))
@@ -303,7 +303,7 @@
         """, in: home)
       let reviewed = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(reviewed.end == .exited(0), "\(reviewed.text)")
+      #expect(reviewed.end == .exited(0), "\(reviewed.log)")
       let closed = try #require(try findingsFile("\(id).md", beside: checkout))
       #expect(closed.contains("outcome: reviewed \(start)..\(tip)"), "\(closed)")
       #expect(
@@ -331,10 +331,10 @@
 
         """, in: home)
       let cut = try oneGate("review", "range", in: checkout, environment: environment)
-      #expect(cut.end == .exited(1), "\(cut.text)")
-      #expect(try !hasANoteOnOrigin(tip, of: "fake", in: checkout), "\(cut.text)")
+      #expect(cut.end == .exited(1), "\(cut.log)")
+      #expect(try !hasANoteOnOrigin(tip, of: "fake", in: checkout), "\(cut.log)")
       let id = "kite/range-\(tip.prefix(12))-fake-1"
-      let finding = try #require(try findingsFile("\(id).md", beside: checkout), "\(cut.text)")
+      let finding = try #require(try findingsFile("\(id).md", beside: checkout), "\(cut.log)")
       #expect(finding.contains("\nreviewed: \(start)..\(tip)\n"), "\(finding)")
 
       try FileManager.default.removeItem(atPath: "\(hooks)/update")
@@ -356,7 +356,7 @@
       let first = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(first.end == .exited(0), "\(first.text)")
+      #expect(first.end == .exited(0), "\(first.log)")
       #expect(try noteOnOrigin(of: start, in: checkout) == "fake a-model start \(start)")
       // two days old, so its range is due
       let old = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout, daysAgo: 2)
@@ -364,15 +364,15 @@
       let due = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(due.end == .exited(0), "\(due.text)")
+      #expect(due.end == .exited(0), "\(due.log)")
       #expect(try noteOnOrigin(of: old, in: checkout) == "fake a-model range \(start)..\(old) 0")
       let fresh = try pushed(["string.txt": "a string\n"], "Add a string", in: checkout)
       let notDue = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(notDue.end == .exited(0), "\(notDue.text)")
-      #expect(notDue.text.contains("fake: nothing begun"), "\(notDue.text)")
-      let (end, _) = try attempt([
+      #expect(notDue.end == .exited(0), "\(notDue.log)")
+      #expect(notDue.log.contains("fake: nothing begun"), "\(notDue.log)")
+      let (end, _) = try attemptInOneLog([
         "git", "--git-dir", "\(folder)/kite.git", "notes", "--ref", "refs/notes/commit-review/fake",
         "show", fresh,
       ])
@@ -549,16 +549,16 @@
       let first = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: environment))
-      #expect(first.end == .exited(0), "\(first.text)")
+      #expect(first.end == .exited(0), "\(first.log)")
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer(
         "[ -z \"$OTHER_KEY\" ] || { echo the key is given; exit 1; }\necho 'Points raised: 0'\n",
         in: home)
       let spent = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
-      #expect(spent.end == .exited(0), "\(spent.text)")
+      #expect(spent.end == .exited(0), "\(spent.log)")
       #expect(try noteOnOrigin(of: tip, in: checkout) == "fake a-model range \(start)..\(tip) 0")
-      #expect(spent.text.contains("other's quota is spent, so the range "), "\(spent.text)")
+      #expect(spent.log.contains("other's quota is spent, so the range "), "\(spent.log)")
       #expect(try !hasANoteOnOrigin(tip, of: "other", in: checkout))
       try withASecondReviewer(
         "[ \"$OTHER_KEY\" = a-value-of-its-own ] || { echo no key; exit 1; }\necho 'Points raised: 0'",
@@ -566,14 +566,14 @@
       let next = try pushed(["kite.txt": "a red kite\n"], "Paint the kite", in: checkout)
       let given = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
-      #expect(given.end == .exited(0), "\(given.text)")
+      #expect(given.end == .exited(0), "\(given.log)")
       let noteOfOther = try answer([
         "git", "--git-dir", "\(folder)/kite.git", "notes", "--ref",
         "refs/notes/commit-review/other", "show", next,
       ])
       #expect(noteOfOther == "other a-model range \(tip)..\(next) 0")
       #expect(try !hasANoteOnOrigin(next, of: "fake", in: checkout))
-      #expect(!given.text.contains("a-value-of-its-own"))
+      #expect(!given.log.contains("a-value-of-its-own"))
     }
   }
 
@@ -586,23 +586,23 @@
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
       let first = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
-      #expect(first.end == .exited(0), "\(first.text)")
+      #expect(first.end == .exited(0), "\(first.log)")
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer("echo 'Points raised: 0'\n", in: home)
       let without = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(without.end == .exited(1), "\(without.text)")
+      #expect(without.end == .exited(1), "\(without.log)")
       #expect(
-        without.text.contains(
+        without.log.contains(
           "gives the reviewer other the variables KEY_OF_OTHER, which this command was not started"),
-        "\(without.text)")
-      #expect(!without.text.contains("reviews in the sandbox"), "\(without.text)")
+        "\(without.log)")
+      #expect(!without.log.contains("reviews in the sandbox"), "\(without.log)")
       let failed = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
-      #expect(failed.end == .exited(0), "\(failed.text)")
+      #expect(failed.end == .exited(0), "\(failed.log)")
       #expect(
-        failed.text.contains("other did not make it, so the range goes on to fake"),
-        "\(failed.text)")
+        failed.log.contains("other did not make it, so the range goes on to fake"),
+        "\(failed.log)")
       #expect(try hasANoteOnOrigin(tip, of: "other", in: checkout))
       #expect(try noteOnOrigin(of: tip, in: checkout) == "fake a-model range \(start)..\(tip) 0")
     }
@@ -651,9 +651,9 @@
       let without = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(without.end == .exited(1), "\(without.text)")
-      #expect(without.text.contains("the variables KEY_OF_OTHER"), "\(without.text)")
-      #expect(!without.text.contains("reviews in the"), "\(without.text)")
+      #expect(without.end == .exited(1), "\(without.log)")
+      #expect(without.log.contains("the variables KEY_OF_OTHER"), "\(without.log)")
+      #expect(!without.log.contains("reviews in the"), "\(without.log)")
       let (end, text) = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
         environment: .ofThisProcess(adding: environment))
@@ -679,21 +679,21 @@
       let found = try oneGate(
         "review", "range", "--reviewer", "other", in: checkout,
         environment: .ofThisProcess(adding: environment))
-      #expect(found.end == .exited(1), "\(found.text)")
+      #expect(found.end == .exited(1), "\(found.log)")
       _ = try pushed(["kite.txt": "a red kite\n"], "Paint the kite", in: checkout)
       try withASecondReviewer("echo \"$OTHER_KEY\"; echo 'Points raised: 0'", in: home)
       let printed = try oneGate(
         "review", "range", "--reviewer", "other", in: checkout,
         environment: .ofThisProcess(adding: environment))
-      #expect(printed.end == .exited(1), "\(printed.text)")
-      #expect(printed.text.contains("held the value of OTHER_KEY"), "\(printed.text)")
+      #expect(printed.end == .exited(1), "\(printed.log)")
+      #expect(printed.log.contains("held the value of OTHER_KEY"), "\(printed.log)")
       let findings = "\((checkout as NSString).deletingLastPathComponent)/findings.git"
       for held in [
-        found.text, printed.text,
+        found.log, printed.log,
         try answer(["git", "--git-dir", findings, "log", "--patch", "main"]),
       ] { #expect(!held.contains("a-value-of-its-own"), "\(held)") }
-      let kept = try attempt(["grep", "-r", "a-value-of-its-own", "\(home)/.cache"])
-      #expect(kept.end == .exited(1), "\(kept.text)")
+      let kept = try attemptInOneLog(["grep", "-r", "a-value-of-its-own", "\(home)/.cache"])
+      #expect(kept.end == .exited(1), "\(kept.log)")
     }
   }
 
@@ -718,7 +718,7 @@
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer("echo x > /review/found/begun; sleep 900\n", in: home)
       let running = "\(home)/.cache/one-gate/reviews/.running"
-      let seen = try attempt(
+      let seen = try attemptInOneLog(
         [
           "bash", "-c",
           """
@@ -731,12 +731,12 @@
           kill -TERM $pid; wait $pid
           """,
         ], in: checkout, environment: .ofThisProcess(adding: environment))
-      let lines = seen.text.split(separator: "\n").filter { $0.hasPrefix("seen ") }
+      let lines = seen.log.split(separator: "\n").filter { $0.hasPrefix("seen ") }
       #expect(
         lines == [
           "seen MemoryMax=17179869184 MemorySwapMax=0 Slice=one_gate_reviews.slice ",
           "seen CPUWeight=20 MemoryMax=25769803776 MemorySwapMax=0 ",
-        ], "\(seen.text)")
+        ], "\(seen.log)")
     }
   }
 
@@ -761,7 +761,7 @@
       ]
       try reviewer("\(begins)sleep 900\n", in: home)
       let running = "\(home)/.cache/one-gate/reviews/.running"
-      let ended = try attempt(
+      let ended = try attemptInOneLog(
         [
           "bash", "-c",
           """
@@ -773,16 +773,16 @@
           echo "$? $((SECONDS < 60)) units $(units | wc -l) folders $(ls "\(running)" | wc -l)"
           """,
         ], in: checkout, environment: .ofThisProcess(adding: environment))
-      let lines = ended.text.split(separator: "\n")
-      #expect(lines.contains("units 2 folders 2"), "\(ended.text)")
-      #expect(lines.last == "143 1 units 0 folders 0", "\(ended.text)")
+      let lines = ended.log.split(separator: "\n")
+      #expect(lines.contains("units 2 folders 2"), "\(ended.log)")
+      #expect(lines.last == "143 1 units 0 folders 0", "\(ended.log)")
       for (repository, tip) in zip(["kite", "reed"], tips) {
         for reviewer in ["fake", "other"] {
-          let noted = try attempt([
+          let noted = try attemptInOneLog([
             "git", "--git-dir", "\(folder)/\(repository).git", "notes", "--ref",
             "refs/notes/commit-review/\(reviewer)", "show", tip,
           ])
-          #expect(noted.end != .exited(0), "\(noted.text)")
+          #expect(noted.end != .exited(0), "\(noted.log)")
         }
       }
     }
@@ -800,7 +800,7 @@
           "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       let folder = (checkout as NSString).deletingLastPathComponent
-      let port = try attempt(
+      let port = try attemptInOneLog(
         [
           "bash", "-c",
           // listens for as long as the test runs, and says its port once it does
@@ -813,7 +813,7 @@
           cat port
           """,
         ], in: folder)
-      #expect(port.end == .exited(0), "\(port.text)")
+      #expect(port.end == .exited(0), "\(port.log)")
       try reviewer(
         """
         no() { echo "$1"; exit 1; }
@@ -840,14 +840,16 @@
         grep -q '^CapEff:[[:space:]]*0*$' /proc/self/status || no "it has a right"
         grep -q '^NoNewPrivs:[[:space:]]*1$' /proc/self/status || no "it may gain a right"
         [ "$(id -u)" = "\(getuid())" ] || no "it runs as $(id)"
-        ! bash -c ': 3<>/dev/tcp/127.0.0.1/\(port.text)' 2>/dev/null || no "a port of the machine's loopback is reached"
+        ! bash -c ': 3<>/dev/tcp/127.0.0.1/\(port.log)' 2>/dev/null || no "a port of the machine's loopback is reached"
         echo 'Points raised: 0'
         """, in: home)
       let (end, text) = try oneGate(
         "review", "range", in: checkout,
         environment: .ofThisProcess(adding: ["HOME": home, "SSH_AUTH_SOCK": "\(folder)/agent"]))
-      let answers = try attempt(["sh", "-c", "cat '\(home)'/.cache/one-gate/reviews/kite/*.txt"])
-      #expect(end == .exited(0), "\(text)\n\(answers.text)")
+      let answers = try attemptInOneLog([
+        "sh", "-c", "cat '\(home)'/.cache/one-gate/reviews/kite/*.txt",
+      ])
+      #expect(end == .exited(0), "\(text)\n\(answers.log)")
     }
   }
 
@@ -883,7 +885,7 @@
         "mkdir -p /tmp/locked/inside; chmod 0 /tmp/locked; echo x > /review/found/begun; sleep 900\n",
         in: home)
       let running = "\(home)/.cache/one-gate/reviews/.running"
-      let ended = try attempt(
+      let ended = try attemptInOneLog(
         [
           "bash", "-c",
           """
@@ -895,16 +897,16 @@
           echo "$pid units $(units | wc -l) folders $(ls "\(running)" | wc -l)"
           """,
         ], in: checkout, environment: .ofThisProcess(adding: environment))
-      let lines = ended.text.split(separator: "\n")
-      #expect(lines.contains("before: units 1 folders 1"), "\(ended.text)")
+      let lines = ended.log.split(separator: "\n")
+      #expect(lines.contains("before: units 1 folders 1"), "\(ended.log)")
       let last = try #require(lines.last)
       let left = signal == "KILL" ? 1 : 0
-      #expect(last.hasSuffix(" units \(left) folders \(left)"), "\(ended.text)")
-      let process = try #require(Int32(last.prefix { $0 != " " }), "\(ended.text)")
+      #expect(last.hasSuffix(" units \(left) folders \(left)"), "\(ended.log)")
+      let process = try #require(Int32(last.prefix { $0 != " " }), "\(ended.log)")
       try reviewer("echo 'Points raised: 0'\n", in: home)
       let next = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
-      #expect(next.end == .exited(0), "\(next.text)")
+      #expect(next.end == .exited(0), "\(next.log)")
       let units = try answer(["bash", "-c", "pid=\(process)\n\(unitsOfTheRun)\nunits | cat"])
       #expect(units == "", "\(units)")
       let folders = try FileManager.default.contentsOfDirectory(atPath: running)

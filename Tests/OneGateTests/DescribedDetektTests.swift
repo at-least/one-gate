@@ -8,7 +8,7 @@ import Testing
 /// A run of detekt with no detekt and no Java: OneGate's jar is in the run's own home, and `java` a script that reports
 /// the plant, each `println` it is given and each `Missing` it cannot resolve, as detekt would.
 private func withDetektInPlace(
-  _ body: (_ folder: String, _ detekt: () throws -> (end: End, text: OutputAndErrors)) throws ->
+  _ body: (_ folder: String, _ detekt: () throws -> (end: End, log: String)) throws ->
     Void
 ) throws {
   let java = """
@@ -57,7 +57,7 @@ private func withDetektInPlace(
     try makeExecutable("\(home)/bin/java")
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     try body(folder) {
-      try attempt(
+      try attemptInOneLog(
         [try besideTheTests("one-gate"), "test", "p"], in: folder,
         environment: .ofThisProcess(adding: [
           "CFFIXED_USER_HOME": home, "HOME": home, "PATH": "\(home)/bin:\(path)",
@@ -69,7 +69,7 @@ private func withDetektInPlace(
 @Test func eachSourceSetIsReadByDetektAndThePlantIsFound() throws {
   try withDetektInPlace { folder, detekt in
     let passed = try detekt()
-    #expect(passed.end == .exited(0), "\(passed.text.asOneLog)")
+    #expect(passed.end == .exited(0), "\(passed.log)")
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/sdk/main/DetektPlant.kt"))
 
     // beside the plant, whose set is read in a copy: the file is named where it is mended
@@ -77,16 +77,16 @@ private func withDetektInPlace(
     let found = try detekt()
     #expect(found.end == .exited(1))
     #expect(
-      found.text.asOneLog.contains(
+      found.log.contains(
         "sdk/main/A.kt:1:1 The method println is forbidden. [ForbiddenMethodCall]\ndetekt reported the lines above beside the plant"
-      ), "\(found.text.asOneLog)")
-    #expect(!found.text.asOneLog.contains("/detekt-"), "\(found.text.asOneLog)")
+      ), "\(found.log)")
+    #expect(!found.log.contains("/detekt-"), "\(found.log)")
 
     try write(["sdk/main/A.kt": "val a = 1\n", "sdk/test/B.kt": "println(1)\n"], in: folder)
     let other = try detekt()
     #expect(other.end == .exited(1))
     #expect(
-      other.text.asOneLog.contains("sdk/test/B.kt:1:1 The method println"), "\(other.text.asOneLog)"
+      other.log.contains("sdk/test/B.kt:1:1 The method println"), "\(other.log)"
     )
   }
 }
@@ -102,25 +102,25 @@ func aSourceDetektCannotResolveIsRefusedWithTheCompilersLinesAndTheCommandToType
     let refused = try detekt()
     #expect(refused.end == .exited(1))
     #expect(
-      refused.text.asOneLog.contains(
+      refused.log.contains(
         "\(file):1:9: error: unresolved reference 'Missing'.\nThere were 1 compiler errors found during analysis."
-      ), "\(refused.text.asOneLog)")
+      ), "\(refused.log)")
     let root = try answer(["realpath", folder])
     let set = (file as NSString).deletingLastPathComponent
-    #expect(refused.text.asOneLog.contains(" --input \(root)/\(set) "), "\(refused.text.asOneLog)")
+    #expect(refused.log.contains(" --input \(root)/\(set) "), "\(refused.log)")
     let typed = try #require(
-      refused.text.asOneLog.split(separator: "\n").first { $0.contains("java -jar ") },
-      "\(refused.text.asOneLog)")
+      refused.log.split(separator: "\n").first { $0.contains("java -jar ") },
+      "\(refused.log)")
     let command = typed[try #require(typed.range(of: "java -jar ")).lowerBound...]
     #expect(command.hasSuffix(" --debug"), "\(command)")
     // as it stands, by a shell; from a file, as OneGate starts no shell with detekt's words
     try write(["typed.sh": String(command)], in: folder)
-    let byHand = try attempt(
+    let byHand = try attemptInOneLog(
       ["sh", "\(folder)/typed.sh"],
       environment: .ofThisProcess(adding: ["PATH": "\(folder)/../home/bin:\(pathWhereNoneIsSet)"]))
     #expect(
-      byHand.text.asOneLog.contains("\(file):1:9: error: unresolved reference"),
-      "\(byHand.text.asOneLog)")
+      byHand.log.contains("\(file):1:9: error: unresolved reference"),
+      "\(byHand.log)")
   }
 }
 
@@ -137,9 +137,9 @@ func aSourceDetektCannotResolveIsRefusedWithTheCompilersLinesAndTheCommandToType
     let refused = try detekt()
     #expect(refused.end == .exited(1))
     #expect(
-      refused.text.asOneLog.contains(
+      refused.log.contains(
         "sdk/build.gradle holds no JvmTarget.JVM_17, by which the JVM target 17 was chosen at one-gate.json:2; "
           + "sdk/build.gradle:2 has jvmTarget = JvmTarget.JVM_21: give \"jvm-target\" the version"),
-      "\(refused.text.asOneLog)")
+      "\(refused.log)")
   }
 }

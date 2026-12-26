@@ -311,11 +311,10 @@ private let javaOnThePath: String? = answerOfTheJava(onThePathOf: .ofThisProcess
 /// Nil when the `java` on the PATH of `environment` runs. One that is there and does not start is told by why.
 func answerOfTheJava(onThePathOf environment: ProgramEnvironment) -> String? {
   do {
-    guard
-      let (end, text) = try attemptWhereItIsFound(["java", "-version"], environment: environment)
-    else { return "no java is on the PATH" }
-    return end == .exited(0) ? nil : "java -version ended with \(end): \(text.asOneLog)"
+    let (end, text) = try attemptInOneLog(["java", "-version"], environment: environment)
+    return end == .exited(0) ? nil : "java -version ended with \(end.whatHappened): \(text)"
   } catch {
+    if (error as? Refused)?.notOnThePath != nil { return "no java is on the PATH" }
     return "\(error)"
   }
 }

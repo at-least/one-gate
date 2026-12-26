@@ -161,19 +161,20 @@ private func placeToRunIt(goesTo: String) -> String {
 /// The repository that holds `folder`: a checkout's top folder, or a bare one's own.
 private func repositoryRead(in folder: String, goesTo: String) throws -> String {
   let place = placeToRunIt(goesTo: goesTo)
-  let (end, answered, errors) = try attemptWithErrorsApart(
+  let (end, answered, errors) = try attempt(
     git(["rev-parse", "--is-bare-repository", "--absolute-git-dir"]), in: folder)
   let lines = end == .exited(0) ? answered.split(separator: "\n") : []
   guard lines.count == 2 else {
     throw Refused(
-      "no git repository holds \(folder): \(place) (git rev-parse ended with \(end): \(errors))")
+      "no git repository holds \(folder): \(place) (git rev-parse ended with \(end.whatHappened): \(errors))"
+    )
   }
   guard lines[0] == "true" else {
-    let (end, top, errors) = try attemptWithErrorsApart(
+    let (end, top, errors) = try attempt(
       git(["rev-parse", "--show-toplevel"]), in: folder)
     guard end == .exited(0) else {
       throw Refused(
-        "\(folder) is in no checkout's work tree: \(place) (git rev-parse --show-toplevel ended with \(end): "
+        "\(folder) is in no checkout's work tree: \(place) (git rev-parse --show-toplevel ended with \(end.whatHappened): "
           + "\(errors))")
     }
     return top
@@ -577,7 +578,7 @@ package func privateRepositoriesGitHubGives() throws -> [PrivateRepository] {
         "gh", "api", "--paginate", "user/repos?visibility=private&per_page=100", "--jq",
         ".[] | [.full_name, .description] + .topics | @tsv",
       ],
-      stoppingAfter: 30)
+      stoppingAfter: .seconds(30))
   } catch let refused as Refused where refused.end == ghIsNotSignedIn {
     throw Refused("gh is not signed in here (gh auth status tells of it)", end: refused.end)
   }
@@ -648,7 +649,7 @@ func unpublishedCommits(repository: String) throws -> [String]? {
 
 /// origin's branches as a checkout has them, in the words of git rev-list.
 private func whatACheckoutHasOfOrigin(_ repository: String) throws -> [String] {
-  let (fetched, _) = try attempt(
+  let (fetched, _) = try attemptInOneLog(
     git(["rev-parse", "--verify", "--quiet", mainOfALook]), in: repository)
   return ["--remotes=origin"] + (fetched == .exited(0) ? [mainOfALook] : [])
 }
@@ -760,7 +761,7 @@ private func fetchedOriginBranch(in repository: String) throws -> String? {
 /// origin/…, HEAD, as its fetch (+refs/*:refs/*) sets each branch to origin's; in a checkout `publishedBranch`.
 private func originsBranch(in repository: String) throws -> String? {
   guard try isMirror(repository) else { return try publishedBranch(of: repository) }
-  let (end, _) = try attempt(
+  let (end, _) = try attemptInOneLog(
     git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]), in: repository)
   return end == .exited(0) ? "HEAD" : nil
 }

@@ -121,16 +121,16 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
 /// The tests may wait for the value for good, so the run ends as one that hangs before its output is judged.
 @Test func aRunThatFellSilentTellsTheBuildSettingItWasGiven() throws {
   let refused = #expect(throws: Refused.self) {
-    try attempt(
+    try attemptInOneLog(
       [
         "sh", "-c",
         "printf 'Build settings from command line:\\n    API_URL = a\\n\\n'; exec sleep 900",
       ],
-      in: "/", environment: [:], stoppingAfter: secondsUntilATestGivesUp, orSilentFor: 1,
+      in: "/", environment: [:], stoppingAfter: .seconds(secondsUntilATestGivesUp), orSilentFor: 1,
       fix: "mend it",
       asItHangs: tellingBuildSettings { program, output in
-        _ = consume program
-        return (try trimmedText(of: output), "")
+        let stop = try program.stop()
+        return (try trimmedText(of: output), "", stop)
       })
   }
   #expect(
@@ -456,6 +456,9 @@ private func nodesRefusal(_ events: String, end: End = .exited(0)) throws -> Str
     try nodesRefusal(both + end, end: .exited(1))?.hasPrefix(
       "node's tests ended with exit status 1")
       == true)
+  let stopped = try #require(try nodesRefusal(both, end: .pastItsBound(of: 1)))
+  #expect(stopped.hasSuffix(", or give it longer (\"stops-after\")"), "\(stopped)")
+  #expect(!stopped.contains("mend each that failed"), "\(stopped)")
   #expect(try nodesRefusal(both)?.hasPrefix("node gave no summary of its run") == true)
   #expect(
     try nodesRefusal(both + "{\"passed\": 0}\n")?.hasPrefix(
@@ -511,11 +514,12 @@ private let waiting = "waiting for another project's macOS UI tests to finish"
     try inFolder { folder in
       let start = ContinuousClock.now
       let looks = Mutex(0)
-      return try attempt(
+      return try attemptInOneLog(
         [
           "sh", "-c",
           "echo \"\(line)\"; touch printed; until [ -e goes-on ]; do sleep 0.05; done; echo ran",
-        ], in: folder, environment: [:], stoppingAfter: 2, orSilentFor: 3, fix: "f", asItHangs: nil,
+        ], in: folder, environment: [:], stoppingAfter: .seconds(2), orSilentFor: 3, fix: "f",
+        asItHangs: nil,
         clock: {
           guard FileManager.default.fileExists(atPath: "\(folder)/printed") else { return start }
           let passed = looks.withLock {
@@ -534,7 +538,7 @@ private let waiting = "waiting for another project's macOS UI tests to finish"
   let ends = try TimeOfAStep.$current.withValue(time) { try run(waiting) }
   #expect(ends == .exited(0))
   #expect(time.waits.map(\.what) == ["the machine's screen"])
-  #expect(try run("building") == .stopped(after: 2))
+  #expect(try run("building") == .pastItsBound(of: 2))
 }
 
 // MARK: the reader

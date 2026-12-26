@@ -29,10 +29,10 @@ package struct Jar: Sendable {
     // a server's passing refusal (a 504, a 429) is asked again, as a run in a new container fetches every tool anew.
     // curl 8.14.1, macOS 27's, ends with 0 after a failure that --retry asks no second time (a 404), and says it in words
     // alone, so that the file is looked for too; one cut short is refused by its sum
-    let fetch = try attempt(["curl", "-fsSL", "--retry", "5", "-o", part, url])
+    let fetch = try attemptInOneLog(["curl", "-fsSL", "--retry", "5", "-o", part, url])
     guard fetch.end == .exited(0), FileManager.default.fileExists(atPath: part) else {
       throw Refused(
-        "\(fetch.text.asOneLog)\n\(url) was not fetched into \(folder): the first run needs the network, or put the "
+        "\(fetch.log)\n\(url) was not fetched into \(folder): the first run needs the network, or put the "
           + "file there")
     }
     // the module's function: the Jar's own sha256 is the hash it is given

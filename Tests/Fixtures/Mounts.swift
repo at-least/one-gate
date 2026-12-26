@@ -9,7 +9,8 @@
       .enabled(
         "the system lets this user make no mount of its own, as Docker's containers and Ubuntu do, and the test needs one: no whole gate on Linux runs it, as that is in a container, and one-gate test does on a Debian machine itself, by the step the test is of"
       ) {
-        try attempt(["unshare", "--user", "--map-root-user", "--mount", "true"]).end == .exited(0)
+        try attemptInOneLog(["unshare", "--user", "--map-root-user", "--mount", "true"]).end
+          == .exited(0)
       }
     }
   }

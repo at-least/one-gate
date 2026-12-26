@@ -26,21 +26,21 @@ private func end(of waited: consuming Waited) -> End? {
 }
 
 @Test func aProgramsEndAndBothItsOutputsAreAnswered() throws {
-  let failed = try attempt(["sh", "-c", "echo out; echo err >&2; exit 3"])
+  let failed = try attemptInOneLog(["sh", "-c", "echo out; echo err >&2; exit 3"])
   #expect(failed.end == .exited(3))
-  #expect(failed.text.asOneLog == "out\nerr")
-  #expect(try attempt(["sh", "-c", "kill -9 $$"]).end == .signaled(9))
+  #expect(failed.log == "out\nerr")
+  #expect(try attemptInOneLog(["sh", "-c", "kill -9 $$"]).end == .signaled(9))
 }
 
 @Test func aProgramStillRunningAfterItsTimeHasNoEnd() throws {
   #expect(
     end(
       of: try Running(["sleep", "600"], output: .ofThisProcess, errors: .ofThisProcess).wait(
-        upTo: 0.1)) == nil)
+        upTo: .milliseconds(100))) == nil)
   #expect(
     end(
       of: try Running(["sh", "-c", "exit 4"], output: .ofThisProcess, errors: .ofThisProcess).wait(
-        upTo: Double(secondsUntilATestGivesUp))) == .exited(4))
+        upTo: .seconds(secondsUntilATestGivesUp))) == .exited(4))
 }
 
 /// The gate waits for the program it signalled to end, so its file is written before the gate ends. A program or a wait
@@ -48,10 +48,10 @@ private func end(of waited: consuming Waited) -> End? {
 private func interrupted(in place: String) throws -> (end: End, text: String, forwarded: Bool) {
   try inRepository(["a": "a"]) { folder in
     let forwarded = "\(folder)/forwarded"
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), place, forwarded], in: folder,
-      stoppingAfter: secondsUntilATestGivesUp)
-    return (end, text.asOneLog, FileManager.default.fileExists(atPath: forwarded))
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    return (end, text, FileManager.default.fileExists(atPath: forwarded))
   }
 }
 
@@ -91,10 +91,10 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
 @Test func anInterruptedGateWaitsForEveryProcessOfTheProgramsGroupBeforeItsCleanup() throws {
   try inRepository(["a": "a"]) { folder in
     let late = "\(folder)/late"
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "group", late], in: folder)
     #expect(end == .exited(128 + SIGINT))
-    #expect(text.asOneLog.contains("cleaned up"))
+    #expect(text.contains("cleaned up"))
     // written half a second after the program ended, and before the gate did
     #expect(FileManager.default.fileExists(atPath: late))
   }
@@ -157,12 +157,12 @@ func aFolderNotAllOfWhichWasSeenIsRefusedWithNoCommandThatRemovesIt(passes: Bool
   /// Two calls at once would write over each other's output in one folder.
   @Test func eachCallHasAFolderOfItsOwnWithNoFileLeftToOpen() throws {
     try inFolder { temporary in
-      let (_, text) = try attempt(
+      let (_, text) = try attemptInOneLog(
         [try besideTheTests("interrupted-gate"), "folders-with-no-file-left"],
         environment: .ofThisProcess(adding: ["TMPDIR": temporary]))
-      let made = text.asOneLog.split(separator: "\n")
-      #expect(made.count == 2, "\(text.asOneLog)")
-      #expect(Set(made).count == 2, "\(text.asOneLog)")
+      let made = text.split(separator: "\n")
+      #expect(made.count == 2, "\(text)")
+      #expect(Set(made).count == 2, "\(text)")
     }
   }
 
@@ -173,7 +173,11 @@ func aFolderNotAllOfWhichWasSeenIsRefusedWithNoCommandThatRemovesIt(passes: Bool
     let refused = try #require(
       throws: Refused.self,
       performing: {
-        try attempt(["sh", "-c", #"rm "$(readlink /proc/$$/fd/1)"; \#(last)"#])
+        try inFolder {
+          try write(
+            whatIsPrintedBy: ["sh", "-c", #"rm "$(readlink /proc/$$/fd/2)"; \#(last)"#],
+            to: "\($0)/output", in: "/")
+        }
       })
     #expect(refused.end == nil)
     let said = "\(refused)"
@@ -191,13 +195,15 @@ func aFolderNotAllOfWhichWasSeenIsRefusedWithNoCommandThatRemovesIt(passes: Bool
   /// One that threw would be told as a run that could not begin, and be begun again for its hours.
   @Test func aGateThatHangsIsJudgedByItsBoundWhereTheProcessesCannotBeRead() throws {
     try inFolder { folder in
-      let (end, text) = try attempt(
+      let (end, text) = try attemptInOneLog(
         [try besideTheTests("interrupted-gate"), "ends-a-gate-at-its-bound", folder])
-      #expect(end == .exited(0), "\(text.asOneLog)")
+      #expect(end == .exited(0), "\(text)")
       #expect(
-        text.asOneLog.contains("the gate ended with \(End.stopped(after: 1))"), "\(text.asOneLog)")
-      #expect(text.asOneLog.contains("kite: sleep 900 ended with "), "\(text.asOneLog)")
-      #expect(text.asOneLog.contains("in groups of its own may still run, "), "\(text.asOneLog)")
+        text.contains("the gate ended with \(End.pastItsBound(of: 1).whatHappened)"), "\(text)")
+      #expect(
+        text.contains("s with \(End.pastItsBound(of: 1).whatHappened). What the program "),
+        "\(text)")
+      #expect(text.contains(" had started may still run, which is not known, as "), "\(text)")
     }
   }
 #endif
@@ -214,12 +220,12 @@ private func filesLeft(in temporary: String) throws -> [String] {
   try inFolder { temporary in
     let (end, text) = try oneGate(
       "trailers", "HEAD", in: "/", environment: ["TMPDIR": temporary])
-    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(end == .exited(1), "\(text)")
     #expect(
-      text.asOneLog.hasPrefix(
+      text.hasPrefix(
         "one-gate: no git repository holds /: run one-gate trailers in the commits' (git rev-parse ended with exit status "
-          + "128: fatal: "), "\(text.asOneLog)")
-    #expect(try filesLeft(in: temporary) == [], "\(text.asOneLog)")
+          + "128: fatal: "), "\(text)")
+    #expect(try filesLeft(in: temporary) == [], "\(text)")
   }
 }
 
@@ -230,14 +236,14 @@ private func filesLeft(in temporary: String) throws -> [String] {
     for made in [gone, temporary] {
       try FileManager.default.createDirectory(atPath: made, withIntermediateDirectories: true)
     }
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [
         "sh", "-c", #"rmdir "$1" && exec "$2" trailers HEAD"#, "sh", gone,
         try besideTheTests("one-gate"),
       ], in: gone, environment: .ofThisProcess(adding: ["TMPDIR": temporary]))
-    #expect(end == .exited(1), "\(text.asOneLog)")
-    #expect(text.asOneLog.hasPrefix("one-gate: cannot start "), "\(text.asOneLog)")
-    #expect(try filesLeft(in: temporary) == [], "\(text.asOneLog)")
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.hasPrefix("one-gate: cannot start "), "\(text)")
+    #expect(try filesLeft(in: temporary) == [], "\(text)")
   }
 }
 
@@ -247,12 +253,13 @@ private func filesLeft(in temporary: String) throws -> [String] {
     let name = String(repeating: "a", count: 250)
     let long = "\(folder)/\(name)"
     try FileManager.default.createDirectory(atPath: long, withIntermediateDirectories: true)
-    let (end, text) = try oneGate("trailers", "HEAD", in: long)
-    #expect(end == .exited(1), "\(text.asOneLog)")
+    let (end, text) = try attemptInOneLog(
+      [try besideTheTests("interrupted-gate"), "makes-a-folder"], in: long)
+    #expect(end == .exited(1), "\(text)")
     #expect(
-      text.asOneLog.contains(
-        /^one-gate: cannot make the folder \/.*\/gate-a{250}-\d+-XXXXXX, whose XXXXXX mkdtemp fills in: File name too long:/
-      ), "\(text.asOneLog)")
+      text.contains(
+        /cannot make the folder \/.*\/gate-a{250}-\d+-XXXXXX, whose XXXXXX mkdtemp fills in: File name too long:/
+      ), "\(text)")
   }
 }
 
@@ -269,11 +276,11 @@ private func filesLeft(in temporary: String) throws -> [String] {
     let pid = "\(folder)/pid"
     // the program it waited for ignores SIGINT and sleeps 900 s, and has as many to end by itself: only the clock tells
     // a gate that waits those out before it ends by the signal, so it is stopped before they are over
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "twice", pid], in: folder,
-      stoppingAfter: secondsUntilATestGivesUp)
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
     #expect(end == .signaled(SIGINT))
-    #expect(!text.asOneLog.contains("cleaned up"))
+    #expect(!text.contains("cleaned up"))
     let program = try #require(
       pid_t(
         try String(contentsOfFile: pid, encoding: .utf8).trimmingCharacters(
@@ -333,7 +340,7 @@ private func filesLeft(in temporary: String) throws -> [String] {
   } throws: {
     "\($0)"
       == "cannot start true: the folder /no-such-folder-of-the-gate it is to start in is not there or is no folder: "
-      + "make it before this start, or name another in in:"
+      + "make it before this start, or give in: another folder"
   }
 }
 
@@ -345,10 +352,12 @@ private func filesLeft(in temporary: String) throws -> [String] {
   unsafe sigaddset(&interrupt, SIGINT)
   unsafe pthread_sigmask(SIG_BLOCK, &interrupt, &before)
   defer { unsafe pthread_sigmask(SIG_SETMASK, &before, nil) }
-  #expect(try attempt(["sh", "-c", "kill -INT $$; echo survived"]).end == .signaled(SIGINT))
+  #expect(
+    try attemptInOneLog(["sh", "-c", "kill -INT $$; echo survived"]).end == .signaled(SIGINT))
   // ignored by the whole test process: writing to a closed pipe is a refusal, not an end, in Swift anyway
   signal(SIGPIPE, SIG_IGN)
-  #expect(try attempt(["sh", "-c", "kill -PIPE $$; echo survived"]).end == .signaled(SIGPIPE))
+  #expect(
+    try attemptInOneLog(["sh", "-c", "kill -PIPE $$; echo survived"]).end == .signaled(SIGPIPE))
 }
 
 @Test func aProgramStartsWithNoDescriptorOfThisProcessButItsInputAndOutputs() throws {
@@ -360,7 +369,7 @@ private func filesLeft(in temporary: String) throws -> [String] {
       ["sh", "-c", "test -e /dev/fd/1 && test -e /dev/fd/2"], output: .ofThisProcess,
       errors: .ofThisProcess
     ).wait() == .exited(0))
-  #expect(try attempt(["test", "-e", "/dev/fd/\(held)"]).end == .exited(1))
+  #expect(try attemptInOneLog(["test", "-e", "/dev/fd/\(held)"]).end == .exited(1))
 }
 
 @Test func aWaitOfATimeThatEndsWithNoEndGivesBackTheProgramToWaitForAgain() throws {
@@ -370,14 +379,14 @@ private func filesLeft(in temporary: String) throws -> [String] {
       #"n=0; until [ -e "$1" ]; do n=$((n + 1)); [ $n -lt 6000 ] || exit 3; sleep 0.05; done"#
     switch try Running(
       ["sh", "-c", script, "sh", asked], output: .ofThisProcess, errors: .ofThisProcess
-    ).wait(upTo: 0.1) {
+    ).wait(upTo: .milliseconds(100)) {
     case .ended(let end):
       Issue.record(
-        "sh, which waits for the file \(asked), ended within wait(upTo: 0.1) with \(end): wanted it still running"
+        "sh, which waits for the file \(asked), ended within wait(upTo: .milliseconds(100)) with \(end): wanted it still running"
       )
     case .running(let waiting):
       try Data().write(to: URL(fileURLWithPath: asked))
-      #expect(end(of: try waiting.wait(upTo: Double(secondsUntilATestGivesUp))) == .exited(0))
+      #expect(end(of: try waiting.wait(upTo: .seconds(secondsUntilATestGivesUp))) == .exited(0))
     }
   }
 }
@@ -385,7 +394,8 @@ private func filesLeft(in temporary: String) throws -> [String] {
 @Test func aProgramGivenUpUnwaitedFreesItsPlace() throws {
   // each still runs when it is given up
   for _ in 0..<300 {
-    _ = try Running(["sleep", "0.2"], output: .ofThisProcess, errors: .ofThisProcess).wait(upTo: 0)
+    _ = try Running(["sleep", "0.2"], output: .ofThisProcess, errors: .ofThisProcess).wait(
+      upTo: .zero)
   }
   try run(["true"], output: .ofThisProcess, errors: .ofThisProcess)
 }
@@ -491,8 +501,8 @@ private func filesLeft(in temporary: String) throws -> [String] {
       try run(["./bin/none"], in: "\(folder)/sub", output: .ofThisProcess, errors: .ofThisProcess)
     } throws: {
       "\($0)"
-        == "cannot start ./bin/none: \(folder)/sub/./bin/none, ./bin/none read in the folder it starts in, is no "
-        + "file that runs: give its path from that folder, or from the root"
+        == "cannot start ./bin/none: \(folder)/sub/./bin/none, ./bin/none read in the folder it starts in, is "
+        + "not there: give its path from that folder, or from the root"
     }
   }
 }
@@ -503,9 +513,12 @@ private func filesLeft(in temporary: String) throws -> [String] {
       [
         "sh", "-c", #"printf '#!/bin/sh\n' > "$1"; chmod +x "$1""#, "sh", "\(folder)/only-here",
       ], output: .ofThisProcess, errors: .ofThisProcess)
-    #expect(try programOnPath("only-here", path: "/usr/bin:\(folder)") == "\(folder)/only-here")
+    #expect(
+      try programOnPath(
+        "only-here", environment: .ofThisProcess(adding: ["PATH": "/usr/bin:\(folder)"]))
+        == "\(folder)/only-here")
     #expect {
-      try programOnPath("only-here", path: "/usr/bin:/bin")
+      try programOnPath("only-here", environment: .ofThisProcess(adding: ["PATH": "/usr/bin:/bin"]))
     } throws: {
       // the way to have it is another in the container of a whole run
       "\($0)".hasPrefix("no folder of the PATH holds only-here (/usr/bin:/bin): ")
@@ -536,7 +549,7 @@ private func filesLeft(in temporary: String) throws -> [String] {
     // bounded: a program that read this process's input instead could wait on it
     let ended = end(
       of: try Running(["cat"], input: input, output: .file(output), errors: .ofThisProcess).wait(
-        upTo: Double(secondsUntilATestGivesUp)))
+        upTo: .seconds(secondsUntilATestGivesUp)))
     #expect(ended == .exited(0))
     #expect(try String(contentsOfFile: output, encoding: .utf8) == "given\n")
   }
@@ -581,8 +594,8 @@ private func filesLeft(in temporary: String) throws -> [String] {
   let began = ContinuousClock.now
   _ = try Running(
     ["sleep", "900"], in: "/", environment: .ofThisProcess(), output: .ofThisProcess,
-    errors: .ofThisProcess, endingWithin: 900
-  ).wait(upTo: 0.1)
+    errors: .ofThisProcess, endingWithin: .seconds(900)
+  ).wait(upTo: .milliseconds(100))
   // it is gone either way, so only the clock tells that neither its own end nor its seconds to end by itself, 900 s
   // each, were waited for
   #expect(ContinuousClock.now - began < .seconds(secondsUntilATestGivesUp))
@@ -612,7 +625,7 @@ private func filesLeft(in temporary: String) throws -> [String] {
 
 /// One killed and not yet waited for is a zombie: none that runs.
 private func isRunning(_ pid: pid_t) throws -> Bool {
-  let state = try attempt(["ps", "-o", "stat=", "-p", "\(pid)"]).text.asOneLog
+  let state = try attemptInOneLog(["ps", "-o", "stat=", "-p", "\(pid)"]).log
   return !state.isEmpty && !state.hasPrefix("Z")
 }
 
@@ -672,11 +685,11 @@ private func isGone(_ pid: pid_t) throws -> Bool {
 /// The library starts no program named without its path where there is no PATH, so one-gate sets one for all it starts.
 @Test func oneGateStartedWithNoPathFindsTheSystemsPrograms() throws {
   try inRepository(["a": "a"]) { folder in
-    let (end, text) = try attempt(
+    let (end, text) = try attemptInOneLog(
       ["env", "-u", "PATH", "\(try folderOfOneGate())/one-gate", "trailers", "HEAD"], in: folder)
-    #expect(end == .exited(1), "\(text.asOneLog)")
-    #expect(text.asOneLog.contains("Gate:"), "\(text.asOneLog)")
-    #expect(!text.asOneLog.contains("PATH"), "\(text.asOneLog)")
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.contains("Gate:"), "\(text)")
+    #expect(!text.contains("PATH"), "\(text)")
   }
 }
 
@@ -690,12 +703,12 @@ func recordsOfPasses(in folder: String) throws -> [String] {
   try inRepository(["b": "b"]) { other in
     try inRepository(["a": "a"]) { folder in
       // a hook runs with GIT_DIR naming the repository that runs it
-      let (end, text) = try attempt(
+      let (end, text) = try attemptInOneLog(
         [try besideTheTests("interrupted-gate"), "passes"], in: folder,
         environment: .ofThisProcess(adding: [
           "GIT_DIR": "\(other)/.git", "GIT_INDEX_FILE": "\(other)/.git/index",
         ]))
-      #expect(end == .exited(0), "\(text.asOneLog)")
+      #expect(end == .exited(0), "\(text)")
       // a pass is of the program that gave it, so it is looked for by its file: one of the tree, and none of the other's
       #expect(try recordsOfPasses(in: folder).count == 1)
       #expect(try recordsOfPasses(in: other) == [])
@@ -724,7 +737,7 @@ func recordsOfPasses(in folder: String) throws -> [String] {
         try String(contentsOfFile: pid, encoding: .utf8).trimmingCharacters(
           in: .whitespacesAndNewlines)))
     while try isRunning(program) { usleep(10_000) }
-    #expect(end(of: try ended.wait(upTo: 0)) == .exited(4))
+    #expect(end(of: try ended.wait(upTo: .zero)) == .exited(4))
   }
 }
 
@@ -754,9 +767,10 @@ func recordsOfPasses(in folder: String) throws -> [String] {
   try inFolder { folder in
     let pids = "\(folder)/pids"
     let script = #"sleep 900 & echo "$$ $!" > "$1"; echo before; wait; echo "ended by itself""#
-    let (end, text) = try attempt(["sh", "-c", script, "sh", pids], stoppingAfter: 20)
-    #expect(end == .stopped(after: 20))
-    #expect(text.asOneLog == "before")
+    let (end, text) = try attemptInOneLog(
+      ["sh", "-c", script, "sh", pids], stoppingAfter: .seconds(20))
+    #expect(end == .pastItsBound(of: 20))
+    #expect(text == "before")
     for pid in try String(contentsOfFile: pids, encoding: .utf8).split(separator: " ") {
       let number = try #require(pid_t(pid.trimmingCharacters(in: .whitespacesAndNewlines)))
       let signalled = kill(number, 0)
@@ -766,12 +780,40 @@ func recordsOfPasses(in folder: String) throws -> [String] {
     }
   }
   let refused = #expect(throws: Refused.self) {
-    try run(["sleep", "900"], output: .ofThisProcess, errors: .ofThisProcess, stoppingAfter: 1)
+    try run(
+      ["sleep", "900"], output: .ofThisProcess, errors: .ofThisProcess, stoppingAfter: .seconds(1))
   }
   #expect(
     refused?.description
-      == "sleep 900 ended with its stop past its bound of 1 s, with its group: end what it waited for (a test that "
-      + "hangs, a lock another process holds), or give it longer")
+      == "sleep 900 ended with its stop past its bound of 1 s: it was asked to end, and neither it nor its group was "
+      + "killed (what it had started in groups of its own may have been)")
+}
+
+/// Whichever way it ends: what the library says names arguments of its calls, which nobody has who runs a gate.
+@Test func aProgramThatPrintsMoreThanIsReadIsRefusedWithWhatItsReaderCanDo() throws {
+  let readAtMost = 64 << 20
+  let calls: [(String, Int, () throws -> Void)] = [
+    ("exit status 0", 4, { _ = try attemptInOneLog(["echo", "12345"], outputUpTo: 4) }),
+    (
+      "its stop past its bound of 4 bytes", 4,
+      { _ = try attemptInOneLog(["sh", "-c", "echo 12345; exec sleep 900"], outputUpTo: 4) }
+    ),
+    (
+      "", readAtMost,
+      { _ = try answer(["sh", "-c", "head -c \(readAtMost + 1) /dev/zero; exit 3"]) }
+    ),
+  ]
+  for (end, most, call) in calls {
+    let said = "\(try #require(throws: Refused.self, performing: call))"
+    #expect(said.contains(" ended with \(end)"), "\(said)")
+    #expect(
+      said.contains(
+        "more than the \(most) bytes that are read of what a program prints, and a part of it is not given as the whole: "
+          + "run it by hand"), "\(said)")
+    for argument in ["outputUpTo:", "stoppingAfter:", "endingWithin:", "output: ."] {
+      #expect(!said.contains(argument), "\(said)")
+    }
+  }
 }
 
 @Test func anAnswerKeepsTheErrorsApartAndARefusalSaysThemBeforeTheEnd() throws {
@@ -786,13 +828,13 @@ func recordsOfPasses(in folder: String) throws -> [String] {
 }
 
 @Test func eachWayOfRunningAProgramStopsItPastTheBoundGiven() throws {
-  let stopped = End.stopped(after: 1)
+  let stopped = End.pastItsBound(of: 1)
   #expect(
     try Running(["sleep", "900"], output: .ofThisProcess, errors: .ofThisProcess).wait(
-      stoppingAfter: 1) == stopped)
-  #expect(throws: Refused.self) { _ = try answer(["sleep", "900"], stoppingAfter: 1) }
+      stoppingAfter: .seconds(1)) == stopped)
+  #expect(throws: Refused.self) { _ = try answer(["sleep", "900"], stoppingAfter: .seconds(1)) }
   let refused = #expect(throws: Refused.self) {
-    try passing(["sleep", "900"], stoppingAfter: 1, fix: "mend it")
+    try passing(["sleep", "900"], stoppingAfter: .seconds(1), fix: "mend it")
   }
-  #expect(refused?.description == "sleep 900 ended with \(stopped): mend it")
+  #expect(refused?.description == "sleep 900 ended with \(stopped.whatHappened): mend it")
 }

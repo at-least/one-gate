@@ -459,6 +459,43 @@ func aPlanThatACommandGaveNoTrueEndOfIsPausedInTheNextRunToo(end: EndOfATurn) th
   }
 }
 
+/// The file may be gone by then, as by the rm that the refusal of one that cannot be read gives: nothing is to delete, and
+/// nothing failed.
+@Test func aFileOfPausesThatIsGoneAlreadyIsNoFailureOfItsDeletion() throws {
+  try inFolder { home in
+    try PausesOfARepository().write(of: "x", home: home)
+    try PausesOfARepository(last: ["fake"]).write(of: "x", home: home)
+    try FileManager.default.removeItem(atPath: PausesOfARepository.file(of: "x", home: home))
+    try PausesOfARepository().write(of: "x", home: home)
+  }
+}
+
+/// The next run goes on by what a file that stays says: it begins less than it could, and nothing beside another review.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may delete a file whatever the rights of its folder, so none is refused: run this test as another user"
+  ))
+func aFileOfPausesThatCannotBeDeletedIsToldWithWhatFollowsAndItsFix() throws {
+  try inFolder { home in
+    let file = PausesOfARepository.file(of: "x", home: home)
+    try PausesOfARepository(last: ["fake"]).write(of: "x", home: home)
+    let holding = folderHolding(file)
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: holding)
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: holding)
+    }
+    let refused = #expect(throws: Refused.self) {
+      try PausesOfARepository().write(of: "x", home: home)
+    }
+    let said = "\(String(describing: refused))"
+    #expect(said.contains("\(file) could not be deleted: Permission denied"), "\(said)")
+    #expect(said.contains("the next run still goes by what it says"), "\(said)")
+    #expect(said.contains("rm "), "\(said)")
+    #expect(!said.contains("beside one that goes on"), "\(said)")
+  }
+}
+
 /// A reviewer whose review of a plan was given out and gave no end is waited for, though its quota is found spent by another
 /// review or the file gives it no more: its review may go on. Once it is begun again it is as any other's.
 @Test func whatMayGoOnHoldsTheNoteOfAPlanBackThoughItsReviewerRests() {
@@ -480,6 +517,20 @@ func aPlanThatACommandGaveNoTrueEndOfIsPausedInTheNextRunToo(end: EndOfATurn) th
     run.end(others, as: .done, at: time(28))
     #expect(run.plansAnswered(by: ["fake", "other"]).count == 1, "\(end)")
   }
+}
+
+/// A command that had nothing started leaves no review that may go on. Its reviewer is waited for while the machine's file has
+/// it, as it is still to be asked, and once that has it no more the answers of the others are noted.
+@Test func aCommandThatStartedNothingHoldsNoNoteOfAPlanBackOnceItsReviewerIsGone() {
+  let plan = ReviewTurn.Kind.plan(commit: "a")
+  let (own, others) = (turn("x", plan), turn("x", plan, by: "other"))
+  var run = ReviewsUnderWay()
+  run.see([waits("x", for: bothOfThem, plans: ["a"])])
+  for one in [own, others] { run.begin(one) }
+  run.end(own, as: .answered(.quotaSpent), at: time(25))
+  run.end(others, as: .nothingStarted, at: time(26))
+  #expect(run.plansAnswered(by: bothOfThem) == [])
+  #expect(run.plansAnswered(by: ["fake"]).count == 1)
 }
 
 /// The review that asks whether the quota is back gave no end: the next one asks, and alone. One that did says that it is.

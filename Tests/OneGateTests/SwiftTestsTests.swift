@@ -126,7 +126,7 @@ import Testing
     saidOfTestsNotStarted("◇ Test ends() started.", listed: listed, end: end)
   }
   #expect(said(.signaled(9)).contains("the last of them are lost"))
-  #expect(said(.stopped(after: 5)).hasSuffix("does not show started, 1: ATests.waits()"))
+  #expect(said(.pastItsBound(of: 5)).hasSuffix("does not show started, 1: ATests.waits()"))
 }
 
 @Test func aTestShownByItsDisplayNameIsSaidToBeAmongThoseNotStarted() {
@@ -174,14 +174,14 @@ import Testing
 /// both in the order written: SwiftPM's warning once stood in the middle of Swift Testing's last line, and a run of 403
 /// passed tests was refused.
 @Test func aRunsLastLineIsReadThoughLinesOfErrorsWereWrittenInItsMiddle() throws {
-  let (end, text) = try attempt([
+  let (end, text) = try attemptInOneLog([
     "sh", "-c",
     "printf '✔ Test run with 1 test in 0 suites'; echo 'warning: deprecated, see the build system.' >&2; "
       + "echo 'warning: a second' >&2; printf ' passed after 0.1 seconds.\\n'",
   ])
   #expect(end == .exited(0))
-  #expect(swiftTestsPassed(text.asOneLog, counts: [1]), "\(text.asOneLog)")
-  try refuseSwiftTestsOtherThan(["ATests": 1], end: end, output: text.asOneLog, listed: [])
+  #expect(swiftTestsPassed(text, counts: [1]), "\(text)")
+  try refuseSwiftTestsOtherThan(["ATests": 1], end: end, output: text, listed: [])
 }
 
 /// Cut at any point after its first sign, as a block ends where it ends.
