@@ -205,7 +205,8 @@ below).
   push that origin refuses for another reason closes nothing, and is refused with git's words.
 - The reviewers of the machine's file, its list `reviewers`, share the work: each plan, each range of commits and each part
   of a path that is read whole is reviewed by one of them. A review goes to the first entry of the file that can have it:
-  the one that has a free place, whose quota is not spent, and that did not fail this very review before, within a day of a
+  the one that has a free place, whose quota is not spent, that needs no host which the repository closes to its reviews
+  (`needs-hosts`, below), and that did not fail this very review before, within a day of a
   range or a part. So of a file with two entries the first has every review while it has a place free, and the second those
   that are due while the first's places are taken, its quota is spent, or it failed them; two entries the other way round
   share the other way round. What is reviewed is read of the notes of every reviewer on origin, each ref under
@@ -259,7 +260,8 @@ below).
   signed in, read where those of a spent quota are. A review that ends by them read nothing, so it is noted nowhere, is no
   finding and no turn of a part, and answers nothing on a plan: the run fails with the reviewer's line and what to look at on
   the machine, tries it again as whatever came before a reviewer was started, and gives that entry its other reviews meanwhile.
-  Without the key it is a review that failed. A spent quota, which a reviewer that ended by itself says in the last lines of either, of standard error
+  Without the key it is a review that failed. A spent quota, which a reviewer that ended by itself says in the last lines of
+  either, of standard error
   alone where its answer had begun its points, is noted so and holds no work back; any other failure is noted in
   OneGate's words; either is noted once a review of the plan finished or no entry is left to ask, so that a spent quota lets
   no work go on while another reviewer could still read the plan: where `--reviewer` left one unasked, it is noted nowhere,
@@ -516,6 +518,17 @@ is `true` is left out where it is not so.
     end there, as that file would hold nothing, or where either file cannot be read (`whyTheHostsFileIsNotAskedFirst` in
     Sources/OneGate/HostsClosedToReviews.swift). A sandbox that cannot be given the file does not start, and the review is
     one that failed.
+  - A reviewer may need such a host itself, as the one by which it renews its sign-in or that of its model. The entry of the
+    machine's file that has its `program` names them in `needs-hosts`, a list of names as this one, with the same refusals: a host
+    has one spelling in both, and one that the reviewer reaches by its address is not looked at, as a list closes names alone. An
+    entry with `given-to` has no such key, as the machine that runs the program knows it. Where the list on origin's default
+    branch closes one of them, that reviewer is not started for the repository, no sandbox is made and nothing is noted, and
+    nothing is opened by itself: take the host out of the list, or, where the repository means it, give its reviews to a
+    reviewer that does not need it. `one-gate review waiting` judges it by both files at each look, so that it keeps no pause:
+    the next entry that can has the review, and the run fails where there is none. A command that names one review or one
+    reviewer, and `one-gate review branch`, are refused at once. Of an entry whose reviews are given to a command the machine
+    that makes them says so, by the status for which no reviewer was started, and the entry is given that review again as after
+    any such end.
 - A check or a step runs one thing. `"run"` is a program and its words, in the folder `"in"`: a step names in its
   `"reads"` the file that pins the version of a tool it starts, as nobody else knows which that is ("The two runs",
   below). The others know a tool's tests, and refuse a run that passed with fewer than there are:
@@ -1995,7 +2008,7 @@ an answer, so it is for the program that asked the reviewers to note it, once no
 | 81 | the review failed, and the failure is on origin, but for one of a branch, whose failure the lines before say and origin does not |
 | 82 | reviewed and noted, but a plan's points, or what is left unread of a part, did not reach the session, or may not have: the lines before say what to send to whom |
 | 75 | reviewed, but its end is not on origin |
-| 77 | no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong, which is mended there alone: the lines before say which |
+| 77 | no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong or closes a host that the reviewer needs, which is mended there: the lines before say which |
 | 1 | the words, or the machine's file as it is written, are refused |
 | 128 and a signal's number | a signal ended it, and the last lines say what of it is on origin |
 

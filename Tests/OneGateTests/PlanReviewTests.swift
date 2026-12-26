@@ -167,6 +167,8 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
   #expect(refusal { _ in } == "no refusal")
   for (said, change) in [
     ("gives no name", { (object: inout [String: Any]) in object["name"] = nil }),
+    ("gives no needs-hosts as a list of words", { object in object["needs-hosts"] = "a.example" }),
+    ("has an empty needs-hosts", { object in object["needs-hosts"] = [String]() }),
     ("gives no not-signed-in", { object in object["not-signed-in"] = "" }),
     ("gives no range-prompt", { object in object["range-prompt"] = nil }),
     ("a model of letters, digits", { object in object["model"] = "a model" }),
@@ -248,7 +250,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
   }
   for key in [
     "program", "words", "copied", "marks", "environment", "plan-prompt", "range-prompt",
-    "quota-spent", "not-signed-in", "tell",
+    "quota-spent", "not-signed-in", "needs-hosts", "tell",
   ] {
     let refused = try refusal(of: key, "a")
     #expect(

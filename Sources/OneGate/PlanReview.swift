@@ -250,7 +250,7 @@ func answerOnAPlan(
       return nil
     }
     try fetchForReviews(plan.root, say: say)
-    let closed = try closedHosts(of: plan.root, say: say)
+    let closed = try closedHosts(of: plan.root, to: reviewer, say: say)
     let end: ReviewEnd
     reaches(.reviewing)
     do {

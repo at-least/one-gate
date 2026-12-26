@@ -226,7 +226,7 @@ func reviewBranch(
             + "\(line) (\(seconds(since: began))s)"))
       return TurnHad(end: .done)
     }
-    let closed = try closedHosts(of: clone, beginsAfter: range.excluded, say: say)
+    let closed = try closedHosts(of: clone, to: reviewer, beginsAfter: range.excluded, say: say)
     try removeWhatEndedReviewsLeft(home: home, say: say)
     /// Whether its points may be written: not once another machine finished this very range, which is said.
     func mayBeWritten() throws -> Bool {

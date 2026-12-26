@@ -153,8 +153,8 @@ enum EndOfOneReview: CaseIterable {
     case .notOnOrigin: "reviewed, but its end is not on origin"
     case .noReviewerStarted:
       "no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another "
-        + "machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong, which is "
-        + "mended there alone: the lines before say which"
+        + "machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong or closes a "
+        + "host that the reviewer needs, which is mended there: the lines before say which"
     case .refused: "the words, or the machine's file as it is written, are refused"
     }
   }

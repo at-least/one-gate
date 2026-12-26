@@ -264,7 +264,7 @@ func reviewRange(
     // one that could not be looked at fails with no reviewer started
     let closed =
       notLookedAt == nil
-      ? try closedHosts(of: clone, beginsAfter: range.excluded, say: say) : nil
+      ? try closedHosts(of: clone, to: reviewer, beginsAfter: range.excluded, say: say) : nil
     // for a review that is made here alone, as a machine that gives each to a command may have no systemd to ask
     try removeWhatEndedReviewsLeft(home: home, say: say)
     let underReview = RangeUnderReview(

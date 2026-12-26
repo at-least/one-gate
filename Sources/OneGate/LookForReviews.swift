@@ -21,7 +21,8 @@ struct LookAtAClone: Sendable {
 /// After the fetch of origin and its notes, what waits in `clone` at `now` for `reviewers`, and a start noted where no line of
 /// any reviewer counts. Any error is kept by what it is of, so that the rest is looked at. The first look of a run says how many
 /// points nobody weighed name a path that is read whole, which asks for the findings; the range that ends an entry says it
-/// of that path itself.
+/// of that path itself. What a reviewer would have but for a host that the repository closes to it waits for the others alone, by
+/// the lists as they are at this look: that is said, and is a failure of the look where nobody is left who may have it now.
 func look(
   at clone: String, for reviewers: [Reviewer], of machine: ReviewMachineFile, home: String,
   now: Date, isTheFirst: Bool
@@ -87,6 +88,15 @@ func look(
     return (said + saidOfTheParts(of: reads, for: reviewers.map(\.name))).map { "\(clone): \($0)" }
   }
   one.isKnown = found.failed.isEmpty
+  tried(clone) {
+    let held = try reviewersWithAHostClosed(reviewers, in: clone)
+    let before = one
+    one = one.without(Set(held.keys))
+    guard one != before else { return [] }
+    let why = held.sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n")
+    guard one.kindsDue(at: now) == before.kindsDue(at: now) else { throw Refused(why) }
+    return ["\(clone): \(why)"]
+  }
   found.waiting = one
   if isTheFirst {
     tried(clone) {

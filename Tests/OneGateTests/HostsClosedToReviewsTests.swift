@@ -13,6 +13,15 @@ private func closing(_ list: String) throws -> [String] {
   try hostsClosedToReviews(ofTheDescription: Data(description(closing: list).utf8))
 }
 
+/// The machine's reviewer, which itself cannot work without `hosts`.
+private func reviewer(needing hosts: [String] = []) -> Reviewer {
+  Reviewer(
+    name: "fake", model: "a-model", program: "/bin/sh", words: ["{prompt}"], copied: [],
+    marks: [], environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null",
+    quotaSpent: "QUOTA SPENT", needsHosts: hosts, tell: ["true", "{repository}", "{message}"],
+    atOnce: 1)
+}
+
 /// A mistaken entry closes nothing, as the file that a sandbox finds a host by knows names alone, each whole, so it is refused
 /// with the text to write.
 @Test(
@@ -45,6 +54,69 @@ func anEntryThatIsNoHostsNameIsRefusedWithTheTextToWrite(entry: String, said: St
     text.hasPrefix("one-gate.json:3: \"hosts-closed-to-reviews\" of the file names \"\(entry)\", "),
     "\(text)")
   #expect(text.contains(said), "\(text)")
+  // by the same reader, so that no spelling of a host comes to one list alone, as in great letters or with a dot at its end
+  let needed = #expect(throws: Refused.self) { _ = try needing([entry]) }
+  let its = needed?.description ?? ""
+  #expect(
+    its.hasPrefix("review.json's reviewer fake names in its needs-hosts \"\(entry)\", "), "\(its)")
+  #expect(its.contains(said), "\(its)")
+  #expect(!its.contains("hosts-closed-to-reviews"), "\(its)")
+}
+
+/// The hosts that the entry of a machine's file with `hosts` as its `needs-hosts` gives, nil where it has no such key.
+private func needing(_ hosts: [String]?) throws -> [String] {
+  var entry: [String: Any] = [
+    "name": "fake", "model": "a-model", "program": "/x", "words": ["{prompt}"], "copied": [],
+    "marks": [], "environment": [:], "plan-prompt": "/p", "range-prompt": "/r", "quota-spent": "q",
+    "tell": ["{repository}", "{message}"], "at-once": 1,
+  ]
+  entry["needs-hosts"] = hosts
+  let agent = try #require(try Reviewer(entry, number: 1, in: "review.json").agent)
+  return agent.needsHosts
+}
+
+@Test func theHostsThatAReviewerNeedsAreThoseOfItsEntry() throws {
+  #expect(try needing(nil) == [])
+  #expect(try needing(["a.example", "b.example"]) == ["a.example", "b.example"])
+  let twice = #expect(throws: Refused.self) { _ = try needing(["a.example", "a.example"]) }
+  #expect(
+    twice?.description
+      == "review.json's reviewer fake names in its needs-hosts \"a.example\" twice: delete one")
+}
+
+/// A reviewer reviews nothing where the default branch closes a host that it needs, a name being that very host alone, and the
+/// refusal names both places and what to do.
+@Test(arguments: [
+  (needs: ["a.example"], closed: "a.example"), (["b.example", "c.example"], "b.example"),
+  (["b.example", "a.example"], "b.example, a.example"), ([], nil),
+  (["api.a.example", "example", "not-a.example"], nil),
+])
+func aReviewerThatNeedsAClosedHostReviewsNothing(needs: [String], closed: String?) throws {
+  try withAClone(of: ["one-gate.json": description(closing: "[\"a.example\", \"b.example\"]")]) {
+    clone, folder in
+    let its = reviewer(needing: needs)
+    let held = try reviewersWithAHostClosed([its], in: clone)
+    guard let closed else {
+      #expect(held == [:])
+      let its = try closedHosts(
+        of: clone, to: its, machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order"
+      ) { _ in }
+      #expect(its?.hosts == ["a.example", "b.example"])
+      return
+    }
+    let refused = #expect(throws: Refused.self) {
+      _ = try closedHosts(of: clone, to: its, lookupOrder: "\(folder)/order") { _ in }
+    }
+    let text = refused?.description ?? ""
+    #expect(
+      text.contains(
+        "it cannot work without \(closed), by \"needs-hosts\" of its entry in the machine's file .config/one-gate/review.json, and "
+          + "\"hosts-closed-to-reviews\" of one-gate.json of refs/remotes/origin/main at "),
+      "\(text)")
+    #expect(text.contains("take \(closed) out of \"hosts-closed-to-reviews\" there"), "\(text)")
+    #expect(text.contains("give its reviews to a reviewer that does not need"), "\(text)")
+    #expect(held == ["fake": text])
+  }
 }
 
 /// An entry given twice, and a list that is none, are refused, each at its own line and all at once.
@@ -198,7 +270,9 @@ func aRepositoryWithNoListClosesNoHost(files: [String: String]) throws {
   try withAClone(of: files) { clone, folder in
     try write(["order": "hosts: dns files\n"], in: folder)
     let said = Said()
-    #expect(try closedHosts(of: clone, lookupOrder: "\(folder)/order", say: said.say) == nil)
+    #expect(
+      try closedHosts(of: clone, to: reviewer(), lookupOrder: "\(folder)/order", say: said.say)
+        == nil)
     let tip = try gitAnswer(["rev-parse", "refs/remotes/origin/main"], in: clone)
     #expect(said.lines.count == 1, "\(said.text)")
     #expect(
@@ -219,7 +293,8 @@ func aRepositoryWithNoListClosesNoHost(files: [String: String]) throws {
     let said = Said()
     let closed = try #require(
       try closedHosts(
-        of: clone, machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order", say: said.say))
+        of: clone, to: reviewer(), machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order",
+        say: said.say))
     #expect(closed.hosts == ["a.example", "b.example"])
     #expect(
       said.text.contains(
@@ -245,7 +320,7 @@ func aMachineWhoseResolverDoesNotAskTheFilesFirstBeginsNoSuchReview(order: Strin
     try FileManager.default.removeItem(atPath: file)
     if let order { try write(["order": order], in: folder) }
     let refused = #expect(throws: Refused.self) {
-      _ = try closedHosts(of: clone, lookupOrder: file) { _ in }
+      _ = try closedHosts(of: clone, to: reviewer(), lookupOrder: file) { _ in }
     }
     let text = refused?.description ?? ""
     #expect(
@@ -266,7 +341,7 @@ func aFileOfTheMachineThatIsNotReadBeginsNoSuchReview(name: String) throws {
     try FileManager.default.createDirectory(atPath: file, withIntermediateDirectories: false)
     let refused = #expect(throws: Refused.self) {
       _ = try closedHosts(
-        of: clone, machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order"
+        of: clone, to: reviewer(), machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order"
       ) { _ in }
     }
     let text = refused?.description ?? ""
@@ -287,7 +362,7 @@ private func loseTheList(of commit: String, in clone: String) throws {
   try withAClone(of: ["one-gate.json": description(closing: "[\"a.example\"]")]) { clone, folder in
     try loseTheList(of: "origin/main", in: clone)
     let refused = #expect(throws: Refused.self) {
-      _ = try closedHosts(of: clone, lookupOrder: "\(folder)/order") { _ in }
+      _ = try closedHosts(of: clone, to: reviewer(), lookupOrder: "\(folder)/order") { _ in }
     }
     let text = refused?.description ?? ""
     #expect(
@@ -323,7 +398,7 @@ private func withARange(
     let said = Said()
     func closed() throws -> ClosedHosts? {
       try closedHosts(
-        of: clone, beginsAfter: [begins], machinesHosts: "\(folder)/hosts",
+        of: clone, to: reviewer(), beginsAfter: [begins], machinesHosts: "\(folder)/hosts",
         lookupOrder: "\(folder)/order", say: said.say)
     }
     #expect(try closed()?.hosts == ["a.example"])
@@ -351,7 +426,7 @@ private func withARange(
   try withARange(from: list("a"), to: list("b")) { clone, folder, begins in
     let closed = try #require(
       try closedHosts(
-        of: clone, beginsAfter: [begins], machinesHosts: "\(folder)/hosts",
+        of: clone, to: reviewer(), beginsAfter: [begins], machinesHosts: "\(folder)/hosts",
         lookupOrder: "\(folder)/order"
       ) { _ in })
     #expect(closed.hosts.count == 2 * hostsClosedToReviewsAtMost)

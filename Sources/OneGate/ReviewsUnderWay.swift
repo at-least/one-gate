@@ -27,6 +27,27 @@ struct WhatWaits: Equatable, Sendable {
   var partsDue: [String: Date] = [:]
 }
 
+extension WhatWaits {
+  /// Without what waits for each of `reviewers`, but a range that asks nobody anything, which starts none of them.
+  func without(_ reviewers: Set<String>) -> WhatWaits {
+    var left = self
+    left.plans = plans.map { plan in
+      PlanThatWaits(commit: plan.commit, by: plan.by.filter { !reviewers.contains($0) })
+    }
+    left.ranges = ranges.filter { !reviewers.contains($0.key) || $0.value.startsNoReviewer }
+    left.partsDue = partsDue.filter { !reviewers.contains($0.key) }
+    return left
+  }
+
+  /// How many plans there are that some reviewer may have at `now`, and whether there is a range and a part, 1 for each.
+  func kindsDue(at now: Date) -> [Int] {
+    [
+      plans.count { !$0.by.isEmpty }, ranges.values.contains { $0.due <= now } ? 1 : 0,
+      partsDue.values.contains { $0 <= now } ? 1 : 0,
+    ]
+  }
+}
+
 /// A plan that waits for its review.
 struct PlanThatWaits: Equatable, Sendable {
   let commit: String

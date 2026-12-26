@@ -1,0 +1,123 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+// Repositories that close a host which the reviewer itself needs, by the stand-ins of ReviewedRepository.
+
+#if os(Linux)
+  private let needed = "api.example.com"
+  private let gateThatCloses = describedGate(notReviewing: [], closing: [needed])
+  private let whyRefused =
+    "fake reviews nothing of this repository, as it cannot work without api.example.com, by \"needs-hosts\" of its entry in the "
+    + "machine's file .config/one-gate/review.json, and \"hosts-closed-to-reviews\" of one-gate.json of "
+    + "refs/remotes/origin/main at "
+
+  extension ReviewedRepository {
+    /// `fake` cannot work without the host from now on.
+    fileprivate func needTheHost() throws {
+      try change { machine in
+        var reviewers = try #require(machine["reviewers"] as? [[String: Any]])
+        let at = try #require(reviewers.firstIndex { $0["name"] as? String == "fake" })
+        reviewers[at]["needs-hosts"] = [needed]
+        machine["reviewers"] = reviewers
+      }
+    }
+  }
+
+  /// No sandbox is made for a reviewer that could only fail there, and nothing says so of what was to be reviewed: once the
+  /// repository has mended its list the same review is made.
+  @Test(arguments: KindOfReview.allCases)
+  func aReviewerIsNotStartedWhereAHostThatItNeedsIsClosed(kind: KindOfReview) throws {
+    try withOne(kind) { one in
+      try one.reviewed.needTheHost()
+      _ = try one.reviewed.pushed(["one-gate.json": gateThatCloses], "The host is closed")
+      func made() throws -> (end: End, text: String) {
+        try one.reviewed.started(
+          [try besideTheTests("one-gate"), "review", "one", "--reviewer", "fake"] + one.words,
+          by: nothingFound)
+      }
+      let (end, text) = try made()
+      #expect(end == .exited(77), "\(text)")
+      #expect(text.contains(whyRefused), "\(text)")
+      #expect(try one.reviewed.lines(of: "read") == [], "\(text)")
+      #expect(try one.written() == [], "\(text)")
+      _ = try one.reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: [])], "The host is open")
+      let mended = try made()
+      #expect(mended.end == .exited(0), "\(mended.text)")
+    }
+  }
+
+  @Test func aBranchIsRefusedAtOnceWhereAHostThatItsReviewerNeedsIsClosed() throws {
+    try withABranch { branch in
+      let reviewed = branch.reviewed
+      try reviewed.needTheHost()
+      _ = try reviewed.pushed(["one-gate.json": gateThatCloses], "The host is closed")
+      let (end, text) = try reviewed.started(
+        withTheTask: Data("Add a kite.\n".utf8),
+        [try besideTheTests("one-gate"), "review", "branch", "kites"], by: nothingFound)
+      #expect(end == .exited(77), "\(text)")
+      #expect(text.contains(whyRefused), "\(text)")
+      #expect(try reviewed.lines(of: "read") == [], "\(text)")
+      #expect(try branch.noted() == [], "\(text)")
+      #expect(try reviewed.idsOfTheFindings() == [], "\(text)")
+    }
+  }
+
+  /// The machine that makes the review knows what its reviewer needs, and the one that gave it out writes nothing either.
+  @Test(arguments: KindOfReview.allCases)
+  func aGivenReviewWhoseReviewerNeedsAClosedHostIsWrittenNowhere(kind: KindOfReview) throws {
+    try withOne(kind, daysAgo: 3) { one in
+      try one.reviewed.needTheHost()
+      try one.reviewed.giveToThisProgram()
+      _ = try one.reviewed.pushed(
+        ["one-gate.json": gateThatCloses], "The host is closed", daysAgo: 3)
+      let (end, text) = try one.reviewed.waiting(by: nothingFound)
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains(whyRefused), "\(text)")
+      #expect(text.contains("ended with exit status 77: "), "\(text)")
+      #expect(try one.reviewed.lines(of: "read") == [], "\(text)")
+      #expect(try one.written() == [], "\(text)")
+    }
+  }
+
+  /// The second entry has the review at once, so that the run ends well, and the first is given none, by no later run either.
+  @Test(arguments: KindOfReview.allCases)
+  func theNextReviewerHasWhatAClosedHostKeepsFromTheFirst(kind: KindOfReview) throws {
+    try withOne(kind, daysAgo: 3) { one in
+      let reviewed = one.reviewed
+      try reviewed.add(reviewer: "other", atOnce: 1)
+      try reviewed.needTheHost()
+      _ = try reviewed.pushed(["one-gate.json": gateThatCloses], "The host is closed", daysAgo: 3)
+      let (end, text) = try reviewed.waiting(by: "echo \"$who\" >>\"$home/order\"; \(nothingFound)")
+      #expect(end == .exited(0), "\(text)")
+      #expect(text.contains(whyRefused), "\(text)")
+      #expect(Set(try reviewed.lines(of: "order")) == ["other"], "\(text)")
+      #expect(!text.contains("tried again in"), "\(text)")
+      #expect(try one.written() == [], "\(text)")
+      let noted = try reviewed.noted(on: one.commit, by: "other")
+      let isOfThePlanOrPart = noted.contains { $0.contains(kind == .plan ? " plan " : " read-") }
+      #expect(isOfThePlanOrPart == (kind != .range), "\(noted)\n\(text)")
+    }
+  }
+
+  /// With no other entry the run fails by it, asks nobody, and leaves no pause: the next one reviews once the list is mended.
+  @Test func aRunFailsWhereNoReviewerIsLeftThatDoesNotNeedAClosedHost() throws {
+    try withOne(.range, daysAgo: 3) { one in
+      let reviewed = one.reviewed
+      try reviewed.needTheHost()
+      _ = try reviewed.pushed(["one-gate.json": gateThatCloses], "The host is closed", daysAgo: 3)
+      let (end, text) = try reviewed.waiting(by: nothingFound)
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains(whyRefused), "\(text)")
+      #expect(text.contains("fake: nothing begun"), "\(text)")
+      #expect(try one.written() == [], "\(text)")
+      _ = try reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: [])], "The host is open", daysAgo: 3)
+      let mended = try reviewed.waiting(by: nothingFound)
+      #expect(mended.end == .exited(0), "\(mended.text)")
+      #expect(try reviewed.lines(of: "read").count == 1, "\(mended.text)")
+    }
+  }
+#endif

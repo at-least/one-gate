@@ -46,11 +46,8 @@ extension DescriptionReader {
         refuse(of: key, value, file, wanted: "a list of hosts' names, none empty", within: true)
         continue
       }
-      if let wrong = whatIsWrong(ofTheHost: host) {
-        refuse(value.line, "\"\(key.rawValue)\" of \(file.what) names \"\(host)\", \(wrong)")
-      } else if hosts.contains(host) {
-        refuse(
-          value.line, "\"\(key.rawValue)\" of \(file.what) names \"\(host)\" twice: delete one")
+      if let wrong = whatIsWrong(ofTheHost: host, after: hosts, example: key.example) {
+        refuse(value.line, "\"\(key.rawValue)\" of \(file.what) names \"\(host)\"\(wrong)")
       } else {
         hosts.append(host)
       }
@@ -59,12 +56,21 @@ extension DescriptionReader {
   }
 }
 
-/// What is wrong with `written` as the name of one host, with the text to write; nil where it is one.
-private func whatIsWrong(ofTheHost written: String) -> String? {
+/// What is wrong with `written` as the name of one host in a list that has those `before` it, with the text to write, to be said
+/// after the name; nil where nothing is. `example` is the key of that list as it is written. So a list has a host by one
+/// spelling alone, in small letters with no dot at its end, and two lists name the same host where the texts are the same.
+package func whatIsWrong(ofTheHost written: String, after before: [String], example: String)
+  -> String?
+{
+  if let wrong = whatIsWrong(ofTheHost: written, example: example) { return ", \(wrong)" }
+  return before.contains(written) ? " twice: delete one" : nil
+}
+
+private func whatIsWrong(ofTheHost written: String, example: String) -> String? {
   if written.contains("*") {
     return
       "and the file by which a review's sandbox finds a host knows no *: write each host that it stands for by its whole name, "
-      + "as \(DescriptionKey.hostsClosedToReviews.example)"
+      + "as \(example)"
   }
   let bare = hostAlone(in: written)
   if isAnAddress(bare) {
@@ -82,7 +88,7 @@ private func whatIsWrong(ofTheHost written: String) -> String? {
   return isAHostsName(bare)
     ? "\(kind): write \"\(bare)\""
     : "\(kind): write its name as DNS has it, of a-z, 0-9, - and _ with a dot between its parts, as "
-      + DescriptionKey.hostsClosedToReviews.example
+      + example
 }
 
 /// What of `written`, an address of the web or a host with more about it, is the host, in small letters.

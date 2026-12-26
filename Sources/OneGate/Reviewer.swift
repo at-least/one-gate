@@ -59,6 +59,10 @@ struct Agent: Equatable {
   /// Words of the reviewer's output that say it is not signed in, nil where the entry gives none: a review that ends by them
   /// read nothing (`NotSignedIn`), and without them is one that failed.
   let notSignedIn: String?
+  /// The hosts without which the reviewer itself cannot work, as that of its sign-in and that of its model, by their names as
+  /// `"hosts-closed-to-reviews"` of a repository has them: none where the entry says nothing of it. A repository that closes one
+  /// of them has no review by this reviewer (`whyClosedTo`).
+  let needsHosts: [String]
   /// The program that tells a repository's session: `{repository}` and `{message}` in its words.
   let tell: [String]
 
@@ -75,12 +79,14 @@ extension Reviewer {
   private static let mostCommitsOfARange = "range-commits"
   /// The key of the words by which a reviewer is known for one that is not signed in, which an entry may leave out.
   private static let notSignedIn = "not-signed-in"
+  /// The key of the hosts that a reviewer needs itself, which an entry may leave out.
+  static let needsHosts = "needs-hosts"
   /// The keys of an entry of either kind.
   private static let keysOfEach = ["name", "model", "at-once", mostCommitsOfARange]
   /// Those of one that reviews on this machine.
   private static let keysOfAnAgent = [
     "program", "words", "copied", "marks", "environment", "plan-prompt", "range-prompt",
-    "quota-spent", notSignedIn, "tell",
+    "quota-spent", notSignedIn, needsHosts, "tell",
   ]
 
   private static let wantedOfEach =
@@ -94,7 +100,8 @@ extension Reviewer {
     + "\"environment\": {\"<variable>\": \"<the variable of one-gate's environment that holds it>\", …}, "
     + "\"plan-prompt\": \"<absolute path>\", \"range-prompt\": \"<absolute path>\", \"quota-spent\": \"<words of its output>\", \"tell\": [\"<program>\", …, "
     + "\"{repository}\", \"{message}\"]}, and, where it is to be known, \"\(notSignedIn)\": \"<words of its output that say it is "
-    + "not signed in>\", where it reviews on this machine, or {\(wantedOfEach), "
+    + "not signed in>\", and, where a repository may close them to its reviews, \"\(needsHosts)\": "
+    + "[\"<name of a host that the reviewer itself cannot work without>\", …], where it reviews on this machine, or {\(wantedOfEach), "
     + "\"\(givenTo)\": [\"<program>\", \"<word>\", …]} where that command is given each review, by the words of `one-gate review "
     + "one` after its own, among which {repository} is the repository's name"
 
@@ -179,13 +186,27 @@ extension Reviewer {
           "\(which) has in its environment a word that is no variable's name, of A-Z, 0-9 and _: each value is read from "
             + "the environment one-gate is started with, and stands in no file: \(wanted)")
       }
+      let needsHosts = object[Self.needsHosts] == nil ? [] : try texts(Self.needsHosts)
+      guard object[Self.needsHosts] == nil || !needsHosts.isEmpty else {
+        throw Refused(
+          "\(which) has an empty \(Self.needsHosts): name a host in it or take the key out: \(wanted)"
+        )
+      }
+      for (index, host) in needsHosts.enumerated() {
+        let wrong = whatIsWrong(
+          ofTheHost: host, after: Array(needsHosts[..<index]),
+          example: "\"\(Self.needsHosts)\": [\"api.example.com\"]")
+        if let wrong {
+          throw Refused("\(which) names in its \(Self.needsHosts) \"\(host)\"\(wrong)")
+        }
+      }
       madeBy = .agent(
         Agent(
           program: try text("program"), words: words, copied: try texts("copied"),
           environment: environment, marks: try texts("marks"), planPrompt: try text("plan-prompt"),
           rangePrompt: try text("range-prompt"), quotaSpent: try text("quota-spent"),
           notSignedIn: object[Self.notSignedIn] == nil ? nil : try text(Self.notSignedIn),
-          tell: tell))
+          needsHosts: needsHosts, tell: tell))
     }
     func count(_ key: String) throws -> Int? {
       guard let given = object[key] else { return nil }

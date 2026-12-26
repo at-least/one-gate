@@ -124,7 +124,7 @@ import Testing
   private let soonAgain = ", so it is tried again in 60 minutes, or by the next run"
   private let noStart =
     "no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another machine "
-    + "may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong, which is mended there alone"
+    + "may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong or closes a host that the reviewer needs, which is mended there"
   private let endsOfACommand = [
     EndOfACommand(ends: "exit 0", noted: .finished, says: ["ended with exit status 0: reviewed"]),
     EndOfACommand(

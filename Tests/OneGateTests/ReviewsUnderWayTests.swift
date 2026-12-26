@@ -91,6 +91,22 @@ extension ReviewsUnderWay {
     ReviewsUnderWay().whatBegins(of: [one], places: both, at: time(95)) == [turn("x", .range)])
 }
 
+/// What a reviewer cannot have, as the repository closes a host that it needs, is the next one's at once, and nobody's where there is
+/// none; a range that asks nobody anything starts no reviewer and stays.
+@Test func whatOneReviewerCannotHaveIsTheOthers() {
+  let all = waits("x", for: bothOfThem, plans: ["a"], range: 10, part: 5)
+  #expect(all.without([]) == all)
+  let one = all.without(["fake"])
+  #expect(one.kindsDue(at: time(25)) == all.kindsDue(at: time(25)))
+  #expect(
+    ReviewsUnderWay().whatBegins(
+      of: [one], places: places(2) + places(2, of: "other"), at: time(25))
+      == [turn("x", .plan(commit: "a"), by: "other"), turn("x", .range, by: "other")])
+  #expect(one.without(["other"]).kindsDue(at: time(25)) == [0, 0, 0])
+  let asksNobody = waits("x", range: 10, asksNobody: true)
+  #expect(asksNobody.without(["fake"]) == asksNobody)
+}
+
 /// A plan has one reader at a time, beside a range of its repository, and goes to the next one where the first failed or has no
 /// quota; once anybody finished it, nobody is asked any more.
 @Test func aPlanGoesToTheNextReviewerWhereTheFirstDidNotFinish() {

@@ -470,7 +470,7 @@ func readNextPart(
     }
     let review = PartUnderReview(
       read: read, part: part, clone: clone, repository: repository, reviewer: reviewer,
-      agent: agent, closed: try closedHosts(of: clone, say: say), raised: raised,
+      agent: agent, closed: try closedHosts(of: clone, to: reviewer, say: say), raised: raised,
       answer:
         "\(home)/\(reviewsFolderInHome)/\(repository)/"
         + nameOfATurnsAnswer(part.part, at: read.commit, by: reviewer.name))

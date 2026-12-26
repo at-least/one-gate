@@ -512,7 +512,7 @@ if place == "asks-why-simctl-hangs" {
 let agent = Agent(
   program: "/bin/sh", words: ["{prompt}"], copied: [], environment: [:], marks: [],
   planPrompt: "/p",
-  rangePrompt: "/r", quotaSpent: "QUOTA SPENT", notSignedIn: nil, tell: ["true"])
+  rangePrompt: "/r", quotaSpent: "QUOTA SPENT", notSignedIn: nil, needsHosts: [], tell: ["true"])
 let reviewer = Reviewer(
   name: "fake", model: "a-model", atOnce: 1, rangeCommits: rangeCommitsBound, madeBy: .agent(agent))
 if place == "asks-docker" {

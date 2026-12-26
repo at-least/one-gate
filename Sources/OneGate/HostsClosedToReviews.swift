@@ -26,19 +26,51 @@ struct ClosedHosts: Equatable {
   }
 }
 
-/// The hosts that `clone`'s repository closes to its reviews, for a review that is about to begin there, once origin was
-/// fetched: nil where it closes none. Which list was read is said either way, by its branch and commit. It is that of origin's
+/// Why `reviewer` reviews nothing of a repository whose list on its default branch, read at `readAt`, closes the hosts `closed`:
+/// nil where it needs none of them. Both lists have a host by one spelling alone (`whatIsWrong`), so the same text is the same
+/// host. A host that is needed by its address stands in neither. Nothing is opened for it, as the list is the repository's.
+private func whyClosedTo(_ reviewer: Reviewer, _ closed: [String], readAt: String) -> String? {
+  let needed = (reviewer.agent?.needsHosts ?? []).filter(closed.contains)
+  guard !needed.isEmpty else { return nil }
+  let hosts = needed.joined(separator: ", ")
+  let key = DescriptionKey.hostsClosedToReviews.rawValue
+  return
+    "\(reviewer.name) reviews nothing of this repository, as it cannot work without \(hosts), by \"\(Reviewer.needsHosts)\" of its "
+    + "entry in the machine's file \(reviewFileInHome), and \"\(key)\" of \(descriptionFile) of \(readAt) closes "
+    + "\(hosts) to every review: take \(hosts) out of \"\(key)\" there and push it, or, where the repository means it, give its "
+    + "reviews to a reviewer that does not need \(needed.count == 1 ? "that host" : "those hosts")"
+}
+
+/// Of `reviewers` those that review nothing of `clone`'s repository, each by its name with why, as origin's default branch was
+/// fetched last. None where that branch's list is written wrong, which is each review's to say as it begins.
+func reviewersWithAHostClosed(_ reviewers: [Reviewer], in clone: String) throws -> [String: String]
+{
+  guard reviewers.contains(where: { $0.agent?.needsHosts.isEmpty == false }) else { return [:] }
+  let (branch, tip) = try defaultBranch(of: clone)
+  let readAt = "\(branch) at \(tip.prefix(12))"
+  guard case .success(let closed) = try hostsListed(at: tip, called: readAt, in: clone) else {
+    return [:]
+  }
+  var held: [String: String] = [:]
+  for reviewer in reviewers { held[reviewer.name] = whyClosedTo(reviewer, closed, readAt: readAt) }
+  return held
+}
+
+/// The hosts that `clone`'s repository closes to its reviews, for a review by `reviewer` that is about to begin there, once origin
+/// was fetched: nil where it closes none. Which list was read is said either way, by its branch and commit. It is that of origin's
 /// default branch as it is now, and for a range those of the commits that it `beginsAfter` too, as that branch holds each commit
 /// of a range: so none of them frees itself by the entry that it takes out, which stands until the next range. The commit under
 /// review is asked for none.
 ///
-/// Refused, so that no review begins, where the branch's file is no JSON or its list is written wrong, as that is a fault of the
+/// Refused, so that no review begins, where the branch closes a host that the reviewer needs itself (`whyClosedTo`); where the
+/// branch's file is no JSON or its list is written wrong, as that is a fault of the
 /// default branch and none of what is to be reviewed, whose failure would be noted on origin and wait a day though the list was
 /// mended; where git cannot read it in the clone; and where this machine's resolver would not go by the sandbox's file, or one
 /// of the machine's own files is not read. A list written wrong where a range begins is passed over, and said, as no later
 /// commit could mend it. `machinesHosts` and `lookupOrder` are the machine's own files.
 func closedHosts(
-  of clone: String, beginsAfter: [String] = [], machinesHosts: String = "/etc/hosts",
+  of clone: String, to reviewer: Reviewer, beginsAfter: [String] = [],
+  machinesHosts: String = "/etc/hosts",
   lookupOrder: String = "/etc/nsswitch.conf", say: (Line) -> Void
 ) throws -> ClosedHosts? {
   let (branch, tip) = try defaultBranch(of: clone)
@@ -51,6 +83,7 @@ func closedHosts(
       "which hosts are closed to the reviews of \(clone) is not known, so none is begun, as \(descriptionFile) of \(readAt) "
         + "does not say: \(wrong)\nmend it on that branch and push it, then run the command again")
   }
+  if let why = whyClosedTo(reviewer, hosts, readAt: readAt) { throw Refused(why) }
   var readWhereItBegins: [String] = []
   for commit in beginsAfter {
     let begins = "\(commit.prefix(12)), where the range begins"
