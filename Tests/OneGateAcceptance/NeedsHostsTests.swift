@@ -23,6 +23,15 @@ import Testing
         machine["reviewers"] = reviewers
       }
     }
+
+    /// The lines of reviews that `reviewer` noted on any commit, as origin has them: all but where its ranges begin.
+    fileprivate func notedOnAnyCommit(by reviewer: String) throws -> [String] {
+      let its = "refs/notes/commit-review/\(reviewer)"
+      let origin = ["--git-dir", "\(folder)/kite.git"]
+      guard try !gitAnswer(origin + ["for-each-ref", its], in: folder).isEmpty else { return [] }
+      return try gitAnswer(origin + ["grep", "-h", "^", its], in: folder).split(separator: "\n")
+        .map(String.init).filter { !$0.contains(" start ") }
+    }
   }
 
   /// No sandbox is made for a reviewer that could only fail there, and nothing says so of what was to be reviewed: once the
@@ -71,6 +80,7 @@ import Testing
     try withOne(kind, daysAgo: 3) { one in
       try one.reviewed.needTheHost()
       try one.reviewed.giveToThisProgram()
+      let before = try one.reviewed.notedOnAnyCommit(by: "fake")
       _ = try one.reviewed.pushed(
         ["one-gate.json": gateThatCloses], "The host is closed", daysAgo: 3)
       let (end, text) = try one.reviewed.waiting(by: nothingFound)
@@ -78,6 +88,7 @@ import Testing
       #expect(text.contains(whyRefused), "\(text)")
       #expect(text.contains("ended with exit status 77: "), "\(text)")
       #expect(try one.reviewed.lines(of: "read") == [], "\(text)")
+      #expect(try one.reviewed.notedOnAnyCommit(by: "fake") == before, "\(text)")
       #expect(try one.written() == [], "\(text)")
     }
   }
@@ -89,16 +100,25 @@ import Testing
       let reviewed = one.reviewed
       try reviewed.add(reviewer: "other", atOnce: 1)
       try reviewed.needTheHost()
-      _ = try reviewed.pushed(["one-gate.json": gateThatCloses], "The host is closed", daysAgo: 3)
-      let (end, text) = try reviewed.waiting(by: "echo \"$who\" >>\"$home/order\"; \(nothingFound)")
+      let before = try reviewed.notedOnAnyCommit(by: "fake")
+      let tip = try reviewed.pushed(
+        ["one-gate.json": gateThatCloses], "The host is closed", daysAgo: 3)
+      let script = "echo \"$who\" >>\"$home/order\"; \(nothingFound)"
+      let (end, text) = try reviewed.waiting(by: script)
       #expect(end == .exited(0), "\(text)")
       #expect(text.contains(whyRefused), "\(text)")
-      #expect(Set(try reviewed.lines(of: "order")) == ["other"], "\(text)")
       #expect(!text.contains("tried again in"), "\(text)")
-      #expect(try one.written() == [], "\(text)")
-      let noted = try reviewed.noted(on: one.commit, by: "other")
-      let isOfThePlanOrPart = noted.contains { $0.contains(kind == .plan ? " plan " : " read-") }
-      #expect(isOfThePlanOrPart == (kind != .range), "\(noted)\n\(text)")
+      // the range goes on to the commit that closes the host
+      let line = one.line.replacing("fake a-model", with: "other a-model")
+      let its = kind == .range ? line.replacing("..\(one.commit) ", with: "..\(tip) ") : line
+      let noted = try reviewed.notedOnAnyCommit(by: "other")
+      #expect(noted.contains("\(its)0"), "\(noted)\n\(text)")
+      let later = try reviewed.waiting(by: script)
+      #expect(later.end == .exited(0), "\(later.text)")
+      #expect(try reviewed.notedOnAnyCommit(by: "other") == noted, "\(later.text)")
+      #expect(Set(try reviewed.lines(of: "order")) == ["other"], "\(text)\n\(later.text)")
+      #expect(try reviewed.notedOnAnyCommit(by: "fake") == before, "\(text)\n\(later.text)")
+      #expect(try one.written() == [], "\(text)\n\(later.text)")
     }
   }
 
@@ -108,10 +128,13 @@ import Testing
       let reviewed = one.reviewed
       try reviewed.needTheHost()
       _ = try reviewed.pushed(["one-gate.json": gateThatCloses], "The host is closed", daysAgo: 3)
+      let before = try reviewed.notedOnAnyCommit(by: "fake")
       let (end, text) = try reviewed.waiting(by: nothingFound)
       #expect(end == .exited(1), "\(text)")
       #expect(text.contains(whyRefused), "\(text)")
       #expect(text.contains("fake: nothing begun"), "\(text)")
+      #expect(try reviewed.lines(of: "read") == [], "\(text)")
+      #expect(try reviewed.notedOnAnyCommit(by: "fake") == before, "\(text)")
       #expect(try one.written() == [], "\(text)")
       _ = try reviewed.pushed(
         ["one-gate.json": describedGate(notReviewing: [])], "The host is open", daysAgo: 3)
