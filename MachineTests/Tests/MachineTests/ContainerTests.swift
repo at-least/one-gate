@@ -345,9 +345,8 @@
           "$0" test --all >said 2>&1 & pid=$!
           until docker top "$(name)" 2>/dev/null | grep -q 'sleep 900$' || ! kill -0 $pid; do sleep 0.05; done
           name; echo "$(cat "$HOME/.cache/one-gate/containers/$(name)/image")"
-          kill -KILL $pid
-          # the shell says of a job that it was killed
-          { wait $pid; } 2>/dev/null
+          # the shell says of a job that it was killed, once it sees that, which may be before it comes to the wait
+          { kill -KILL $pid; wait $pid; } 2>/dev/null
           """, try programUnderTest(),
         ], in: folder, environment: environment)
       let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
