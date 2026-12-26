@@ -425,9 +425,9 @@ struct ReviewsUnderWay: Equatable {
     if unknown > 0 { said.append("\(unknown) clones could not be looked at, as said above") }
     let names = places.map(\.reviewer)
     for one in waiting {
-      let ranges = names.map { one.ranges[$0] }
-      guard ranges.allSatisfy({ $0?.hasFailed == true }),
-        let next = ranges.compactMap({ $0?.due }).min(), next > now
+      // a reviewer that the repository closes a host to has none, and is not waited for
+      let ranges = names.compactMap { one.ranges[$0] }
+      guard ranges.allSatisfy(\.hasFailed), let next = ranges.map(\.due).min(), next > now
       else { continue }
       said.append(
         "\(one.repository) waits until \(time(next)), as the review of its next range failed by each reviewer: one-gate review "

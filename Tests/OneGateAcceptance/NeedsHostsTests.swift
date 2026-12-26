@@ -121,6 +121,33 @@ import Testing
     }
   }
 
+  /// The one that needs no closed host has had its turn, by which nothing is due for it now: its quota was spent on the plan, or it
+  /// failed the range or the part. That the other would have it but for the host fails no run.
+  @Test(arguments: KindOfReview.allCases)
+  func aRunEndsWellWhereTheReviewerThatNeedsNoClosedHostHasHadItsTurn(kind: KindOfReview) throws {
+    try withOne(kind, daysAgo: 3) { one in
+      let reviewed = one.reviewed
+      try reviewed.add(reviewer: "other", atOnce: 1)
+      try reviewed.needTheHost()
+      _ = try reviewed.pushed(["one-gate.json": gateThatCloses], "The host is closed", daysAgo: 3)
+      let its = kind == .plan ? "echo 'QUOTA SPENT'; exit 1" : "exit 3"
+      let script = "echo \"$who\" >>\"$home/order\"; \(its)"
+      let first = try reviewed.waiting(by: script)
+      #expect(first.end == .exited(kind == .plan ? 0 : 1), "\(first.text)")
+      let turns = try reviewed.lines(of: "order")
+      #expect(Set(turns) == ["other"], "\(first.text)")
+      let next = try reviewed.waiting(by: script)
+      #expect(next.end == .exited(0), "\(next.text)")
+      #expect(next.text.contains(whyRefused), "\(next.text)")
+      #expect(try reviewed.lines(of: "order") == turns, "\(next.text)")
+      if kind != .plan {
+        #expect(next.text.contains(" by other: "), "\(next.text)")
+        #expect(!next.text.contains(" by fake: "), "\(next.text)")
+        #expect(next.text.contains("; kite waits until "), "\(next.text)")
+      }
+    }
+  }
+
   /// The default branch has opened the host that the reviewer needs, and the range begins where it was closed: it is reviewed with
   /// that host open, and with the other one closed that was taken out beside it.
   @Test func aRangeThatBeginsWhereANeededHostIsClosedIsReviewedOnceMainHasOpenedIt() throws {

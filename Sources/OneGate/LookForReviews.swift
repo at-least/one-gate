@@ -21,8 +21,9 @@ struct LookAtAClone: Sendable {
 /// After the fetch of origin and its notes, what waits in `clone` at `now` for `reviewers`, and a start noted where no line of
 /// any reviewer counts. Any error is kept by what it is of, so that the rest is looked at. The first look of a run says how many
 /// points nobody weighed name a path that is read whole, which asks for the findings; the range that ends an entry says it
-/// of that path itself. What a reviewer would have but for a host that the repository closes to it waits for the others alone, by
-/// the lists as they are at this look: that is said, and is a failure of the look where nobody is left who may have it now.
+/// of that path itself. A reviewer that needs a host which the repository closes, by the lists as they are at this look, has no
+/// part in what is reckoned, which is said: only the others do. Where there is no other, what would be due for it now is a failure
+/// of the look, and nothing waits for it but a range that asks nobody anything.
 func look(
   at clone: String, for reviewers: [Reviewer], of machine: ReviewMachineFile, home: String,
   now: Date, isTheFirst: Bool
@@ -57,6 +58,11 @@ func look(
     return found
   }
   var one = WhatWaits(clone: clone, repository: repository)
+  // where the list is not read nobody is held, and that is told after what waits, which is known all the same
+  let held = Result { try reviewersWithAHostClosed(reviewers, in: clone) }
+  let namesHeld = Set(((try? held.get()) ?? [:]).keys)
+  let isEachHeld = reviewers.allSatisfy { namesHeld.contains($0.name) }
+  let reviewers = isEachHeld ? reviewers : reviewers.filter { !namesHeld.contains($0.name) }
   tried(clone) {
     one.plans = try plansToReview(in: clone, by: reviewers.map(\.name)).map {
       PlanThatWaits(commit: $0.commit, by: $0.by)
@@ -89,12 +95,14 @@ func look(
   }
   one.isKnown = found.failed.isEmpty
   tried(clone) {
-    let held = try reviewersWithAHostClosed(reviewers, in: clone)
-    let before = one
-    one = one.without(Set(held.keys))
-    guard one != before else { return [] }
+    let held = try held.get()
+    guard !held.isEmpty else { return [] }
     let why = held.sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n")
-    guard one.kindsDue(at: now) == before.kindsDue(at: now) else { throw Refused(why) }
+    if isEachHeld {
+      let before = one
+      one = one.without(namesHeld)
+      guard one.kindsDue(at: now) == before.kindsDue(at: now) else { throw Refused(why) }
+    }
     return ["\(clone): \(why)"]
   }
   found.waiting = one

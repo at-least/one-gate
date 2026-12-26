@@ -765,4 +765,10 @@ func aPlanWaitsForAReviewerWhoseQuotaAnotherReviewSpent(ofTheFirst: EndOfATurn) 
         + "each failure; "), "\(said())")
   one.ranges["other"] = RangeThatWaits(due: time(80), startsNoReviewer: false)
   #expect(!said().contains("x waits"), "\(said())")
+  // one that needs a host which the repository closes has no range, and is no reason to say nothing
+  one.ranges["other"] = nil
+  let ofTheOne = reviewTimeFormat().string(from: time(90))
+  #expect(said().contains("; x waits until \(ofTheOne), as the review of its next"), "\(said())")
+  one.ranges = [:]
+  #expect(!said().contains("x waits"), "\(said())")
 }

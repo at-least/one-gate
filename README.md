@@ -526,7 +526,8 @@ is `true` is left out where it is not so.
     branch closes one of them, that reviewer is not started for the repository, no sandbox is made and nothing is noted, and
     nothing is opened by itself: take the host out of the list, or, where the repository means it, give its reviews to a
     reviewer that does not need it. `one-gate review waiting` judges it by both files at each look, so that it keeps no pause:
-    the next entry that can has the review, and the run fails where there is none. A command that names one review or one
+    the other entries have the reviews as if they were all, which the run says, and the run fails only where every entry needs
+    such a host and something is due. A command that names one review or one
     reviewer, and `one-gate review branch`, are refused at once. Of an entry whose reviews are given to a command the machine
     that makes them says so, by the status for which no reviewer was started, and the entry is given that review again as after
     any such end.
