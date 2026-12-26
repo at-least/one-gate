@@ -1,5 +1,6 @@
 import Foundation
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGate
@@ -615,28 +616,37 @@ func aPlanReviewWithNoQuotaIsCommitReviewsOwnWords(line: String, spent: Bool) {
   #expect(isAPlanReviewWithNoQuota(line) == spent)
 }
 
-/// The one who asked for the look is told what it waits for, wherever that one's lines go.
+/// The one who asked for the look is told what it waits for, wherever that one's lines go. The line itself lets the lock go,
+/// however long the look takes to come to it, and a look that waits and says nothing is ended by the net.
 @Test func theWaitForTheLockOfTheReviewsRefsIsSaidToTheCaller() throws {
   try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
     try write(["src/a.swift": "let a = 1\n"], in: folder)
     let lock = try takeTheLock("\(folder)/.git/one-gate-review-refs.lock")
-    let (isSaid, isLetGo) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
-    // after a time where it is not said, as the look would wait without end
+    let (lookHasEnded, netHasEnded) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+    let isLetGoByTheNet = Mutex(false)
     Thread.detachNewThread {
-      _ = isSaid.wait(timeout: .now() + 10)
-      flock(lock, LOCK_UN)
-      isLetGo.signal()
+      if lookHasEnded.wait(timeout: .now() + .seconds(secondsUntilATestGivesUp)) == .timedOut {
+        isLetGoByTheNet.withLock { $0 = true }
+        flock(lock, LOCK_UN)
+      }
+      netHasEnded.signal()
     }
+    let words = "waiting for the refs of the reviews in "
     var said: [Line] = []
     let refused = #expect(throws: Refused.self) {
       try refuseWorkOnPlansNotReviewed(repository: folder) { line in
         said.append(line)
-        isSaid.signal()
+        if "\(line)".contains(words) { flock(lock, LOCK_UN) }
       }
     }
-    isLetGo.wait()
+    lookHasEnded.signal()
+    netHasEnded.wait()
     close(lock)
-    #expect("\(said)".contains("waiting for the refs of the reviews in "), "\(said)")
+    #expect(
+      !isLetGoByTheNet.withLock { $0 },
+      "the test's net let the lock go, as the look had not ended after \(secondsUntilATestGivesUp) s"
+    )
+    #expect("\(said)".contains(words), "\(said)")
     #expect("\(String(describing: refused))".contains("has no finished plan review"))
   }
 }

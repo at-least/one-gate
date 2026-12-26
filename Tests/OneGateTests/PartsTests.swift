@@ -139,18 +139,20 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   #expect(ends == [], "\(said)")
 }
 
-/// A file is charged there to the check that ran as it was opened, so the second waits for the first's end.
+/// A file is charged there to the check that ran as it was opened, so the second waits for the first's end: both run on the
+/// thread that asks for them, which does one thing at a time, however long the machine takes to begin another.
 @Test func theChecksThatOnlyReadRunOneAfterAnotherUnderOneGateReads() throws {
   try inFolder { folder in
-    let second = DispatchSemaphore(value: 0)
+    let asking = ObjectIdentifier(Thread.current)
+    let isElsewhere = Refused("it ran on another thread, so the other may run beside it")
     let part = Part("p") { (steps) throws(PartStopped) in
       try steps.checks([
         CheckThatReads(name: "first", recorded: nil, reads: ["a"]) {
-          guard second.wait(timeout: .now() + 0.3) == .timedOut else {
-            throw Refused("the second ran beside it")
-          }
+          if ObjectIdentifier(Thread.current) != asking { throw isElsewhere }
         },
-        CheckThatReads(name: "second", recorded: nil, reads: ["b"]) { second.signal() },
+        CheckThatReads(name: "second", recorded: nil, reads: ["b"]) {
+          if ObjectIdentifier(Thread.current) != asking { throw isElsewhere }
+        },
       ])
     }
     var said: [Line] = []

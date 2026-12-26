@@ -99,6 +99,13 @@ public func wait(until isSo: () throws -> Bool) throws {
   }
 }
 
+/// A clock for the bounds of a program: it stands still until `file` is there, which the program makes once it has come as
+/// far as the test means, however long the machine takes to bring it there, and goes on a minute later.
+public func clockThatStands(untilThereIs file: String) -> @Sendable () -> ContinuousClock.Instant {
+  let start = ContinuousClock.now
+  return { FileManager.default.fileExists(atPath: file) ? .now + .seconds(60) : start }
+}
+
 /// What a program has written to `file` by now.
 public func said(in file: String) -> String {
   (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""

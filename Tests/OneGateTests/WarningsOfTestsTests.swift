@@ -334,12 +334,18 @@ private func recorded(_ words: String) -> String {
   }
 }
 
-/// Its output is told by the refusal alone, as nothing of it comes back to the step.
-@Test func aRunEndedAsSilentTellsItsWarnings() {
-  let refused = #expect(throws: Refused.self) {
-    try attemptInOneLog(
-      ["sh", "-c", "printf '%s' \"$1\"; exec sleep 900", "sh", recorded("before it hung")], in: "/",
-      environment: [:], stoppingAfter: .seconds(60), orSilentFor: 1, fix: "mend it", asItHangs: nil)
+/// Its output is told by the refusal alone, as nothing of it comes back to the step. No time goes by until it is printed.
+@Test func aRunEndedAsSilentTellsItsWarnings() throws {
+  let refused = try inFolder { folder in
+    #expect(throws: Refused.self) {
+      try attemptInOneLog(
+        [
+          "sh", "-c", "printf '%s' \"$1\"; touch printed; exec sleep 900", "sh",
+          recorded("before it hung"),
+        ], in: folder, environment: [:], stoppingAfter: .seconds(secondsUntilATestGivesUp),
+        orSilentFor: 1,
+        fix: "mend it", asItHangs: nil, clock: clockThatStands(untilThereIs: "\(folder)/printed"))
+    }
   }
   let said = refused?.description ?? ""
   #expect(

@@ -693,10 +693,8 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
     "{\"step\": \"hangs\", \"run\": [\"sh\", \"-c\", \"echo began; touch printed; sleep 900\"], "
       + "\"stops-when-silent\": 1, \"always-runs\": true, \"fix\": \"mend it\"}")
   try inRepository(["a": "1", ".gitignore": "printed\n", descriptionFile: file]) { folder in
-    let start = ContinuousClock.now
-    let said = try entriesSaid(in: folder) {
-      FileManager.default.fileExists(atPath: "\(folder)/printed") ? .now + .seconds(60) : start
-    }
+    let said = try entriesSaid(
+      in: folder, clock: clockThatStands(untilThereIs: "\(folder)/printed"))
     #expect(
       said == [
         "p: hangs failed: began\nsh -c echo began; touch printed; sleep 900 printed nothing for 1 s after these lines, so it "

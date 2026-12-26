@@ -39,15 +39,21 @@ import Testing
     }
   }
 
-  /// macOS lists a process that has ended for as long as the one that started it has not asked how.
+  /// macOS lists a process that has ended for as long as the one that started it has not asked how. The test ends it, once it
+  /// was seen to run.
   @Test func aThingOfAProcessThatHasEndedAndIsListedYetIsLeft() throws {
     var process = pid_t()
-    var words: [UnsafeMutablePointer<CChar>?] = unsafe [strdup("sleep"), strdup("0.5"), nil]
+    var words: [UnsafeMutablePointer<CChar>?] = unsafe [strdup("sleep"), strdup("900"), nil]
     defer { for unsafe word in unsafe words { unsafe free(word) } }
     try #require(unsafe posix_spawn(&process, "/bin/sleep", nil, nil, &words, nil) == 0)
-    defer { _ = waitpid(process, nil, 0) }
+    defer {
+      kill(process, SIGKILL)
+      _ = waitpid(process, nil, 0)
+    }
     let start = try #require(try MakerOfAThing.start(of: process))
     #expect(!isLeft("a folder", by: "\(process)_\(start)") { _ in })
+    // not by SIGTERM, which a test's thread may have blocked, and so what it starts
+    try #require(kill(process, SIGKILL) == 0)
     var ended = unsafe siginfo_t()
     try #require(unsafe waitid(P_PID, id_t(process), &ended, WEXITED | WNOWAIT) == 0)
     #expect(isLeft("a folder", by: "\(process)_\(start)") { _ in })
