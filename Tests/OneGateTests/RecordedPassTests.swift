@@ -36,15 +36,20 @@ private func passed(_ parts: [Part], _ work: (String) throws -> Void) throws {
     let repository = try Repository(holding: folder)
     let record = try repository.recordFile(of: try repository.writeTree().id)
     let kept = try String(contentsOfFile: record, encoding: .utf8)
-    let other = kept.replacing(#/Swift [^,]+/#, with: "Swift 0.1")
-    try other.write(toFile: record, atomically: true, encoding: .utf8)
-    let pass = try recordedPass(of: [unit.name], repository: folder)
-    #expect((pass != nil) == (GateSystem.current == .linux), "\(other)")
-    #expect(pass.map { $0.on.contains(", Swift 0.1, OneGate ") } != false, "\(other)")
-    // and of another program none
-    try other.replacing(#/\([0-9a-f]{12}\)/#, with: "(000000000000)")
-      .write(toFile: record, atomically: true, encoding: .utf8)
-    #expect(try recordedPass(of: [unit.name], repository: folder) == nil)
+    /// The pass that is read where the record says `text`, one thing of what the run wrote changed.
+    func pass(_ text: String) throws -> RecordedPass? {
+      try #require(text != kept, "nothing of the record was changed: \(kept)")
+      try text.write(toFile: record, atomically: true, encoding: .utf8)
+      return try recordedPass(of: [unit.name], repository: folder)
+    }
+    let ofAnotherSwift = kept.replacing(#/Swift [^,]+/#, with: "Swift 0.1")
+    let counted = try pass(ofAnotherSwift)
+    #expect((counted != nil) == (GateSystem.current == .linux), "\(ofAnotherSwift)")
+    #expect(
+      counted.map { $0.on.contains(", Swift 0.1, OneGate ") } != false, "\(ofAnotherSwift)")
+    // of this Swift and of another program, which counts on no system
+    let ofAnotherProgram = kept.replacing(#/\([0-9a-f]{12}\)/#, with: "(000000000000)")
+    #expect(try pass(ofAnotherProgram) == nil, "\(ofAnotherProgram)")
   }
 }
 

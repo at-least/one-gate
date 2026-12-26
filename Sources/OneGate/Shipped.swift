@@ -89,7 +89,7 @@ private func store(
   let before =
     FileManager.default.fileExists(atPath: manifestFile)
     ? try ShippedManifest(
-      parsing: try String(contentsOfFile: manifestFile, encoding: .utf8), of: manifestFile)
+      parsing: try textOfAll(ofFile: manifestFile), of: manifestFile)
     : nil
   let new = Set(files.map(\.file.path))
   let staying = (before?.builtFrom == commit ? before?.files ?? [] : []).filter {
@@ -167,7 +167,7 @@ func takeShipped(
   let manifestFile = "\(from)/\(manifestName)"
   guard FileManager.default.fileExists(atPath: manifestFile) else { return }
   let kept = try ShippedManifest(
-    parsing: try String(contentsOfFile: manifestFile, encoding: .utf8), of: manifestFile)
+    parsing: try textOfAll(ofFile: manifestFile), of: manifestFile)
   let folder = try repository.shippedFolder()
   try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
   let place = shippedPlace(in: folder, tree: tree)
@@ -194,7 +194,7 @@ func shippedFromAnotherCommit(in repository: Repository, tree: String) throws ->
     "\(shippedPlace(in: try repository.shippedFolder(), tree: tree))/\(manifestName)"
   guard FileManager.default.fileExists(atPath: manifestFile) else { return nil }
   let kept = try ShippedManifest(
-    parsing: try String(contentsOfFile: manifestFile, encoding: .utf8), of: manifestFile)
+    parsing: try textOfAll(ofFile: manifestFile), of: manifestFile)
   let now = try repository.commitOfTheFiles() ?? noCommit
   guard kept.builtFrom != now else { return nil }
   let files =
@@ -327,7 +327,7 @@ package func giveShipped(
           + "nothing it ships is kept: run one-gate test --all")
   }
   let manifest = try ShippedManifest(
-    parsing: try String(contentsOfFile: manifestFile, encoding: .utf8), of: manifestFile)
+    parsing: try textOfAll(ofFile: manifestFile), of: manifestFile)
   guard manifest.builtFrom == commit else {
     throw Refused(
       "the files kept for the tree \(tree) (\(place)) were built from \(builtFrom(manifest.builtFrom)), and HEAD is "

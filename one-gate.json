@@ -89,12 +89,19 @@
         },
         {
           "check": "what-is-not-read-is-not-taken-for-none",
-          "why": "its nil means both that nothing stands at the path and that what stands there was not read, which is then passed over, left out or told as gone, with no word of it. This names a try? before one of these calls on the same line, and FileHandle(forReadingAtPath:), whose nil means the same. It does not see: a call on the line after its try?; FileManager's contents(atPath:), fileExists, enumerator and destinationOfSymbolicLink",
-          "refuse-lines": {
-            "pattern": "try\\? .*(\\b(String|Data)\\(contentsOf|\\.(attributesOfItem|contentsOfDirectory)\\()|\\bFileHandle\\(forReadingAtPath:",
-            "among": ["Sources"]
-          },
+          "why": "its nil means both that nothing stands at the path and that what stands there was not read, which is then passed over, left out or told as gone, with no word of it. This names a try? before one of these calls on the same line. It does not see: a call on the line after its try?; one of Files.swift's own; FileManager's fileExists, enumerator and destinationOfSymbolicLink",
+          "refuse-lines": { "pattern": "try\\? .*\\.(attributesOfItem|contentsOfDirectory)\\(", "among": ["Sources"] },
           "fix": "write try textIfThere(ofFile:), bytesIfThere(ofFile:), attributesIfThere(at:) or namesIfThere(inFolder:), of Sources/OneGateSteps/Files.swift, whose nil is of nothing at the path alone and whose error names the file and the system's words; where the caller cannot throw, catch that error and say it in what the caller tells"
+        },
+        {
+          "check": "an-opening-goes-on-after-a-signal",
+          "why": "a signal that comes meanwhile ends the system's open with EINTR, which Foundation passes on as its error, so a sound file is told as one that cannot be read. This names the system's two calls and Foundation's that read a file by its path. It does not see: what Foundation opens to write, copy or list (Data.write(to:), FileHandle(forWritingTo:), copyItem, enumerator)",
+          "refuse-lines": {
+            "pattern": "\\bunsafe open(at)?\\(|\\b(String|Data)\\(contentsOf|\\bFileHandle\\(forReading|\\.contents\\(atPath:",
+            "among": ["Sources"],
+            "except": ["Sources/OneGateSteps/Openings.swift"]
+          },
+          "fix": "read a file by bytes(ofFile:), textInUTF8(ofFile:), textOfAll(ofFile:) or eachPiece(ofFile:), of Sources/OneGateSteps/Files.swift, and open one by openUninterrupted(_:_:_:), openatUninterrupted(_:_:_:_:) or fileHandle(toRead:), of Openings.swift beside it"
         },
         {
           "check": "no-test-asks-github",

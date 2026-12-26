@@ -194,7 +194,8 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     if let byHand = try RunByHand(asked: words, of: described) {
       return saidWhenSignalled {
         byHand.run(
-          in: root, lock: described.lock, first: { try holdTheCheckout(root, givingWay: false) })
+          in: root, lock: described.lock,
+          first: { try holdTheCheckout(root, givingWay: false, say: say) })
       }
     }
     if words == ["passed", RunByHand.here] {
@@ -207,12 +208,14 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     return gateRun(
       words, on: described.systems, frozen: described.frozen,
       simulatorKeepers: described.simulatorKeepers, repository: root,
-      beforeATest: { try holdTheCheckout(root, givingWay: try givesWay()) }
+      beforeATest: { try holdTheCheckout(root, givingWay: try givesWay(), say: say) }
     ) {
       // the looks alone share the machine with whatever runs
       if words.first == lookBeforeTest { return described.gateParts() }
       // before the first part, as each shares the machine with another run of it
-      if let lock = described.lock { try holdTheGateLock(named: lock, givingWay: try givesWay()) }
+      if let lock = described.lock {
+        try holdTheGateLock(named: lock, givingWay: try givesWay(), say: say)
+      }
       // the pass is recorded for the files as they stand after the waits for the checkout, for memory and for that lock
       let now = try looking(at: .description) { try descriptionOfTheGate(in: root, asked: words) }
       guard now == described else {

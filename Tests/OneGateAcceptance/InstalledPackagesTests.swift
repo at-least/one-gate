@@ -73,6 +73,24 @@ private func withUv(
   try with("npm", saying: "\(npm); \(fault)", in: web) { try failed("web/node_modules", $0, $1) }
 }
 
+/// The standard asks for no packages where no file of the tree is read with their types, and its pass asks for none either.
+@Test func aTreeWithNoScriptHasNoPackagesInstalledByAnyRun() throws {
+  let files = [
+    "package.json": "{}\n",
+    "package-lock.json": "{ \"lockfileVersion\": 3, \"packages\": {} }\n",
+  ]
+  try with("npm", saying: "mkdir node_modules", in: files) { folder, environment in
+    for isTheFirst in [true, false] {
+      let ran = try oneGate("test", in: folder, environment: environment)
+      #expect(ran.end == .exited(0), "\(ran.log)")
+      #expect(
+        ran.log.contains("so it was not checked again") != isTheFirst,
+        "\(ran.log)")
+      #expect(!FileManager.default.fileExists(atPath: "\(folder)/node_modules"))
+    }
+  }
+}
+
 /// The record of a pass is the tree's, which each worktree of the clone reads, and the packages are the checkout's.
 @Test func aTreeThatMetTheStandardHasItsPackagesInstalledWhereTheyAreNot() throws {
   let lock = "{ \"lockfileVersion\": 3, \"packages\": {} }\n"

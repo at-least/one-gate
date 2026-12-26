@@ -26,7 +26,7 @@ package final class StepsNoted: Sendable {
   }
 
   package static func read(_ file: String) throws -> [StepRan] {
-    try Data(contentsOf: URL(fileURLWithPath: file)).split(separator: UInt8(ascii: "\n")).map {
+    try bytes(ofFile: file).split(separator: UInt8(ascii: "\n")).map {
       try JSONDecoder().decode(StepRan.self, from: $0)
     }
   }

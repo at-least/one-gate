@@ -17,7 +17,7 @@ struct HashOfBytes: Equatable {
 /// leaves what it made.
 func makeFile(_ path: String, holding bytes: Data) throws {
   func refusal() -> POSIXError { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-  let descriptor = unsafe open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+  let descriptor = unsafe openUninterrupted(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
   guard descriptor >= 0 else { throw refusal() }
   do {
     try unsafe bytes.withUnsafeBytes { whole in
@@ -34,8 +34,9 @@ func makeFile(_ path: String, holding bytes: Data) throws {
     close(descriptor)
     throw error
   }
-  // a file on a network's volume may be told of a full disk here first
-  guard close(descriptor) == 0 else { throw refusal() }
+  // a file on a network's volume may be told of a full disk here first; one that a signal interrupts is closed all the
+  // same, and is never called again, as the number may be another file's by then
+  guard close(descriptor) == 0 || errno == EINTR else { throw refusal() }
 }
 
 /// How the name begins of each new file that `writeWhole` makes, before a UUID, until it takes the place of the one it is

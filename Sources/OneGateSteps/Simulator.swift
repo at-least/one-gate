@@ -682,7 +682,7 @@ private final class SimulatorHold: ~Sendable {
   /// Nil when another process holds it.
   init?(_ path: String) throws {
     self.path = path
-    descriptor = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+    descriptor = unsafe openUninterrupted(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
     guard descriptor >= 0 else {
       throw Refused("cannot open \(path): \(systemsWords())")
     }

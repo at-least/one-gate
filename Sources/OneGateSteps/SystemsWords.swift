@@ -26,5 +26,6 @@ package func systemsWords(of error: any Error) -> String {
 }
 
 func systemsCode(of error: any Error) -> POSIXErrorCode? {
-  (error as? POSIXError ?? (error as? CocoaError)?.underlying as? POSIXError)?.code
+  if let notRead = error as? NotRead { return notRead.code }
+  return (error as? POSIXError ?? (error as? CocoaError)?.underlying as? POSIXError)?.code
 }

@@ -683,7 +683,7 @@ struct RangeUnderReview {
         mounts.append(Mount(on: beside, at: "/review/range", readOnly: true))
       }
       let prompt = try rangePrompt(
-        own: try String(contentsOfFile: agent.rangePrompt, encoding: .utf8),
+        own: try textOfAll(ofFile: agent.rangePrompt),
         repository: repository, in: clone, range: range, stands: stands, form: answered.form,
         notReviewed: notReviewed, closed: closed, bound: bound, isBegunBefore: !raised.isEmpty)
       reaches(.reviewing)

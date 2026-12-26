@@ -17,7 +17,7 @@ struct DescribedChoice: Equatable, Sendable {
   /// each says its own.
   /// `isCode` where `holds` is of the build's own language, on which a call may follow: JavaVersion.VERSION_17.toString().
   func refuseAnother(than what: String, fix: String, in root: String, isCode: Bool = false) throws {
-    let text = try String(contentsOfFile: "\(root)/\(file)", encoding: .utf8)
+    let text = try textOfAll(ofFile: "\(root)/\(file)")
     // a version grown by a digit, 1.2 in 1.20 or in 1.2-beta, is another one
     let held = text.ranges(of: holds).contains { place in
       guard place.upperBound < text.endIndex else { return true }

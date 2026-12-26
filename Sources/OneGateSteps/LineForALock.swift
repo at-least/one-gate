@@ -40,7 +40,7 @@ struct FilesOfALock {
   private func saidByTheHolder() throws -> Data? {
     // one that says something new of itself puts another file in the place of this, so each look may find it just let go
     for _ in 0..<100 {
-      let descriptor = unsafe open(holder, O_RDONLY | O_CLOEXEC)
+      let descriptor = unsafe openUninterrupted(holder, O_RDONLY | O_CLOEXEC)
       guard descriptor >= 0 else {
         if errno == ENOENT { return nil }
         throw Refused(
@@ -114,7 +114,7 @@ struct PlaceInTheLine {
       // never a name that was there before, so that whoever removes a file that nobody holds removes that one alone
       let path = "\(files.line)/\(began.nanoseconds)-\(began.process)-\(tries)"
       tries += 1
-      let descriptor = unsafe open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)
+      let descriptor = unsafe openUninterrupted(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)
       guard descriptor >= 0 else {
         // of another thread of this process that began in the same moment
         if errno == EEXIST { continue }
@@ -189,7 +189,7 @@ struct PlaceInTheLine {
       let beginning = Beginning(nanoseconds: nanoseconds, process: process)
       guard beginning.isBefore(began) else { continue }
       let path = "\(files.line)/\(name)"
-      let descriptor = unsafe open(path, O_RDONLY | O_CLOEXEC)
+      let descriptor = unsafe openUninterrupted(path, O_RDONLY | O_CLOEXEC)
       guard descriptor >= 0 else {
         // it has the lock now, or gave up
         if errno == ENOENT { continue }

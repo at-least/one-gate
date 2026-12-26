@@ -7,7 +7,7 @@ let memoryForARun = 4 << 30
 /// The memory programs may take before the system must move any to its disk, in bytes.
 func freeMemory() throws -> Int {
   #if os(Linux)
-    let said = try String(contentsOfFile: "/proc/meminfo", encoding: .utf8)
+    let said = try textOfAll(ofFile: "/proc/meminfo")
     guard let kilobytes = said.firstMatch(of: /MemAvailable: +([0-9]+) kB/).flatMap({ Int($0.1) })
     else {
       throw Refused(

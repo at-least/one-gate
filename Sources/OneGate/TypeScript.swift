@@ -77,7 +77,7 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
           let importingModules = try scripts.filter { file in
             guard javaScript.contains(where: file.hasSuffix) else { return false }
             return importsAModule(
-              try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8))
+              try textOfAll(ofFile: "\(repository)/\(file)"))
           }
           if !typed.isEmpty || !importingModules.isEmpty {
             try refuseWhatTscReports(
@@ -538,22 +538,22 @@ private struct ShownConfiguration {
   }
 }
 
-/// The packages npm installs for the standard, installed where the standard itself is not looked at, as its pass is the
-/// tree's and they are the checkout's: a step may run one in a worktree made of a tree that passed. Python's need none of
-/// this, as `uv run` installs them.
+/// The packages npm installs for the standard, and no others, installed where the standard itself is not looked at, as its
+/// pass is the tree's and they are the checkout's: a step may run one in a worktree made of a tree that passed. Python's
+/// need none of this, as `uv run` installs them.
 func installPackagesOfTheLocks(repository: String, frozen: Set<String>) throws {
   try installPackages(
     for: scriptsAndStylesheets(repository: repository, frozen: frozen), repository: repository)
 }
 
-/// Installs the packages whose types and stylesheets are read, from each package-lock.json above a file checked whose
-/// folder has no node_modules, and says so. One that is there is never replaced, as a package's script may have built
-/// in it what another step runs: one that is not what the lock names is refused, with the command.
+/// Installs the packages whose types and stylesheets are read, from each package-lock.json above a file checked, the
+/// root's too, whose folder has no node_modules, and says so. One that is there is never replaced, as a package's script
+/// may have built in it what another step runs: one that is not what the lock names is refused, with the command.
 private func installPackages(for checked: [String], repository: String) throws {
   let locked = try files(under: ["."], endingIn: "package-lock.json", repository: repository)
     .filter { ($0 as NSString).lastPathComponent == "package-lock.json" }
     .map(folderHolding)
-    .filter { folder in folder.isEmpty || checked.contains { $0.hasPrefix("\(folder)/") } }
+    .filter { folder in checked.contains { folder.isEmpty || $0.hasPrefix("\(folder)/") } }
   for folder in locked {
     let path = folder.isEmpty ? repository : "\(repository)/\(folder)"
     let named = folder.isEmpty ? "" : "\(folder)/"
@@ -572,7 +572,7 @@ private func installPackages(for checked: [String], repository: String) throws {
         "\(named)node_modules is not in .gitignore: add node_modules/ there, as the gate installs the packages whose "
           + "types it reads")
     }
-    try installingWhole("\(path)/node_modules", named: "\(named)node_modules") {
+    try installingWhole("\(path)/node_modules", named: "\(named)node_modules", say: say) {
       try passing(
         npmInstall, in: path, fix: "the packages of \(named)package-lock.json were not installed")
     }

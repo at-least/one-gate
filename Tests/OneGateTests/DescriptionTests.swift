@@ -921,6 +921,19 @@ private let wrong: [Wrong] = [
       + "root, where a program runs with no \"in\": delete the key"),
   Wrong(
     file(
+      steps: #"{"step": "unit", "run": ["a"], "in": "README.md/", "always-runs": true, "fix": "b"}"#
+    ),
+    "2: the step server/unit runs in \"README.md/\", which names no folder of the repository: it is a file at the "
+      + "root, where a program runs with no \"in\": delete the key"),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "run": ["a"], "leaves-unchanged": ["README.md/"], "always-runs": true, "fix": "b"}"#
+    ),
+    "2: the step server/unit leaves \"README.md/\" unchanged, which names no file of the repository: write "
+      + "\"README.md\", or run its program once where it has not written the file yet"),
+  Wrong(
+    file(
       steps: #"{"step": "unit", "run": ["a"], "in": "serve", "always-runs": true, "fix": "b"}"#),
     "2: the step server/unit runs in \"serve\", which names no folder of the repository: write \"server\""
   ),
@@ -974,6 +987,21 @@ private let wrong: [Wrong] = [
         + #"{"step": "b", "run": ["a"], "needs": ["a"], "always-runs": true, "fix": "b"}"#),
     "3: the step server/b has \"needs\" \"a\", which runs on macOS alone: give this one \"only-on\": \"macOS\" too, or take "
       + "it from \"a\""),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "a", "run": ["a"], "ships": {"files": ["b"], "tested-by": ["smoke"]}, "always-runs": true, "fix": "b"},"#
+        + "\n"
+        + #"{"step": "smoke", "run": ["a"], "only-on": "macOS", "always-runs": true, "fix": "b"}"#),
+    "2: the step server/a has \"tested-by\" \"smoke\", which runs on macOS alone: give this one \"only-on\": \"macOS\" "
+      + "too, or take it from \"smoke\""),
+  Wrong(
+    file(
+      steps:
+        #"{"step": "unit", "refuse-lines": {"pattern": "a", "among": ["Source"]}, "always-runs": true, "fix": "b"}"#
+    ),
+    "2: \"refuse-lines\" of the step server/unit names \"Source\" in \"among\", which is no file of the repository: "
+      + "write a file or folder from the root, as git ls-files prints them"),
   Wrong(
     file(
       steps: #"{"step": "unit", "run": ["a"], "must-fail": true, "always-runs": true, "fix": "b"}"#),

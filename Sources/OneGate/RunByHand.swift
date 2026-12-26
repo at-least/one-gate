@@ -221,7 +221,7 @@ struct RunByHand {
     do {
       try first()
       try during("the wait for memory") { try waitForMemory(say: say) }
-      if let lock { try holdTheGateLock(named: lock, givingWay: false) }
+      if let lock { try holdTheGateLock(named: lock, givingWay: false, say: say) }
       guard try descriptionOfTheGate(in: root, asked: words) == whole else {
         throw Refused(
           "\(descriptionFile) was changed while this run waited for its turn: run it again, one-gate "

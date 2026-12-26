@@ -624,7 +624,7 @@ private func reviewed(
     try FileManager.default.createDirectory(atPath: tree, withIntermediateDirectories: true)
     try writeTreeForReview(of: plan.commit, in: plan.root, into: tree)
     let prompt = planPrompt(
-      own: try String(contentsOfFile: agent.planPrompt, encoding: .utf8),
+      own: try textOfAll(ofFile: agent.planPrompt),
       repository: plan.repository, commit: plan.commit, plans: plan.plans, closed: closed)
     let workdir = "/review/\(plan.repository)"
     let answer = try runReviewer(
@@ -710,7 +710,7 @@ private func tell(
   }
   let answer = plan.answer(of: reviewer, home: home)
   let (beginning, leavesOut) = cutWithoutKeys(
-    try String(contentsOfFile: answer, encoding: .utf8), to: .firstCharacters(toldOfAnAnswer))
+    try textOfAll(ofFile: answer), to: .firstCharacters(toldOfAnAnswer))
   let host = shortHostName()
   let message =
     "A review of the plan \(plan.plans.joined(separator: ", ")) of \(plan.repository), commit "

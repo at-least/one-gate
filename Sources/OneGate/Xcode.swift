@@ -122,7 +122,7 @@ func xcodeProjectsHeld(repository: String, frozen: Set<String>) throws -> [Strin
       let pbxproj = "\(project)/project.pbxproj"
       guard
         let written = GeneratedXcodeProject(
-          try Data(contentsOf: URL(fileURLWithPath: pbxproj)))
+          try bytes(ofFile: pbxproj))
       else {
         throw Refused(
           "xcodegen wrote a project of \(spec) that OneGate cannot read, as it is no property list of objects: read what "
@@ -410,7 +410,7 @@ func xcodegenText(_ node: Node) -> String? {
 func xcodeProjectsOffTheStandard(repository: String, frozen: Set<String>) throws -> [String] {
   let specs = try xcodeSpecs(repository: repository, frozen: frozen)
   let written = try specs.flatMap { spec in
-    xcodeSpecOffTheStandard(try String(contentsOfFile: "\(repository)/\(spec)", encoding: .utf8))
+    xcodeSpecOffTheStandard(try textOfAll(ofFile: "\(repository)/\(spec)"))
       .map {
         "\(spec): \($0)"
       }

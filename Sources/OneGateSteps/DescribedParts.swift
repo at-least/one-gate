@@ -468,7 +468,7 @@ private final class DescribedRun {
   private func test(_ tests: DescribedGradleTest, _ running: EntryRun) throws {
     let root = running.root
     let declared = try tests.files(among: try Repository(holding: root).files()).reduce(0) {
-      $0 + kotlinTestsDeclared(in: try String(contentsOfFile: "\(root)/\($1)", encoding: .utf8))
+      $0 + kotlinTestsDeclared(in: try textOfAll(ofFile: "\(root)/\($1)"))
     }
     let folder = "\(root)/\(tests.reports)"
     // those of an earlier run would stand for tests this one did not run
@@ -481,7 +481,7 @@ private final class DescribedRun {
       FileManager.default.fileExists(atPath: folder)
       ? try names(inFolder: folder)
         .filter { $0.hasSuffix(".xml") }.sorted()
-        .map { try String(contentsOfFile: "\(folder)/\($0)", encoding: .utf8) }
+        .map { try textOfAll(ofFile: "\(folder)/\($0)") }
       : []
     try running.withFix {
       if end == .exited(0), reports.isEmpty {
@@ -522,7 +522,7 @@ private final class DescribedRun {
       in: running.entry.folder.map { "\(root)/\($0)" } ?? root, fix: "mend the test that hangs")
     let ran = try NodeTestsRan(
       FileManager.default.fileExists(atPath: "\(place).events")
-        ? try String(contentsOfFile: "\(place).events", encoding: .utf8) : "")
+        ? try textOfAll(ofFile: "\(place).events") : "")
     try running.withFix {
       guard let refusal = ran.refusal(end: end, given: files) else { return }
       throw Refused(
@@ -826,7 +826,7 @@ private final class DescribedRun {
         "\(why(said, marks: xcodeMarks))\nxcodebuild ended with \(end.whatHappenedInAStep(mend: nil))"
       )
     }
-    return try xcodeTestsListed(Data(contentsOf: URL(fileURLWithPath: list)))
+    return try xcodeTestsListed(bytes(ofFile: list))
   }
 
   private func run(_ given: [String], _ running: EntryRun) throws {
@@ -915,11 +915,11 @@ private func withWhys(_ whys: [String], _ work: () throws -> Void) throws {
 /// change.
 private func contents(of path: String) throws -> [String: Data] {
   guard FileManager.default.fileExists(atPath: path) else { return [:] }
-  guard isFolder(path) else { return ["": try Data(contentsOf: URL(fileURLWithPath: path))] }
+  guard isFolder(path) else { return ["": try bytes(ofFile: path)] }
   var held: [String: Data] = [:]
   for inside in try pathsBelow(folder: path)
   where !isFolder("\(path)/\(inside)") {
-    held[inside] = try Data(contentsOf: URL(fileURLWithPath: "\(path)/\(inside)"))
+    held[inside] = try bytes(ofFile: "\(path)/\(inside)")
   }
   return held
 }
@@ -1020,7 +1020,7 @@ func attemptInOneLog(
       errors: .file(file))
     // once for every look and for the end, as this process may have no file left to open by then, and what a run that hangs
     // printed is what tells why
-    let output = try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
+    let output = try fileHandle(toRead: file)
     defer { try? output.close() }
     var began = clock()
     var (size, grew, looked) = (UInt64(0), began, began)

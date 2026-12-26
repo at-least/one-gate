@@ -26,7 +26,7 @@ package struct BytesRead: ~Copyable {
   }
 
   package init(file path: String, printedBy words: [String]) throws {
-    let descriptor = unsafe open(path, O_RDONLY | O_CLOEXEC)
+    let descriptor = unsafe openUninterrupted(path, O_RDONLY | O_CLOEXEC)
     guard descriptor >= 0 else {
       throw Refused(
         "cannot open what \(named(words)) printed, \(path): \(systemsWords())"
@@ -176,7 +176,8 @@ func pipeToRead(in scratch: String, whatIsPrintedBy words: [String]) throws -> (
 ) {
   let pipe = "\(scratch)/pipe"
   guard unsafe mkfifo(pipe, 0o600) == 0,
-    case let descriptor = unsafe open(pipe, O_RDONLY | O_NONBLOCK | O_CLOEXEC), descriptor >= 0
+    case let descriptor = unsafe openUninterrupted(pipe, O_RDONLY | O_NONBLOCK | O_CLOEXEC),
+    descriptor >= 0
   else {
     throw Refused(
       "cannot make the pipe \(pipe) for what \(named(words)) prints: \(systemsWords())"

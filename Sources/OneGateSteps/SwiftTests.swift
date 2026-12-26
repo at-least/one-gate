@@ -9,57 +9,6 @@ package func answerOfSwiftPackage(_ words: [String], in folder: String) throws -
   }
 }
 
-/// `options` are the build's, the build system's among them: the list reads what that build made. `seconds` bound each
-/// of the two programs it runs.
-package func swiftTests(
-  package: String, options: [String] = [], stoppingAfter bound: Duration = programTimeBound
-)
-  throws -> [String: Int]
-{
-  // asked in the package's build folder, as the list after it needs that folder and waits for a build there itself
-  let targets = try swiftTestTargets(
-    description: try answer(
-      ["swift", "package", "describe", "--type", "json"], in: package, stoppingAfter: bound))
-  guard !targets.isEmpty else {
-    throw Refused(
-      "the package in \(package) has no test target: add one (.testTarget) to its Package.swift")
-  }
-  let counts = swiftTestsByTarget(
-    list: try answer(
-      ["swift", "test", "list", "--skip-build"] + options, in: package, stoppingAfter: bound))
-  let empty = targets.filter { counts[$0.c99name] == nil }
-  guard empty.isEmpty else {
-    let named = empty.map { "\($0.name) (\($0.path))" }.joined(separator: ", ")
-    throw Refused(
-      "the test targets of \(package) that hold no test, \(named): write a test in each, or delete the target from "
-        + "Package.swift; or build the tests again (swift build --build-tests) when they were written after the last build"
-    )
-  }
-  return counts
-}
-
-private struct SwiftTarget: Decodable {
-  package let name: String
-  let c99name: String
-  package let path: String
-  let type: String
-}
-
-private func swiftTestTargets(description: String) throws -> [SwiftTarget] {
-  struct Package: Decodable {
-    let targets: [SwiftTarget]
-  }
-  return try JSONDecoder().decode(Package.self, from: Data(description.utf8)).targets.filter {
-    $0.type == "test"
-  }
-}
-
-func swiftTestsByTarget(list: String) -> [String: Int] {
-  var counts: [String: Int] = [:]
-  for test in listedSwiftTests(in: list) { counts[test.target, default: 0] += 1 }
-  return counts
-}
-
 func listedSwiftTests(in list: String) -> [ListedSwiftTest] {
   var tests: [ListedSwiftTest] = []
   // a test's name may hold spaces, as a raw identifier: what the build prints is told by the line's shape

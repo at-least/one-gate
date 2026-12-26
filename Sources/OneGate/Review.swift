@@ -429,7 +429,7 @@ struct FindingsClone {
   func finding(_ id: String) throws -> Finding? {
     let path = "\(clone)/\(id).md"
     guard FileManager.default.fileExists(atPath: path) else { return nil }
-    guard let finding = Finding(id: id, file: try String(contentsOfFile: path, encoding: .utf8))
+    guard let finding = Finding(id: id, file: try textOfAll(ofFile: path))
     else {
       throw Refused(
         "\(path), in \(origin) at \(tip), is no finding: a finding's file is a line ---, a line <field>: <value> for "

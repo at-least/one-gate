@@ -879,7 +879,7 @@ func beginningOfAFoldersName(
 
 /// A program's output need be no UTF-8.
 func trimmedText(ofFile path: String) throws -> String {
-  trimmedText(of: try Data(contentsOf: URL(fileURLWithPath: path)))
+  trimmedText(of: try bytes(ofFile: path))
 }
 
 /// All the file holds, wherever it was read to before.

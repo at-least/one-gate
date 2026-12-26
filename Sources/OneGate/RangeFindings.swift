@@ -30,7 +30,7 @@ struct FoundAnswer: Equatable {
     for point in points {
       let proofs = point.proofs.map { "\(point.number)/\($0)" }
       let words = ([point.title, point.text] + proofs).joined(separator: "\n")
-      let files = try proofs.map { try Data(contentsOf: URL(fileURLWithPath: "\(taken)/\($0)")) }
+      let files = try proofs.map { try bytes(ofFile: "\(taken)/\($0)") }
       for data in [Data(words.utf8)] + files {
         guard let name = nameOfAValue(in: data, of: values) else { continue }
         throw Refused(
@@ -315,7 +315,7 @@ private func whyLeftOutForAKey(_ path: String, in folder: String, called: String
   if let key = keysOfServices(in: path.utf8).first {
     return "a proof of \(called), whose path holds \(key.kind), \(why)"
   }
-  let data = try Data(contentsOf: URL(fileURLWithPath: "\(folder)/\(path)"))
+  let data = try bytes(ofFile: "\(folder)/\(path)")
   return keysOfServices(in: data).first.map {
     "\(called)\(path), which holds \($0.kind), \(why)"
   }

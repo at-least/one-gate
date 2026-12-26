@@ -31,12 +31,14 @@ struct PausesOfARepository: Codable, Equatable, Sendable {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
     do {
-      self = try decoder.decode(Self.self, from: Data(contentsOf: URL(fileURLWithPath: file)))
-    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-      self.init()
+      guard let its = try bytesIfThere(ofFile: file) else {
+        self.init()
+        return
+      }
+      self = try decoder.decode(Self.self, from: its)
     } catch {
       throw Refused(
-        "\(file), which says until when what of \(repository) is given to which reviewer no more, cannot be read: \(error); so "
+        "\(file), which says until when what of \(repository) is given to which reviewer no more, cannot be read: \(systemsWords(of: error)); so "
           + "nothing of \(repository) is begun, as a review of it may go on: look whether one does on the machines that make "
           + "them, and once none does, delete the file: \(typedInAShell(["rm", file]))")
     }

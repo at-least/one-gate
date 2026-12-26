@@ -250,13 +250,13 @@ package func gitThatMakesARepository(
 package func append(_ line: String, to path: String) throws {
   try FileManager.default.createDirectory(
     at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
-  let descriptor = unsafe open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o644)
+  let descriptor = unsafe openUninterrupted(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o644)
   guard descriptor >= 0 else {
     throw Refused("cannot open \(path): \(systemsWords())")
   }
   defer { close(descriptor) }
   let bytes = Array("\(line)\n".utf8)
-  guard unsafe write(descriptor, bytes, bytes.count) == bytes.count else {
+  guard unsafe writeUninterrupted(descriptor, bytes, bytes.count) == bytes.count else {
     throw Refused("cannot write \(path): \(systemsWords())")
   }
 }

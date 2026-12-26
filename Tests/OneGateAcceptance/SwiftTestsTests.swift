@@ -3,12 +3,6 @@ import OneGate
 import OneGateFixtures
 import Testing
 
-@Test func aFolderOfNoPackageIsRefused() throws {
-  let folder = FileManager.default.temporaryDirectory.path
-  // swift package describe fails, and its words say why
-  #expect(throws: Refused.self) { _ = try swiftTests(package: "\(folder)/no-package-of-the-gate") }
-}
-
 @Test func aSwiftTestRunPassesOnlyWithOneRunOfEachCount() {
   let output = """
     ✔ Test run with 3 tests in 0 suites passed after 0.1 seconds.
@@ -48,100 +42,6 @@ import Testing
 @Test func aRunThatFailedIsNoPass() {
   let output = "✘ Test run with 3 tests in 0 suites failed after 0.1 seconds with 1 issue."
   #expect(!swiftTestsPassed(output, counts: [3]))
-}
-
-@Test func theTestsOfEachTargetAreCountedAsTheCompilerBuiltThem() throws {
-  try inFolder { package in
-    try write(
-      [
-        "Package.swift": """
-        // swift-tools-version: 6.2
-        import PackageDescription
-
-        let package = Package(
-          name: "Counted",
-          targets: [
-            .target(name: "Counted"), .testTarget(name: "CountedTests", dependencies: ["Counted"]),
-            .testTarget(name: "other-tests"),
-          ])
-        """,
-        "Sources/Counted/Counted.swift": "public let counted = 1\n",
-        "Tests/CountedTests/CountedTests.swift": "import Testing\n",
-        "Tests/other-tests/OtherTests.swift": "import Testing\n\n@Test func other() {}\n",
-      ], in: package)
-    try run(
-      ["swift", "build", "--build-tests", "--quiet"], in: package, output: .ofThisProcess,
-      errors: .ofThisProcess)
-    // the list names other_tests alone: a target it does not name is still the package's
-    let refused = #expect(throws: Refused.self) { try swiftTests(package: package) }
-    #expect(
-      refused?.description
-        == "the test targets of \(package) that hold no test, CountedTests (Tests/CountedTests): write a test in "
-        + "each, or delete the target from Package.swift; or build the tests again (swift build --build-tests) when "
-        + "they were written after the last build"
-    )
-    let empty = try attemptInOneLog(["swift", "test", "--skip-build"], in: package)
-    #expect(empty.end == .exited(0))
-
-    try write(
-      [
-        "Tests/CountedTests/CountedTests.swift": """
-        import Testing
-
-        @Test func one() {}
-
-        struct Suite {
-          @Test func two() {}
-        }
-
-        // a test inside a string literal is none
-        let written = "@Test func three() {}"
-        """
-      ], in: package)
-    try run(
-      ["swift", "build", "--build-tests", "--quiet"], in: package, output: .ofThisProcess,
-      errors: .ofThisProcess)
-    let counts = try swiftTests(package: package)
-    #expect(counts == ["CountedTests": 2, "other_tests": 1])
-    let ran = try attemptInOneLog(["swift", "test", "--skip-build"], in: package)
-    try refuseSwiftTestsOtherThan(counts, end: ran.end, output: ran.log, listed: [])
-    let short = #expect(throws: Refused.self) {
-      try refuseSwiftTestsOtherThan(
-        ["CountedTests": 3, "other_tests": 1], end: ran.end, output: ran.log, listed: [])
-    }
-    #expect(
-      short?.description.hasSuffix(
-        "(swift build --build-tests) when they changed after they were counted, or the run was another build's"
-      ) == true)
-    // the native build system runs every test target in one run, and lists the tests of its own build
-    let native = ["--build-system", "native"]
-    try run(
-      ["swift", "build", "--build-tests", "--quiet"] + native, in: package, output: .ofThisProcess,
-      errors: .ofThisProcess)
-    #expect(try swiftTests(package: package, options: native) == counts)
-    let one = try attemptInOneLog(["swift", "test", "--skip-build"] + native, in: package)
-    try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.log, listed: [])
-  }
-}
-
-@Test func aPackageOfNoTestTargetIsRefused() throws {
-  try inFolder { package in
-    try write(
-      [
-        "Package.swift": """
-        // swift-tools-version: 6.2
-        import PackageDescription
-
-        let package = Package(name: "Untested", targets: [.target(name: "Untested")])
-        """,
-        "Sources/Untested/Untested.swift": "public let untested = 1\n",
-      ], in: package)
-    let refused = #expect(throws: Refused.self) { try swiftTests(package: package) }
-    #expect(
-      refused?.description
-        == "the package in \(package) has no test target: add one (.testTarget) to its Package.swift"
-    )
-  }
 }
 
 @Test func aRefusedRunNamesTheTestsOfEachTargetAndTheRunsSeen() {

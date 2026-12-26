@@ -57,6 +57,8 @@ package struct NotRead: Error, CustomStringConvertible {
   package let why: String
   /// Nothing stands at the path, as another took it away.
   package let isGone: Bool
+  /// The system's error, nil where the words are of none.
+  var code: POSIXErrorCode?
 
   package var description: String {
     "\(path) was not read, as the system answered \(why): nothing is known of what it holds, so mend what keeps this "
@@ -68,15 +70,20 @@ extension NotRead {
   /// By the `error` that the system gave for the path.
   init(path: String, answering error: Int32) {
     self.init(
-      path: path, why: systemsWords(of: error), isGone: [ENOENT, ENOTDIR].contains(error))
+      path: path, why: systemsWords(of: error), isGone: [ENOENT, ENOTDIR].contains(error),
+      code: POSIXErrorCode(rawValue: error))
   }
 }
 
+/// To its end, whatever length the system tells of it, which is 0 of a file of /proc. Not by Foundation, which gives an
+/// opening that a signal interrupted as an error.
 package func bytes(ofFile path: String) throws(NotRead) -> Data {
-  do { return try Data(contentsOf: URL(fileURLWithPath: path)) } catch {
-    let isGone = [.ENOENT, .ENOTDIR].contains(systemsCode(of: error))
-    throw NotRead(path: path, why: systemsWords(of: error), isGone: isGone)
+  var bytes = Data()
+  try eachPiece(ofFile: path) { piece in
+    bytes += piece
+    return true
   }
+  return bytes
 }
 
 /// The bytes of a file, nil where nothing stands at the path. One that stands there and is not read is an error, as nil
@@ -106,7 +113,7 @@ package func attributesIfThere(at path: String) throws(NotRead) -> [FileAttribut
 /// Foundation, which on macOS says of a folder that is not there an OSStatus (fnfErr) and no errno, lists none of the names
 /// where they may be read and what they name may not be looked at, and whose error is several lines.
 package func names(inFolder path: String) throws(NotRead) -> [String] {
-  let folder = unsafe open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+  let folder = unsafe openUninterrupted(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
   guard folder >= 0 else { throw NotRead(path: path, answering: errno) }
   var names: [String] = []
   do {
@@ -141,7 +148,7 @@ package func eachPiece(
   ofFile path: String, ofAtMost most: Int = bytesReadAtOnce,
   until look: (_ piece: ArraySlice<UInt8>) -> Bool
 ) throws(NotRead) {
-  let descriptor = unsafe open(path, O_RDONLY | O_CLOEXEC)
+  let descriptor = unsafe openUninterrupted(path, O_RDONLY | O_CLOEXEC)
   guard descriptor >= 0 else { throw NotRead(path: path, answering: errno) }
   defer { close(descriptor) }
   try eachPieceOfAFile(descriptor, at: path, ofAtMost: most, until: look)
@@ -157,7 +164,10 @@ func eachPieceOfAFile(
     let count = unsafe read(descriptor, &block, block.count)
     if count < 0 {
       let error = errno
-      if error == EINTR { continue }
+      // one that waits, as of a pipe with a name, ends at a signal that asks this run to end
+      if error == EINTR, interruptingSignal == nil || !readMayWaitForAProgram(descriptor) {
+        continue
+      }
       throw NotRead(path: path, answering: error)
     }
     if count == 0 || !look(block[..<count]) { return }
@@ -189,6 +199,17 @@ package struct WholeCharacters {
 /// The text of a file, nil where its bytes are no UTF-8.
 package func textInUTF8(ofFile path: String) throws(NotRead) -> String? {
   String(data: try bytes(ofFile: path), encoding: .utf8)
+}
+
+/// As `textInUTF8`, for a file of which nothing can be told where it is no text: one that is none is Foundation's own error, as
+/// who wrote the file, and so what mends it, is not known here (`saidOfAnEnd`).
+package func textOfAll(ofFile path: String) throws -> String {
+  guard let text = try textInUTF8(ofFile: path) else {
+    throw CocoaError.error(
+      .fileReadInapplicableStringEncoding, userInfo: [NSFilePathErrorKey: path],
+      url: URL(fileURLWithPath: path))
+  }
+  return text
 }
 
 /// What `read` makes of the text of each of `files`, paths in `folder`, in their order: nil for one that is no text in

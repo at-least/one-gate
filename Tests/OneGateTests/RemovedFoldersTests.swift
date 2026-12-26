@@ -308,33 +308,70 @@ private func refusalOnASmallStack(removing folder: String) -> String? {
   }
 }
 
+#if os(Linux)
+  private let openFiles = __rlimit_resource_t(RLIMIT_NOFILE.rawValue)
+#else
+  private let openFiles = RLIMIT_NOFILE
+#endif
+
+/// The descriptors below `limit` that this process has open on a folder, as a removal has each of its own, asked of each
+/// number, as a list of them takes one itself. Others come and go meanwhile, which what runs the tests opens on its threads.
+private func foldersOpen(below limit: Int32) -> [Int32] {
+  (0..<limit).filter {
+    var its = stat()
+    return unsafe fstat($0, &its) == 0 && its.st_mode & S_IFMT == S_IFDIR
+  }
+}
+
 /// macOS gives a program that a shell starts 256 descriptors as a rule. In a process of its own, as the limit is the whole
-/// process's.
+/// process's, and so are the descriptors that are open before and after.
 @Test func aFolderDeeperThanTheDescriptorsReachIsLeftAndSaidAndAllBesideItGoes() async {
   await #expect(processExitsWith: .success) {
     try inFolder { folder in
       let removed = "\(folder)/removed"
       try write(["beside": "", "d/beside": ""], in: removed)
       try deepen("\(removed)/d", by: 300)
-      #if os(Linux)
-        let openFiles = __rlimit_resource_t(RLIMIT_NOFILE.rawValue)
-      #else
-        let openFiles = RLIMIT_NOFILE
-      #endif
       var limit = rlimit()
       try #require(unsafe getrlimit(openFiles, &limit) == 0)
       limit.rlim_cur = 256
       try #require(unsafe setrlimit(openFiles, &limit) == 0)
+      let before = foldersOpen(below: 256)
       let refused = #expect(throws: Refused.self) { try removeFolder(removed) }
+      try #require(foldersOpen(below: 256) == before)
       let said = "\(String(describing: refused))"
       try #require(said.contains("/d/d/d: "), "\(said)")
       try #require(said.contains("Too many open files; not all that stands in "), "\(said)")
       try #require(try FileManager.default.contentsOfDirectory(atPath: removed) == ["d"])
       try #require(try FileManager.default.contentsOfDirectory(atPath: "\(removed)/d") == ["d"])
-      // each descriptor was given back, so with room for them it goes whole
       limit.rlim_cur = min(limit.rlim_max, 4096)
       try #require(unsafe setrlimit(openFiles, &limit) == 0)
       try removeFolder(removed)
+      try #require(!isThere(removed))
+    }
+  }
+}
+
+/// A folder that this user may read and not search opens, and the listing of it is refused.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may list a folder whatever its rights, so none is refused: run this test as another user")
+)
+func aFolderThatOpensAndIsNotListedKeepsNoDescriptor() async {
+  await #expect(processExitsWith: .success) {
+    try inFolder { folder in
+      let removed = "\(folder)/removed"
+      try write(["beside": "", "read/a": "a"], in: removed)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o400], ofItemAtPath: "\(removed)/read")
+      let before = foldersOpen(below: 256)
+      let refused = #expect(throws: Refused.self) { try removeFolder(removed) }
+      try #require(foldersOpen(below: 256) == before)
+      let said = "\(String(describing: refused))"
+      try #require(
+        said.contains("\(removed)/read: it cannot be opened: Permission denied"), "\(said)")
+      try #require(try FileManager.default.contentsOfDirectory(atPath: removed) == ["read"])
+      try removeFolder(removed, givingRightsBack: true)
       try #require(!isThere(removed))
     }
   }

@@ -324,12 +324,12 @@ func textToRead(of file: String, in folder: String) throws -> (text: String, byt
   }
   let bytes: Data
   do {
-    let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+    let file = try fileHandle(toRead: path)
     defer { try? file.close() }
     // as long as it is when it is read, whatever stat said of it, and no further than tells that it is too long
     bytes = try file.read(upToCount: mostBytesOfAText + 1) ?? Data()
   } catch {
-    throw refused("cannot be read (\(error.localizedDescription))")
+    throw refused("cannot be read (\(systemsWords(of: error)))")
   }
   if bytes.count > mostBytesOfAText {
     throw Refused(

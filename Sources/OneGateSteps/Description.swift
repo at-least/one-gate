@@ -194,11 +194,18 @@ struct DescriptionReader {
     for (index, step) in part.steps.enumerated() {
       guard let ships = step.ships else { continue }
       let later = part.steps[(index + 1)...].map(\.name)
-      for suite in ships.testedBy where !later.contains(suite) {
+      for suite in ships.testedBy {
+        guard let its = part.steps[(index + 1)...].first(where: { $0.name == suite }) else {
+          refuse(
+            step.line,
+            "the step \(name)/\(step.name) ships files tested by \"\(suite)\", which is no step of \(name) after it: name "
+              + (later.isEmpty ? "a step, and write it after this one" : "one of \(quoted(later))"))
+          continue
+        }
         refuse(
-          step.line,
-          "the step \(name)/\(step.name) ships files tested by \"\(suite)\", which is no step of \(name) after it: name "
-            + (later.isEmpty ? "a step, and write it after this one" : "one of \(quoted(later))"))
+          step.line, .testedBy, of: step, "the step \(name)/\(step.name)",
+          namingOneOfAnotherSystem: its,
+          in: part, systems: systems)
       }
     }
     return part
@@ -323,6 +330,20 @@ struct DescriptionReader {
     }
   }
 
+  /// Refuses `key` of `entry`, which the refusal calls `what`, where the `other` that it names runs on one system alone and
+  /// `entry` runs elsewhere too: there nothing would have run the other.
+  private mutating func refuse(
+    _ line: Int, _ key: DescriptionKey, of entry: DescribedEntry, _ what: String,
+    namingOneOfAnotherSystem other: DescribedEntry, in part: DescribedPart, systems: [GateSystem]
+  ) {
+    guard let there = other.onlyOn, there != entry.onlyOn, part.onlyOn == nil, systems.count > 1
+    else { return }
+    refuse(
+      line,
+      "\(what) has \"\(key.rawValue)\" \"\(other.name)\", which runs on \(there.described) alone: give this one "
+        + "\"only-on\": \"\(there.described)\" too, or take it from \"\(other.name)\"")
+  }
+
   /// What is wrong of an entry beside its own keys' types: what it names elsewhere, and keys that go together.
   mutating func refuseWhatDoesNotFit(
     _ entry: DescribedEntry, _ fields: Fields, in part: DescribedPart, earlier: [DescribedEntry],
@@ -330,7 +351,7 @@ struct DescriptionReader {
   ) {
     let what = fields.what
     if let folder = entry.folder,
-      !files.contains(where: { isInside($0, folder: folder) && $0 != folder })
+      !files.contains(where: { isInside($0, folder: folder) && !isTheFile($0, folder) })
     {
       refuse(
         fields.line(of: .inFolder),
@@ -356,12 +377,9 @@ struct DescriptionReader {
                 : "name one of \(quoted(can.map(\.name)))"))
           continue
         }
-        if let there = other.onlyOn, there != entry.onlyOn, part.onlyOn == nil, systems.count > 1 {
-          refuse(
-            fields.line(of: key),
-            "\(what) has \"\(key.rawValue)\" \"\(name)\", which runs on \(there.described) alone: give this one "
-              + "\"only-on\": \"\(there.described)\" too, or take it from \"\(name)\"")
-        }
+        refuse(
+          fields.line(of: key), key, of: entry, what, namingOneOfAnotherSystem: other, in: part,
+          systems: systems)
         if key == .needs {
           refuseToStandStill(entry, while: other, fields)
         } else if other.onlyInAll, !entry.onlyInAll {
@@ -413,7 +431,10 @@ struct DescriptionReader {
   mutating func refuseWhatCannotStayUnchanged(_ entry: DescribedEntry, _ fields: Fields) {
     let key = DescriptionKey.leavesUnchanged
     for path in entry.leavesUnchanged {
-      if !files.contains(where: { isInside($0, folder: path) }) {
+      // the system finds nothing at a file's path with a / behind it, so no change would be seen there
+      if !files.contains(where: {
+        isInside($0, folder: path) && !(path.hasSuffix("/") && isTheFile($0, path))
+      }) {
         refuse(
           fields.line(of: key),
           "\(fields.what) leaves \"\(path)\" unchanged, which names no file of the repository: \(pathToWrite(for: path)), or "
@@ -723,7 +744,8 @@ struct DescriptionReader {
   }
 
   /// The folder a program is to run in, for one written that is none: a file's own folder, else the nearest folder.
-  private func folderToWrite(for path: String) -> String {
+  private func folderToWrite(for written: String) -> String {
+    let path = files.first { isTheFile($0, written) } ?? written
     if fromTheRoot(path, in: nil) == "" {
       return "a program runs at the root with no \"in\": delete the key"
     }
@@ -732,6 +754,12 @@ struct DescriptionReader {
     return holding.isEmpty
       ? "it is a file at the root, where a program runs with no \"in\": delete the key"
       : "it is a file: write its folder, \"\(holding)\""
+  }
+
+  /// Whether `path`, as somebody wrote it, is of the file itself and of no folder: `isInside` takes one with a / behind it
+  /// for the one without, each way.
+  private func isTheFile(_ file: String, _ path: String) -> Bool {
+    isInside(file, folder: path) && isInside(path, folder: file)
   }
 
   var folders: [String] {

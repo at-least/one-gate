@@ -1,5 +1,6 @@
 import Foundation
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGate
@@ -507,5 +508,187 @@ private func manifest(_ name: String, _ rest: String) -> String {
     let listed = try byHand(RunByHand.check, "p/test-list")
     #expect(listed.status == 1)
     #expect(listed.said.contains { $0.contains(suiteTwo) }, "\(listed.said)")
+  }
+}
+
+@Test func theTestsOfEachTargetAreCountedAsTheCompilerBuiltThem() throws {
+  try inRepository([
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(
+      name: "Counted",
+      targets: [
+        .target(name: "Counted"), .testTarget(name: "CountedTests", dependencies: ["Counted"]),
+        .testTarget(name: "other-tests"),
+      ])
+    """,
+    "Sources/Counted/Counted.swift": "public let counted = 1\n",
+    "Tests/CountedTests/CountedTests.swift": "import Testing\n",
+    "Tests/other-tests/OtherTests.swift": "import Testing\n\n@Test func other() {}\n",
+    ".gitignore": ".build/\n",
+  ]) { package in
+    let read = try SwiftPackageRead(
+      ".", root: package, files: Repository(holding: package).files())
+    /// What a step's list check counts by, elsewhere being the targets that the other system's entries alone name.
+    func listed(_ system: String? = nil, elsewhere: Set<String> = []) throws -> [String: Int] {
+      let tests = DescribedSwiftTest(package: ".", buildSystem: system)
+      return Dictionary(
+        try listedSwiftTests(of: tests, package: read, elsewhere: elsewhere).map { ($0.target, 1) },
+        uniquingKeysWith: +)
+    }
+    try run(
+      ["swift", "build", "--build-tests", "--quiet"], in: package, output: .ofThisProcess,
+      errors: .ofThisProcess)
+    // the list names other_tests alone: a target it does not name is still the package's
+    let refused = #expect(throws: Refused.self) { try listed() }
+    #expect(
+      refused?.description
+        == "the test targets of the package . that hold no test, CountedTests (Tests/CountedTests): write a test in "
+        + "each, or delete the target from Package.swift")
+    #expect(try listed(elsewhere: ["CountedTests"]) == ["other_tests": 1])
+    let empty = try attemptInOneLog(["swift", "test", "--skip-build"], in: package)
+    #expect(empty.end == .exited(0))
+
+    try write(
+      [
+        "Tests/CountedTests/CountedTests.swift": """
+        import Testing
+
+        @Test func one() {}
+
+        struct Suite {
+          @Test func two() {}
+        }
+
+        // a test inside a string literal is none
+        let written = "@Test func three() {}"
+        """
+      ], in: package)
+    try run(
+      ["swift", "build", "--build-tests", "--quiet"], in: package, output: .ofThisProcess,
+      errors: .ofThisProcess)
+    let counts = try listed()
+    #expect(counts == ["CountedTests": 2, "other_tests": 1])
+    let ran = try attemptInOneLog(["swift", "test", "--skip-build"], in: package)
+    try refuseSwiftTestsOtherThan(counts, end: ran.end, output: ran.log, listed: [])
+    let short = #expect(throws: Refused.self) {
+      try refuseSwiftTestsOtherThan(
+        ["CountedTests": 3, "other_tests": 1], end: ran.end, output: ran.log, listed: [])
+    }
+    #expect(
+      short?.description.hasSuffix(
+        "(swift build --build-tests) when they changed after they were counted, or the run was another build's"
+      ) == true)
+    // the native build system runs every test target in one run, and lists the tests of its own build
+    let native = ["--build-system", "native"]
+    try run(
+      ["swift", "build", "--build-tests", "--quiet"] + native, in: package, output: .ofThisProcess,
+      errors: .ofThisProcess)
+    #expect(try listed("native") == counts)
+    let one = try attemptInOneLog(["swift", "test", "--skip-build"] + native, in: package)
+    try refuseSwiftTestsOtherThan(counts, end: one.end, output: one.log, listed: [])
+  }
+}
+
+@Test func aPackageOfNoTestTargetIsRefusedInSwiftsWords() throws {
+  try inRepository([
+    "Package.swift": manifest("Untested", "targets: [.target(name: \"Untested\")]"),
+    "Sources/Untested/Untested.swift": "public let untested = 1\n", ".gitignore": ".build/\n",
+  ]) { folder in
+    let package = try SwiftPackageRead(
+      ".", root: folder, files: Repository(holding: folder).files())
+    let refused = #expect(throws: Refused.self) {
+      try listedSwiftTests(of: DescribedSwiftTest(package: "."), package: package, elsewhere: [])
+    }
+    #expect(refused?.description.contains("no tests found") == true, "\(refused as Any)")
+  }
+}
+
+@Test func aFolderOfNoPackageIsRefused() throws {
+  try inRepository(["a": ""]) { folder in
+    let refused = #expect(throws: Refused.self) {
+      try SwiftPackageRead(".", root: folder, files: ["a"])
+    }
+    #expect(
+      refused?.description.contains("Could not find Package.swift") == true, "\(refused as Any)")
+  }
+}
+
+/// As Swift 6.4.3 writes a plugin of the package's own and one of another's.
+@Test func thePluginsOfATargetAreReadAndOneInAFormNotKnownIsRefused() throws {
+  func plugins(_ usages: String) throws -> [String: [String]] {
+    try pluginsOfTargets(
+      dumped: Data(
+        #"{"targets": [{"name": "A", "pluginUsages": \#(usages)}, {"name": "B"}]}"#.utf8),
+      of: "server")
+  }
+  #expect(
+    try plugins(#"[{"plugin": ["Lint", null]}, {"plugin": ["Made", "maker"]}]"#)
+      == ["A": ["Lint", "Made"]])
+  #expect(try plugins("null") == [:])
+  for form in [
+    #"{"plugin":{"name":"Lint"}}"#, #"{"plugin":[]}"#, #"{"plugin":[null,"maker"]}"#,
+    #"{"made":["Lint",null]}"#, #""Lint""#,
+  ] {
+    let refused = #expect(throws: Refused.self) { try plugins("[\(form)]") }
+    #expect(
+      refused?.description.hasPrefix(
+        "swift package dump-package in the package server wrote \(form) as a plugin of the target A: OneGate reads "
+      )
+        == true, "\(refused as Any)")
+  }
+  let refused = #expect(throws: Refused.self) {
+    try pluginsOfTargets(dumped: Data("{}".utf8), of: ".")
+  }
+  #expect(refused?.description.contains(" wrote nothing as its targets: ") == true)
+}
+
+/// The wait for the gate's lock is told where all else of the run is, and not to this process's own output.
+@Test func aRunByHandTellsItsWaitForTheLockWhereItTellsAllElse() throws {
+  let name = "test-\(UUID().uuidString)"
+  let path = lockPath(ofTheGate: name)
+  let gate = #"""
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "steps": [{"step": "a", "run": ["true"], "always-runs": true, "fix": "f"}]}]}
+
+    """#
+  try inRepository([descriptionFile: gate]) { folder in
+    let held = Held(try takeTheLock(path))
+    defer {
+      held.letGo()
+      removeTheLock(ofTheGate: name)
+    }
+    // where the wait is told elsewhere nothing here lets go, so the run is let on for the test to end and say so
+    Thread.detachNewThread {
+      sleep(20)
+      held.letGo()
+    }
+    let described = try description(
+      reading: Data(gate.utf8), files: Repository(holding: folder).files())
+    var said: [String] = []
+    let status = try #require(
+      try RunByHand(asked: ["test", RunByHand.step, "p/a"], of: described)
+    ).run(in: folder, lock: name) {
+      said.append("\($0)")
+      if said.last?.contains("waiting for the lock of the gate \(name)") == true { held.letGo() }
+    }
+    #expect(status == 0, "\(said)")
+    for line in ["one-gate: waiting for", "one-gate: waited "] {
+      #expect(said.contains { $0.contains(line) }, "\(said)")
+    }
+  }
+}
+
+/// A descriptor that holds a lock, closed once by whichever thread comes first.
+private final class Held: Sendable {
+  private let descriptor: Mutex<Int32?>
+  init(_ descriptor: Int32) { self.descriptor = Mutex(descriptor) }
+  func letGo() {
+    descriptor.withLock {
+      if let open = $0 { close(open) }
+      $0 = nil
+    }
   }
 }

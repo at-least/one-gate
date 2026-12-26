@@ -768,7 +768,7 @@ private func refuseAManagerWithoutControllers(in root: String) throws {
   let manager = "\(root)/user.slice/user-\(getuid()).slice/user@\(getuid()).service"
   func controllers(of cgroup: String) throws -> Set<Substring> {
     Set(
-      try String(contentsOfFile: "\(cgroup)/cgroup.controllers", encoding: .utf8)
+      try textOfAll(ofFile: "\(cgroup)/cgroup.controllers")
         .split(whereSeparator: \.isWhitespace))
   }
   // of those docker gives the container
@@ -902,7 +902,7 @@ private struct Inside {
   /// that the package configures (`.swiftpm/configuration`) go with it.
   func fetchPackagesReadWithAKey(say: (Line) -> Void) throws {
     for pins in try files(under: ["."], endingIn: "Package.resolved", repository: checkout) {
-      let text = try String(contentsOfFile: "\(checkout)/\(pins)", encoding: .utf8)
+      let text = try textOfAll(ofFile: "\(checkout)/\(pins)")
       let package = "\(checkout)/\(folderHolding(pins))"
       guard (pins as NSString).lastPathComponent == "Package.resolved",
         text.contains("\"git@") || text.contains("\"ssh://"),
@@ -975,11 +975,7 @@ func typedToNoteThePass(by program: String) -> String {
 @discardableResult
 func ownProgramForTheContainer() throws -> String {
   let program = try ownProgram()
-  // to its end by a handle: a file of /proc has no size, and String(contentsOfFile:) takes its first page for the whole,
-  // which names none of the libraries
-  let maps = try FileHandle(forReadingFrom: URL(fileURLWithPath: "/proc/self/maps"))
-  defer { try? maps.close() }
-  let mapped = String(decoding: try maps.readToEnd() ?? Data(), as: UTF8.self)
+  let mapped = String(decoding: try bytes(ofFile: "/proc/self/maps"), as: UTF8.self)
   if let why = refusalOfSwiftsLibraries(mapped: mapped, by: program) { throw Refused(why) }
   return program
 }
@@ -1128,7 +1124,7 @@ private func imagesNamed(inADockerfile text: String) -> (
 /// `FROM` its last stage comes from, where that is not Swift's own image by a full version or a digest. nil where it is,
 /// so that a pass of these files is of the Swift that a run now would have.
 func whatFixesNoSwift(repository: String) throws -> String? {
-  let text = try String(contentsOfFile: "\(repository)/\(containerFile)", encoding: .utf8)
+  let text = try textOfAll(ofFile: "\(repository)/\(containerFile)")
   guard let image = imagesNamed(inADockerfile: text).ofTheLastStage else {
     return "\(containerFile), which has no FROM,"
   }
@@ -1194,7 +1190,7 @@ private func builtImage(of checkout: String, in folder: String, say: (Line) -> V
   let began = ContinuousClock.now
   let context = "\(folder)/context"
   try refuseCopiesIntoTheImage(
-    try String(contentsOfFile: "\(checkout)/\(containerFile)", encoding: .utf8))
+    try textOfAll(ofFile: "\(checkout)/\(containerFile)"))
   try FileManager.default.createDirectory(atPath: context, withIntermediateDirectories: true)
   // a build takes minutes and prints nothing until it ends, so what it does is said before
   say(

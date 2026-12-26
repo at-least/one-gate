@@ -409,7 +409,7 @@ private let secondLine = RawLine()
       add(byte: 0)
       let path = unsafe bytes + start
       let descriptor = unsafe path.withMemoryRebound(to: CChar.self, capacity: 1) {
-        unsafe open($0, O_RDONLY | O_CLOEXEC)
+        unsafe openUninterrupted($0, O_RDONLY | O_CLOEXEC)
       }
       unsafe count.pointee = start
       guard descriptor >= 0 else { return }
@@ -432,7 +432,7 @@ private let secondLine = RawLine()
 
   /// Whether what the file says of a gate stands in the line now, with no bracket after it.
   private func beginAPlace(readFrom file: UnsafePointer<CChar>) -> Bool {
-    let descriptor = unsafe open(file, O_RDONLY | O_CLOEXEC)
+    let descriptor = unsafe openUninterrupted(file, O_RDONLY | O_CLOEXEC)
     guard descriptor >= 0 else { return false }
     defer { close(descriptor) }
     add(" (which was ")

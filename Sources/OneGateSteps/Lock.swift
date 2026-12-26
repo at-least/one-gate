@@ -23,7 +23,7 @@ private struct Lock {
 /// It is taken after the checkout's (`holdTheCheckout`) by every run that takes both, so no two wait for each other.
 package func holdTheGateLock(
   named name: String, givingWay gives: Bool, sayingEach period: Duration = .seconds(60),
-  say: (Line) -> Void = say
+  say: (Line) -> Void
 ) throws {
   try holdTheGateLock(
     named: name, in: "\(NSHomeDirectory())/\(locksFolderInHome)", givingWay: gives,
@@ -33,7 +33,7 @@ package func holdTheGateLock(
 package func holdTheGateLock(
   named name: String, in folder: String, givingWay gives: Bool,
   sayingEach period: Duration = .seconds(60),
-  say: (Line) -> Void = say
+  say: (Line) -> Void
 ) throws {
   if let why = nameRefusal(name, of: "gate lock") { throw Refused(why) }
   try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
@@ -97,7 +97,7 @@ package struct HolderForATry {
 /// this one, that is nobody's end: it is refused with the system's words, or, once it runs, ended with them.
 package func holdTheCheckout(
   _ root: String, givingWay gives: Bool, sayingEach period: Duration = .seconds(60),
-  say: (Line) -> Void = say
+  say: (Line) -> Void
 ) throws {
   let folder = try answer(git(["rev-parse", "--absolute-git-dir"]), in: root)
   func lock(_ file: String, _ what: String) -> Lock {
@@ -433,7 +433,7 @@ package func whileWriting<Made>(
   first: (FolderHeld) throws -> Void, work: () throws -> Made
 ) throws -> Made {
   let what = "the folder one-gate format writes in"
-  let descriptor = unsafe open(repository, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+  let descriptor = unsafe openUninterrupted(repository, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
   guard descriptor >= 0 else {
     throw Refused(
       "cannot open \(what), \(repository): \(systemsWords()): look at ls -ld \(quotedForTheShell(repository)), as this user has "
@@ -459,7 +459,7 @@ private let whichAWaitIsSeen = "which a run that gives way sees that another wai
 
 /// `use` is what comes by it, as a refusal says it after "by". `fix` ends that, after what mends the file itself.
 private func opened(_ path: String, by use: String, fix: String = "") throws -> Int32 {
-  let descriptor = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+  let descriptor = unsafe openUninterrupted(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
   guard descriptor >= 0 else {
     let why = systemsWords()
     throw Refused(

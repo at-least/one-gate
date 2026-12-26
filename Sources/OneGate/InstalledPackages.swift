@@ -3,7 +3,7 @@ import Foundation
 /// Runs `install`, which makes `folder`, where there was none. One that does not end whole leaves it half made, and the
 /// next run would take that for the writer's own: it is deleted, and said as `named`.
 func installingWhole(
-  _ folder: String, named: String, say: (Line) -> Void = say, _ install: () throws -> Void
+  _ folder: String, named: String, say: (Line) -> Void, _ install: () throws -> Void
 ) throws {
   do { try install() } catch let failed {
     guard FileManager.default.fileExists(atPath: folder) else { throw failed }

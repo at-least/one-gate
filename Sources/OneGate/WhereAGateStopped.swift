@@ -41,7 +41,7 @@ enum WhereAGateStopped: Codable, Equatable {
   /// What a gate that has ended wrote; one that ended before it wrote anything stopped nowhere it names.
   static func read(from file: String) throws -> Self {
     guard FileManager.default.fileExists(atPath: file) else { return .nowhereItNames }
-    let data = try Data(contentsOf: URL(fileURLWithPath: file))
+    let data = try bytes(ofFile: file)
     do {
       return try JSONDecoder().decode(Self.self, from: data)
     } catch {

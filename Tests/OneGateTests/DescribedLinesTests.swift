@@ -215,7 +215,7 @@ func aFileInAFolderThatMayNotBeReadIsNoneThatIsGone() throws {
   ),
   (
     #"{"pattern": "a", "among": ["."], "endings": [".ts"]}"#,
-    "reads no file: none of \".\" has a name that ends in \".ts\""
+    "reads no file: none of \".\" has a name that ends in \".ts\": write how the names of those it is to read end, as \".swift\" there, or delete \"endings\" to read them all"
   ),
 ])
 func aRuleOnLinesThatCannotHoldIsRefused(lines: String, why: String) {

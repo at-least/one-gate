@@ -1,5 +1,6 @@
 import Foundation
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGate
@@ -143,11 +144,28 @@ private struct PrintingStacks {
   }
 }
 
+/// A clock that goes on by `step` each time it is asked: a machine under load may hold a thread for any time between two
+/// steps of its work, and here it does so between every two.
+private func clock(goingOnBy step: Duration) -> ClockOfBounds {
+  let now = TimeOfATest()
+  return {
+    now.time.withLock { time in
+      time += step
+      return time
+    }
+  }
+}
+
+private final class TimeOfATest: Sendable {
+  // one-owner: synchronous-caller: the clock is a function that is called and cannot await
+  let time = Mutex(ContinuousClock.now)
+}
+
 @Test func eachProcessIsAskedForItsStacksOnceTheOneBeforeHasPrintedItsOwn() throws {
   var printing = PrintingStacks(lines: [11: 3, 12: 2, 13: 2])
   // 10 has ended before it could be asked
   let turns = try askedInTurn(
-    [10, 11, 12, 13], within: .seconds(60), silentFor: .seconds(60),
+    [10, 11, 12, 13], within: .seconds(60), silentFor: .seconds(60), clock: clock(goingOnBy: .zero),
     ask: { process in
       if process == 10 { return false }
       printing.ask(process)
@@ -159,20 +177,42 @@ private struct PrintingStacks {
 
 @Test func aProcessThatPrintsNoStacksKeepsTheNextFromItsTurnNoLongerThanItsSilence() throws {
   var printing = PrintingStacks(lines: [12: 2])
+  var looksAtTheFirst = 0
   let turns = try askedInTurn(
-    [11, 12], within: .seconds(60), silentFor: .milliseconds(100),
+    [11, 12], within: .seconds(3600), silentFor: .seconds(3), clock: clock(goingOnBy: .seconds(1)),
+    ask: { process in
+      printing.ask(process)
+      return true
+    },
+    look: {
+      if printing.printed.isEmpty { looksAtTheFirst += 1 }
+      return printing.look()
+    })
+  #expect(turns == TurnsOfStacks(asked: 2))
+  #expect(printing.printed == ["12", "12 ends"])
+  // the third of the first process began 3 s after it was asked, and the one after it is the first of the second
+  #expect(looksAtTheFirst == 4)
+}
+
+/// Else the stacks of the next would be mixed with its own.
+@Test func aProcessIsSilentOnlyByALookThatBeganOnceItsTimeWasOver() throws {
+  var printing = PrintingStacks(lines: [11: 3, 12: 2])
+  let turns = try askedInTurn(
+    [11, 12], within: .seconds(3600), silentFor: .seconds(2),
+    clock: clock(goingOnBy: .seconds(10)),
     ask: { process in
       printing.ask(process)
       return true
     }, look: { printing.look() })
   #expect(turns == TurnsOfStacks(asked: 2))
-  #expect(printing.printed == ["12", "12 ends"])
+  #expect(printing.printed == ["11", "11", "11 ends", "12", "12 ends"])
 }
 
 @Test func theProcessesForWhoseStacksNoTimeWasLeftAreNamed() throws {
   var printing = PrintingStacks(lines: [11: .max])
   let turns = try askedInTurn(
-    [11, 12, 13], within: .milliseconds(200), silentFor: .seconds(60),
+    [11, 12, 13], within: .seconds(60), silentFor: .seconds(60),
+    clock: clock(goingOnBy: .seconds(10)),
     ask: { process in
       printing.ask(process)
       return true

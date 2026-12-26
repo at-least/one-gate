@@ -9,7 +9,7 @@ package struct OpenedFolder: ~Copyable {
   private let path: String
 
   package init(at path: String) throws(NotRead) {
-    let descriptor = unsafe open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    let descriptor = unsafe openUninterrupted(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard descriptor >= 0 else { throw NotRead(path: path, answering: errno) }
     self.init(descriptor, at: path)
   }
@@ -94,7 +94,7 @@ package struct OpenedFolder: ~Copyable {
 
   /// A descriptor of what stands there, nil where that did not open as it is not of the `kind`.
   private func opened(_ name: Name, _ flags: Int32, as kind: Kind) throws(NotRead) -> Int32? {
-    let opened = unsafe openat(
+    let opened = unsafe openatUninterrupted(
       descriptor, name.bytes, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | flags)
     if opened >= 0 { return opened }
     let error = errno

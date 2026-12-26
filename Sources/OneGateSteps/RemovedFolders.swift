@@ -62,7 +62,7 @@ func removeFolder(
   beforeTheFirst: @escaping () -> Void = {}, whichRead: (_ names: Int) -> Void = { _ in }
 ) throws -> Bool {
   let holding = folderHolding(folder)
-  let parent = unsafe open(holding, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+  let parent = unsafe openUninterrupted(holding, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
   guard parent >= 0 else {
     if errno == ENOENT { return true }
     throw Refused("\(holding), which holds it, cannot be opened: \(systemsWords())")
@@ -239,14 +239,14 @@ struct LeftByARemoval {
 private func mount(of descriptor: Int32) throws -> UInt64 {
   #if os(Linux)
     let file = "/proc/self/fdinfo/\(descriptor)"
-    let information = unsafe open(file, O_RDONLY | O_CLOEXEC)
+    let information = unsafe openUninterrupted(file, O_RDONLY | O_CLOEXEC)
     guard information >= 0 else {
       throw Refused("\(file), which tells its mount, cannot be opened: \(systemsWords())")
     }
     defer { close(information) }
     // pos, flags, mnt_id and ino, a line each
     var bytes = [UInt8](repeating: 0, count: 512)
-    let length = unsafe read(information, &bytes, bytes.count)
+    let length = unsafe readUninterrupted(information, &bytes, bytes.count)
     let said = String(decoding: bytes.prefix(max(length, 0)), as: UTF8.self)
     guard let line = said.split(separator: "\n").first(where: { $0.hasPrefix("mnt_id:") }),
       let number = UInt64(line.dropFirst("mnt_id:".count).trimmingCharacters(in: .whitespaces))
@@ -307,7 +307,7 @@ func eachName(closing own: Int32, _ look: (_ name: [CChar]) -> Bool) throws {
 
   /// By a description of its own, which begins at the first name.
   init(inFolderOf descriptor: Int32) throws {
-    let own = unsafe openat(descriptor, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    let own = unsafe openatUninterrupted(descriptor, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
     guard own >= 0 else { throw DeniedByTheSystem.orRefused("it cannot be opened: ") }
     try self.init(closing: own)
   }
@@ -652,7 +652,7 @@ struct Removal {
     let another = Refused("another took its place as it was to be removed")
     #if os(Linux)
       // its place alone is opened by its name, which asks for no right to it, and the rest goes by that descriptor
-      let place = unsafe openat(
+      let place = unsafe openatUninterrupted(
         parent, name, openedForItsPlaceAlone | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
       guard place >= 0 else {
         if errno == ENOENT { return .none }
@@ -664,16 +664,16 @@ struct Removal {
       let path = "/proc/self/fd/\(place)"
       // where it may not, what cannot be removed out of it then says so
       if rightsAreGivenBack { unsafe chmod(path, 0o700) }
-      let folder = unsafe open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+      let folder = unsafe openUninterrupted(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
       guard folder >= 0 else { throw DeniedByTheSystem.orRefused() }
       return .folder(folder)
     #else
       guard UInt64(bitPattern: Int64(its.st_dev)) == mount else { return .aMount }
       let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
-      var folder = unsafe openat(parent, name, flags)
+      var folder = unsafe openatUninterrupted(parent, name, flags)
       if folder < 0, errno == EACCES, givesRightsBack {
         try giveRightsBack(name, its, in: parent)
-        folder = unsafe openat(parent, name, flags)
+        folder = unsafe openatUninterrupted(parent, name, flags)
       }
       guard folder >= 0 else {
         let code = errno
@@ -704,7 +704,7 @@ struct Removal {
     /// user's that is moved to the name between the two is given these rights in its place, and is not removed, as
     /// `opened` compares what it opens again.
     private func giveRightsBack(_ name: [CChar], _ its: stat, in parent: Int32) throws {
-      let searched = unsafe openat(
+      let searched = unsafe openatUninterrupted(
         parent, name, openedToBeSearchedAlone | O_NOFOLLOW | O_CLOEXEC)
       if searched >= 0 {
         defer { close(searched) }
@@ -730,7 +730,8 @@ struct Removal {
   /// Whether another file or folder is mounted under that name; false where nothing has that name any more.
   private func isAMount(_ name: [CChar], in parent: Int32) throws -> Bool {
     #if os(Linux)
-      let place = unsafe openat(parent, name, openedForItsPlaceAlone | O_NOFOLLOW | O_CLOEXEC)
+      let place = unsafe openatUninterrupted(
+        parent, name, openedForItsPlaceAlone | O_NOFOLLOW | O_CLOEXEC)
       guard place >= 0 else {
         if errno == ENOENT { return false }
         throw Refused("it cannot be opened: \(systemsWords())")

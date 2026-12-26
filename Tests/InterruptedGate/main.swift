@@ -76,7 +76,7 @@ if place == "holds-lock" {
   // holds the lock named, says so in the file given by its own process's number, and ends; where a second file is given,
   // once that is there, or fifteen minutes later, so that none is left of a test that failed
   let words = CommandLine.arguments.dropFirst(2)
-  exitOnError { try holdTheGateLock(named: words.first ?? "", givingWay: false) }
+  exitOnError { try holdTheGateLock(named: words.first ?? "", givingWay: false, say: say) }
   exitOnError {
     try Data("\(getpid())".utf8).write(
       to: URL(fileURLWithPath: words.dropFirst().first ?? ""), options: .atomic)
@@ -93,7 +93,7 @@ if place == "takes-its-turn" {
   // waits for the lock named, and adds the word after it as a line to the file after that while it holds the lock
   let words = Array(CommandLine.arguments.dropFirst(2))
   exitOnError {
-    try holdTheGateLock(named: words[0], givingWay: false)
+    try holdTheGateLock(named: words[0], givingWay: false, say: say)
     try append(words[1], to: words[2])
   }
   exit(0)
@@ -123,7 +123,7 @@ if place == "waits-for-lock" {
       unsafe sigemptyset(&held)
       unsafe sigaddset(&held, SIGTERM)
       unsafe pthread_sigmask(SIG_BLOCK, &held, nil)
-      exitOnError { try holdTheGateLock(named: name, givingWay: false) }
+      exitOnError { try holdTheGateLock(named: name, givingWay: false, say: say) }
       return 0
     })
 }
@@ -170,7 +170,7 @@ if place == "gives-way" {
       try run(["sleep", "900"], output: .ofThisProcess, errors: .ofThisProcess)
     }
   }
-  exitOnError { try holdTheGateLock(named: words.first ?? "", givingWay: true) }
+  exitOnError { try holdTheGateLock(named: words.first ?? "", givingWay: true, say: say) }
   exit(runGate([part], repository: FileManager.default.currentDirectoryPath, run: .all))
 }
 if place == "due" {
@@ -301,7 +301,7 @@ if place == "steps-on-simulators" {
   let repository = FileManager.default.currentDirectoryPath
   let parts = exitOnError {
     if let lock = words.dropFirst().first {
-      try holdTheGateLock(named: lock, givingWay: true)
+      try holdTheGateLock(named: lock, givingWay: true, say: say)
     }
     return try descriptionOfTheGate(in: repository, asked: ["test"])
       .gateParts(simulators: simulators(heldIn: words[0]))

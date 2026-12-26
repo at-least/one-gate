@@ -28,7 +28,7 @@ func tracer(inStatus text: String) throws -> Int32? {
 /// What traces this process, nil where nothing does, and on macOS, which has no strace.
 package func tracerOfThisProcess() throws -> Tracer? {
   #if os(Linux)
-    let status = try String(contentsOfFile: "/proc/self/status", encoding: .utf8)
+    let status = try textOfAll(ofFile: "/proc/self/status")
     return try tracer(inStatus: status).map { process in
       // that it traces this one is known all the same, and its description says that the name was not read
       let name = try? textInUTF8(ofFile: "/proc/\(process)/comm")

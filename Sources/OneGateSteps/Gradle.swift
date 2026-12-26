@@ -200,7 +200,8 @@ func writeStandardFiles(namedIn words: [String]) throws {
   ]
   for (file, text) in files
   where words.contains(file) || (file == detektFile && words.contains(initScriptFile)) {
-    if FileManager.default.contents(atPath: file) == Data(text.utf8) { continue }
+    // one that is not read is written anew, as one that holds another text is
+    if (try? bytes(ofFile: file)) == Data(text.utf8) { continue }
     try FileManager.default.createDirectory(
       atPath: standardFolder, withIntermediateDirectories: true)
     try Data(text.utf8).write(to: URL(fileURLWithPath: file), options: .atomic)

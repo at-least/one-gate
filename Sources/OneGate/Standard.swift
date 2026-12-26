@@ -759,8 +759,9 @@ package func rewriteToTheStandard(
   let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen)
   let kotlin = try kotlinWrittenByHand(repository: repository, frozen: frozen)
   let web = try scriptsAndStylesheets(repository: repository, frozen: frozen)
+  // none of a file that is not read, which the layout of its own language tells: the others are laid out all the same
   func held(_ file: String) -> HashOfBytes? {
-    FileManager.default.contents(atPath: "\(repository)/\(file)").map { HashOfBytes($0) }
+    (try? bytes(ofFile: "\(repository)/\(file)")).map { HashOfBytes($0) }
   }
   // by their paths, as both lists ask each file for its first line; one of a language above is told by its own layout
   var notKnownToBeScripts: [String: NotRead] = [:]
@@ -909,11 +910,11 @@ private func layOutSwift(
     try refuseAnIgnoreFileOfSwiftFormats(above: repository, copies)
     func text(ofCopy file: String) throws -> String {
       String(
-        decoding: try Data(contentsOf: URL(fileURLWithPath: "\(copies)/\(file)")), as: UTF8.self)
+        decoding: try bytes(ofFile: "\(copies)/\(file)"), as: UTF8.self)
     }
     let marked = try atOnce(files) { file -> (file: String, stops: StopsWritten)? in
       let copy = URL(fileURLWithPath: "\(copies)/\(file)")
-      guard let text = String(data: try Data(contentsOf: copy), encoding: .utf8),
+      guard let text = try textInUTF8(ofFile: "\(copies)/\(file)"),
         let (marked, stops) = withStopsThatSayWhy(text)
       else { return nil }
       try Data(marked.utf8).write(to: copy)
@@ -1101,7 +1102,7 @@ private func firstFileForIOS(_ targets: [[String: Any]], package: String) throws
   where ["regular", "executable"].contains(target["type"] as? String ?? "") {
     let files = try swiftFiles(of: target, package: package)
     let isForIOS = try atOnce(files) { file in
-      try String(contentsOfFile: "\(package)/\(file)", encoding: .utf8)
+      try textOfAll(ofFile: "\(package)/\(file)")
         .split(whereSeparator: \.isNewline).contains {
           $0.contains(/^\s*(?:#(?:if|elseif)\s.*\bos\(iOS\)|(?:\w+\s+)?import\s+UIKit\b)/)
         }

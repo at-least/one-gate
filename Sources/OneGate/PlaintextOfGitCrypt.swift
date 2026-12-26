@@ -331,7 +331,7 @@ private struct LookForPlaintext {
   ) throws -> Data {
     let path = "\(scratch)/printed"
     try print(words, in: folder, reading: input, to: path, environment: environment)
-    return try Data(contentsOf: URL(fileURLWithPath: path))
+    return try bytes(ofFile: path)
   }
 
   /// By a git in the repository, where no other folder is given.

@@ -5,6 +5,11 @@ import Testing
 @testable import OneGate
 @testable import OneGateSteps
 
+/// How many tests of each target the list is read to hold.
+private func testsByTarget(_ list: String) -> [String: Int] {
+  Dictionary(listedSwiftTests(in: list).map { ($0.target, 1) }, uniquingKeysWith: +)
+}
+
 @Test func swiftTestListsTestsAreCountedByTarget() {
   let list = """
     Building for debugging...
@@ -13,7 +18,7 @@ import Testing
     OtherTests.one(name:)
     warning: some line with spaces()
     """
-  #expect(swiftTestsByTarget(list: list) == ["OneGateTests": 2, "OtherTests": 1])
+  #expect(testsByTarget(list) == ["OneGateTests": 2, "OtherTests": 1])
 }
 
 @Test func aTestNamedWithARawIdentifierIsCounted() {
@@ -23,7 +28,7 @@ import Testing
     ATests.`a test with spaces`()
     ATests.plain()
     """
-  #expect(swiftTestsByTarget(list: list) == ["ATests": 3])
+  #expect(testsByTarget(list) == ["ATests": 3])
 }
 
 @Test func aLineThatIsNotATestsDeclarationIsNotCounted() {
@@ -34,7 +39,7 @@ import Testing
     OneGateTests.aTreeThatPassed
     some helper()
     """
-  #expect(swiftTestsByTarget(list: list) == [:])
+  #expect(testsByTarget(list) == [:])
 }
 
 @Test func aTestNamedWithItsFileIsCounted() {
@@ -45,7 +50,7 @@ import Testing
     VerifyTests.noDataIsNeverAPass()/VerifyTests.swift:132:2
     VerifyTests.noDataIsNeverAPass()/Verify.swift
     """
-  #expect(swiftTestsByTarget(list: list) == ["AcceptanceTests": 2, "VerifyTests": 1])
+  #expect(testsByTarget(list) == ["AcceptanceTests": 2, "VerifyTests": 1])
 }
 
 @Test func theTestsStartedAndNotEndedAreNamedInTheOrderTheyStarted() {
@@ -160,7 +165,7 @@ import Testing
     DemoTests.check(x:)/A.swift:2:2
     DemoTests.check(x:)/B.swift:2:2
     """
-  #expect(swiftTestsByTarget(list: list) == ["DemoTests": 2])
+  #expect(testsByTarget(list) == ["DemoTests": 2])
 }
 
 @Test func aSuiteWhoseDisplayNameHasPunctuationBeforeTestIsNoTestLine() {

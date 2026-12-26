@@ -168,7 +168,7 @@ func starter(of process: Int32, toldIn proc: String = "/proc") throws -> Int32? 
     let file = "\(proc)/\(process)/stat"
     let told: String
     do {
-      told = String(decoding: try Data(contentsOf: URL(fileURLWithPath: file)), as: UTF8.self)
+      told = String(decoding: try bytes(ofFile: file), as: UTF8.self)
     } catch {
       // /proc has no file of one that has ended, or answers ESRCH where it ended since the file was opened; and one mounted
       // with hidepid gives none of another user's

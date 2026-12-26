@@ -17,7 +17,7 @@ package func readsNamed(repository root: String) throws -> [String] {
   let file = "\(root)/\(containerFile)"
   guard FileManager.default.fileExists(atPath: file) else { return [] }
   let start = "LABEL \(labelOfReads)="
-  let paths = try String(contentsOfFile: file, encoding: .utf8).split(whereSeparator: \.isNewline)
+  let paths = try textOfAll(ofFile: file).split(whereSeparator: \.isNewline)
     .map { $0.trimmingCharacters(in: .whitespaces) }
     .filter { $0.hasPrefix(start) }
     .flatMap { line in

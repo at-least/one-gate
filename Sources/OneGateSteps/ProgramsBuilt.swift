@@ -130,7 +130,7 @@ struct IdentifiersOfAProgram: Equatable {
 /// They are read as <mach-o/loader.h> and <mach-o/fat.h> have them, and not asked of dwarfdump, so that no answer is
 /// waited for, and each file is told apart from one that it says nothing of.
 func identifiers(ofTheProgram file: String) throws -> IdentifiersOfAProgram? {
-  let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
+  let handle = try fileHandle(toRead: file)
   defer { try? handle.close() }
   func bytes(_ count: Int, at offset: UInt64) throws -> [UInt8]? {
     try handle.seek(toOffset: offset)

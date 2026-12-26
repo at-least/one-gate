@@ -239,16 +239,18 @@ struct TurnsOfStacks: Equatable {
 /// Asks each of `processes` for its stacks once the one before has printed its own, as all print into one file and Swift
 /// names no process there: those of two at once would be mixed. The next one's turn comes too where nothing is seen of
 /// the one before for as long as `silent`, as Swift may be told to print none; and none is asked once `all` is over, which
-/// is the time of all of them. `ask` answers whether the process is there to be asked.
+/// is the time of all of them. That one was silent, or its time is over, is said by a look alone that began after it and
+/// saw nothing new: the system may hold this thread for longer than either while the process prints. `ask` answers whether
+/// the process is there to be asked. Both times go by `clock`.
 func askedInTurn(
-  _ processes: [Int32], within all: Duration, silentFor silent: Duration, ask: (Int32) -> Bool,
-  look: () throws -> LookAtStacks
+  _ processes: [Int32], within all: Duration, silentFor silent: Duration, clock: ClockOfBounds,
+  ask: (Int32) -> Bool, look: () throws -> LookAtStacks
 ) throws -> TurnsOfStacks {
-  let began = ContinuousClock.now
+  let began = clock()
   var turns = TurnsOfStacks()
   var ends = 0
   for (at, process) in processes.enumerated() {
-    guard ContinuousClock.now - began < all else {
+    guard clock() - began < all else {
       turns.notAsked = Array(processes[at...])
       break
     }
@@ -256,13 +258,14 @@ func askedInTurn(
     turns.asked += 1
     // the program that prints them is started a moment after the signal, and that of a small one may be over between
     // two looks, so what it printed is looked at too
-    var lastSeen = ContinuousClock.now
+    var lastSeen = clock()
     var notRead: ProcessesNotNamed?
-    looks: while ContinuousClock.now - began < all, ContinuousClock.now - lastSeen < silent {
+    looks: while true {
+      let lookedAt = clock()
       let seen = try look()
-      if seen.ends > ends { (ends, lastSeen) = (seen.ends, .now) }
+      if seen.ends > ends { (ends, lastSeen) = (seen.ends, clock()) }
       switch seen.printing {
-      case .goesOn: (notRead, lastSeen) = (nil, .now)
+      case .goesOn: (notRead, lastSeen) = (nil, clock())
       case .none:
         notRead = nil
         if ends >= turns.asked { break looks }
@@ -270,6 +273,7 @@ func askedInTurn(
         // looked for again, as they are printed all the same and the next look may read the processes
         notRead = why
       }
+      if lookedAt - began >= all || lookedAt - lastSeen >= silent { break }
       usleep(20_000)
     }
     if let notRead { turns.notRead = notRead }
@@ -286,7 +290,7 @@ func askedInTurn(
   ) throws -> TurnsOfStacks {
     var ends = EndsOfStacks(in: output, from: askedAt)
     return try askedInTurn(
-      tests, within: .seconds(secondsForTheStacks), silentFor: .seconds(2),
+      tests, within: .seconds(secondsForTheStacks), silentFor: .seconds(2), clock: { .now },
       ask: { kill($0, SIGQUIT) == 0 },
       look: {
         try refuseIfInterrupted()

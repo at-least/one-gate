@@ -38,12 +38,12 @@ struct CrashReport {
   init?(readFrom path: String) throws {
     let text: Data
     do {
-      let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+      let file = try fileHandle(toRead: path)
       defer { try? file.close() }
       text = try file.read(upToCount: bytesOfAReportRead + 1) ?? Data()
     } catch {
       if !FileManager.default.fileExists(atPath: path) { return nil }
-      throw Refused("\(path) cannot be read: \(error)")
+      throw Refused("\(path) cannot be read: \(systemsWords(of: error))")
     }
     do {
       if text.count > bytesOfAReportRead {

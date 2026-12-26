@@ -340,7 +340,8 @@ extension DescriptionReader {
     for (index, path) in set.enumerated() {
       for (other, holding) in set.enumerated()
       where other != index && isInside(path, folder: holding) {
-        if path == holding, other > index { continue }
+        // two that are one, a / behind either or not, are told once
+        if isInside(holding, folder: path), other > index { continue }
         refuse(
           own.line(of: .sourceSets),
           "\(own.what) names \"\(path)\" in a set that holds \"\(holding)\" too, so detekt would read it twice: take \"\(path)\" out"
@@ -448,11 +449,20 @@ extension DescriptionReader {
     }
     let lines = DescribedLines(
       pattern: pattern, among: among, endings: texts(.endings, of: own) ?? [], except: except)
-    if !among.isEmpty, !files.contains(where: lines.reads) {
+    // a place where no file stands is refused above, and with no "endings" each other gives one
+    let there = files.filter { file in
+      among.contains { $0 == everywhere || isInside(file, folder: $0) }
+    }
+    if !there.isEmpty, !there.contains(where: lines.reads) {
+      let endings = Set(there.map { ($0 as NSString).pathExtension }.filter { !$0.isEmpty })
+        .sorted().prefix(5).map { ".\($0)" }
       refuse(
         own.line(of: .endings),
-        "\(own.what) reads no file: none of \(quoted(among)) has a name that ends in \(quoted(lines.endings))"
-      )
+        "\(own.what) reads no file: none of \(quoted(among)) has a name that ends in \(quoted(lines.endings)): "
+          + (endings.isEmpty
+            ? ""
+            : "write how the names of those it is to read end, as \(quoted(endings)) there, or ")
+          + "delete \"\(DescriptionKey.endings.rawValue)\" to read them all")
     }
     return lines
   }

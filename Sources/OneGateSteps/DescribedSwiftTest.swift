@@ -319,14 +319,13 @@ extension SwiftPackageRead {
       DescribedPackage.self,
       from: Data(try answerOfSwiftPackage(["describe", "--type", "json"], in: path).utf8))
     // which plugins a target uses is in the manifest's own dump alone
-    let dumped = try JSONDecoder().decode(
-      DumpedPackage.self,
-      from: Data(try answerOfSwiftPackage(["dump-package"], in: path).utf8))
+    let plugins = try pluginsOfTargets(
+      dumped: Data(try answerOfSwiftPackage(["dump-package"], in: path).utf8), of: folder)
     let targets = described.targets.map { target in
       Target(
         name: target.name, c99name: target.c99name, type: target.type, path: target.path,
         uses: (target.targetDependencies ?? [])
-          + (dumped.targets.first { $0.name == target.name }?.plugins ?? []))
+          + (plugins[target.name] ?? []))
     }
     var beside: [SwiftPackageRead] = []
     for dependency in described.dependencies ?? [] {
@@ -373,29 +372,47 @@ private struct DescribedPackage: Decodable {
   let dependencies: [Dependency]?
 }
 
-/// As `swift package dump-package` writes it, the keys read here alone.
-private struct DumpedPackage: Decodable {
-  package struct Target: Decodable {
-    let name: String
-    let pluginUsages: [[String: Named]]?
-
-    var plugins: [String] { (pluginUsages ?? []).flatMap(\.values).compactMap(\.name) }
+/// The plugins each target of the package in `folder` uses, by the target's name, as `swift package dump-package` writes
+/// them: {"plugin": ["Lint", null]}, the package of the plugin in the null's place where it is another's. SwiftPM has no
+/// form without a name, so one that is not read is refused: taken for no plugin, its sources would be left out of what the
+/// tests are built from, and a change of them would run nothing.
+func pluginsOfTargets(dumped: Data, of folder: String) throws -> [String: [String]] {
+  let whole = try JSONSerialization.jsonObject(with: dumped)
+  let wanted =
+    "OneGate reads what a step's tests are built from there, and knows the plugins of a target as "
+    + #"{"plugin": ["<its name>", <its package, or null>]} alone"#
+  func refused(_ found: Any?, at place: String) throws -> Refused {
+    let text = try found.map {
+      String(
+        decoding: try JSONSerialization.data(
+          withJSONObject: $0, options: [.fragmentsAllowed, .sortedKeys]), as: UTF8.self)
+    }
+    return Refused(
+      "swift package dump-package in the package \(folder) wrote \(text ?? "nothing") as \(place): \(wanted). No text to "
+        + "write in the Package.swift is known: look at what this Swift writes there, and have OneGate read it"
+    )
   }
-
-  /// A usage's value is a list that begins with the plugin's name: ["Lint", null].
-  struct Named: Decodable {
-    let name: String?
-
-    init(from decoder: any Decoder) throws {
-      guard var list = try? decoder.unkeyedContainer() else {
-        name = nil
-        return
-      }
-      name = try? list.decode(String.self)
+  let list = (whole as? [String: Any])?["targets"]
+  guard let targets = list as? [[String: Any]] else {
+    throw try refused(list, at: "its targets")
+  }
+  var plugins: [String: [String]] = [:]
+  for target in targets {
+    guard let name = target["name"] as? String else {
+      throw try refused(target["name"], at: "the name of a target")
+    }
+    guard let used = target["pluginUsages"], !(used is NSNull) else { continue }
+    guard let usages = used as? [Any] else {
+      throw try refused(used, at: "the pluginUsages of the target \(name)")
+    }
+    plugins[name] = try usages.map { usage in
+      guard let form = usage as? [String: Any], form.count == 1,
+        let plugin = (form["plugin"] as? [Any])?.first as? String
+      else { throw try refused(usage, at: "a plugin of the target \(name)") }
+      return plugin
     }
   }
-
-  package let targets: [Target]
+  return plugins
 }
 
 /// The word of `one-gate test --step` before the text that the names of the tests to run hold.

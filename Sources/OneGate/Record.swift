@@ -606,7 +606,7 @@ func add(_ line: String, toRecord file: String) throws {
 /// The lines of a tree's record, none where it has none: what each run that passed added at its end.
 func linesOfARecord(_ record: String) throws -> [String] {
   guard FileManager.default.fileExists(atPath: record) else { return [] }
-  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").map(String.init)
+  return try textOfAll(ofFile: record).split(separator: "\n").map(String.init)
 }
 
 func recordHolds(_ record: String, entry: String) throws -> Bool {
@@ -696,7 +696,7 @@ private func recordedPass(
 func createIfMissing(_ path: String) throws {
   try FileManager.default.createDirectory(
     at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
-  let descriptor = unsafe open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0o644)
+  let descriptor = unsafe openUninterrupted(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0o644)
   guard descriptor >= 0 else {
     throw Refused("cannot open \(path): \(systemsWords())")
   }
