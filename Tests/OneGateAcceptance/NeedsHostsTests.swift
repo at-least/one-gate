@@ -120,4 +120,27 @@ import Testing
       #expect(try reviewed.lines(of: "read").count == 1, "\(mended.text)")
     }
   }
+
+  /// The default branch has opened the host that the reviewer needs, and the range begins where it was closed: it is reviewed with
+  /// that host open, and with the other one closed that was taken out beside it.
+  @Test func aRangeThatBeginsWhereANeededHostIsClosedIsReviewedOnceMainHasOpenedIt() throws {
+    let closesBoth = describedGate(notReviewing: [], closing: [needed, "b.example"])
+    try withAReviewedRepository(["README.md": "kite\n", "one-gate.json": closesBoth]) { reviewed in
+      try #require(try reviewed.review("range").end == .exited(0))
+      let begins = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+      try reviewed.needTheHost()
+      _ = try reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: [])], "The hosts are open")
+      let (end, text) = try reviewed.review(
+        "range", by: "cp \"$hosts\" \"$home/hosts\"; \(nothingFound)")
+      #expect(end == .exited(0), "\(text)")
+      let hosts = try reviewed.lines(of: "hosts")
+      #expect(hosts.last == ":: b.example b.example.", "\(hosts)\n\(text)")
+      #expect(!hosts.contains { $0.contains(needed) }, "\(hosts)\n\(text)")
+      #expect(
+        text.contains(
+          "closed them where the range begins, at \(begins.prefix(12)), are the hosts \(needed), "),
+        "\(text)")
+    }
+  }
 #endif

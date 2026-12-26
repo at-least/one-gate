@@ -416,6 +416,31 @@ private func withARange(
   }
 }
 
+/// A host that the reviewer needs is closed by the default branch's list alone, or a list that was mended would keep each range that
+/// begins before that from its review for good. Every other host stays closed by both.
+@Test(arguments: [
+  (needs: ["a.example"], closed: ["c.example", "b.example"], opened: "a.example"),
+  (["a.example", "b.example"], ["c.example"], "a.example, b.example"),
+  ([], ["c.example", "a.example", "b.example"], nil),
+])
+func aNeededHostThatWasClosedWhereTheRangeBeginsIsOpen(
+  needs: [String], closed: [String], opened: String?
+) throws {
+  try withARange(
+    from: description(closing: "[\"a.example\", \"b.example\"]"),
+    to: description(closing: "[\"c.example\"]")
+  ) { clone, folder, begins in
+    let said = Said()
+    let its = try closedHosts(
+      of: clone, to: reviewer(needing: needs), beginsAfter: [begins],
+      machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order", say: said.say)
+    #expect(its?.hosts == closed)
+    let line =
+      "closed them where the range begins, at \(begins.prefix(12)), are the hosts \(opened ?? ""), as fake cannot work without them"
+    #expect(said.text.contains(line) == (opened != nil), "\(said.text)")
+  }
+}
+
 /// The lists of a range's two ends together may be longer than one may be: the prompt, one word of a command, names no more
 /// than one list holds, and the sandbox's file has each.
 @Test func thePromptNamesNoMoreHostsThanOneListHolds() throws {

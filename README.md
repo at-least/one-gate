@@ -510,7 +510,8 @@ is `true` is left out where it is not so.
   - The list is read at origin's default branch as it is when the review begins, not at the commit under review, which
     could take a host out for its own review. A range is of that branch's own commits, so the hosts listed where it begins
     are closed to its review too: a commit that takes one out opens it from the next range on, and to a plan and a part at
-    once. A list written wrong where a range begins closes none, which the run says, as no later commit could mend it.
+    once. Of a host that the reviewer itself needs (`needs-hosts`, below) the branch's list as it is now decides alone, and the
+    run says that it was closed where the range begins and is open now. A list written wrong where a range begins closes none, which the run says, as no later commit could mend it.
     Each run says in one line which branch and commit the list was read at, where it closes no host too. While that
     branch's `one-gate.json` is no JSON, or its list is written wrong, no review of the repository begins: it ends as one
     for which no reviewer was started, is noted nowhere, as what was to be reviewed has no fault, and is made once the

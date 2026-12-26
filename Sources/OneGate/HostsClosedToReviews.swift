@@ -59,8 +59,10 @@ func reviewersWithAHostClosed(_ reviewers: [Reviewer], in clone: String) throws 
 /// The hosts that `clone`'s repository closes to its reviews, for a review by `reviewer` that is about to begin there, once origin
 /// was fetched: nil where it closes none. Which list was read is said either way, by its branch and commit. It is that of origin's
 /// default branch as it is now, and for a range those of the commits that it `beginsAfter` too, as that branch holds each commit
-/// of a range: so none of them frees itself by the entry that it takes out, which stands until the next range. The commit under
-/// review is asked for none.
+/// of a range: so none of them frees itself by the entry that it takes out, which stands until the next range. Of a host that the
+/// reviewer needs itself the default branch's list as it is now decides alone, and it is said where one was closed at the
+/// beginning: without it no review of that range could be made, and a list that was mended would keep it so for good. The commit
+/// under review is asked for none.
 ///
 /// Refused, so that no review begins, where the branch closes a host that the reviewer needs itself (`whyClosedTo`); where the
 /// branch's file is no JSON or its list is written wrong, as that is a fault of the
@@ -84,12 +86,18 @@ func closedHosts(
         + "does not say: \(wrong)\nmend it on that branch and push it, then run the command again")
   }
   if let why = whyClosedTo(reviewer, hosts, readAt: readAt) { throw Refused(why) }
+  /// Whether the default branch has opened a host since the range began that the reviewer needs.
+  func isOpenedSince(_ host: String) -> Bool {
+    !hosts.contains(host) && reviewer.agent?.needsHosts.contains(host) == true
+  }
+  var opened: [String] = []
   var readWhereItBegins: [String] = []
   for commit in beginsAfter {
     let begins = "\(commit.prefix(12)), where the range begins"
     switch try hostsListed(at: commit, called: begins, in: clone) {
     case .success(let listed):
-      hosts += listed.filter { !hosts.contains($0) }
+      opened += listed.filter { isOpenedSince($0) && !opened.contains($0) }
+      hosts += listed.filter { !hosts.contains($0) && !isOpenedSince($0) }
       readWhereItBegins.append(commit)
     case .failure(let wrong):
       say(
@@ -99,11 +107,20 @@ func closedHosts(
     }
   }
   let begins = readWhereItBegins.map { String($0.prefix(12)) }.joined(separator: ", ")
+  if !opened.isEmpty {
+    say(
+      .passed(
+        "one-gate review: open to this review, though \(descriptionFile) closed them where the range begins, at \(begins), are the hosts "
+          + "\(opened.joined(separator: ", ")), as \(reviewer.name) cannot work without them, by \"\(Reviewer.needsHosts)\" of its "
+          + "entry in the machine's file, and \(readAt) closes them no more"))
+  }
   guard !hosts.isEmpty else {
     say(
       .passed(
         "one-gate review: no host is closed to this review, as none is listed in \(descriptionFile) of \(readAt)"
-          + (begins.isEmpty ? "" : ", nor where the range begins, at \(begins)")))
+          + (begins.isEmpty
+            ? "" : ", nor \(opened.isEmpty ? "" : "another ")where the range begins, at \(begins)"))
+    )
     return nil
   }
   func ofTheMachine(_ path: String) throws -> Data? {
