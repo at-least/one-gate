@@ -131,7 +131,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: at-least/one-gate
-          ref: v0.54.0
+          ref: v0.55.0
           path: one-gate-source
       - name: the machine is made ready
         run: |

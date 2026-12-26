@@ -1606,10 +1606,10 @@ on Linux, as a whole run copies it into its container and Swift 6.4's default bu
 Foundation there):
 
 ```sh
-git clone --quiet --depth 1 --branch v0.54.0 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.54.0
-swift build --package-path ~/.cache/one-gate/source-0.54.0 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.55.0 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.55.0
+swift build --package-path ~/.cache/one-gate/source-0.55.0 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/one-gate/source-0.54.0/.build/release/one-gate ~/.local/bin/one-gate
+install ~/.cache/one-gate/source-0.55.0/.build/release/one-gate ~/.local/bin/one-gate
 ```
 
 Whatever starts `one-gate` has to find it: your shell, a git hook, a timer. Where `command -v one-gate` prints nothing in
