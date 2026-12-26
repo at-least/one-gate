@@ -197,7 +197,7 @@ extension Reviewer {
           ofTheHost: host, after: Array(needsHosts[..<index]),
           example: "\"\(Self.needsHosts)\": [\"api.example.com\"]")
         if let wrong {
-          throw Refused("\(which) names in its \(Self.needsHosts) \"\(host)\"\(wrong)")
+          throw Refused("\(which) names in its \(Self.needsHosts) \(wrong)")
         }
       }
       madeBy = .agent(

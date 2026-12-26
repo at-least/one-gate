@@ -70,13 +70,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "b6977f556ed92ba20cc853d590877448b2342f13e30f9b1b2a335862d73438b7"
+package let hashOfWhatRunsAStep = "b4161bbb0310cbf835822263a2f113dfb7966602c0951e95e8b7b3691140403e"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "b6977f55: "
+  "b4161bbb: "
   + "a line that waits for room at an output waits by select and not by poll, which on macOS tells nothing of the end of a pipe with a name: a run whose reader was gone waited there without end, and goes on as one with a pipe of no name does, so no step that passed is run or judged otherwise; "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
@@ -152,4 +152,5 @@ package let whyNoOtherCountIsRaised =
   + "the names of a folder that another program fills may be gone through one by one too, with none held, which the reading of a review's answer alone does: no step does; "
   + "an opening or a read of a file or a folder that a signal interrupts is made again after a signal that asks the run to end too, and that of a pipe or a device alone is given up then: it is the cleanup that reads so, and no step is judged by it; "
   + "what is wrong with the name of a host in a list is asked by the machine's file of the reviews too, which is written in other words than one-gate.json: of this one the same lists are refused in the same words, and no step reads either; "
-  + "the library that starts programs is of its next version: whether a refused start's program ran is a value of the refusal, which was found here from two others and is the same; a program that a gate starts keeps the gate's score for the kernel's choice out of memory where that is 900 or more, where it was given 900, and no step is judged by that score; a look at the processes of a program ends where their parents go round in a circle, where it went on without end; and a refusal names what is mended in the code of a call as such, in other words for what is refused as before"
+  + "the library that starts programs is of its next version: whether a refused start's program ran is a value of the refusal, which was found here from two others and is the same; a program that a gate starts keeps the gate's score for the kernel's choice out of memory where that is 900 or more, where it was given 900, and no step is judged by that score; a look at the processes of a program ends where their parents go round in a circle, where it went on without end; and a refusal names what is mended in the code of a call as such, in other words for what is refused as before; "
+  + "a host in a list of one-gate.json whose text is longer than any address of one is refused by its length and not looked at: such an entry was refused before too, in other words"

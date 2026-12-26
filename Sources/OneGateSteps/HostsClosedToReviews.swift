@@ -4,6 +4,11 @@ package import Foundation
 /// command, which Linux takes up to 128 KiB of, and so many names of the greatest length are a fifth of that.
 package let hostsClosedToReviewsAtMost = 100
 
+/// The most bytes of an entry that is looked at as a host's name: DNS takes 253, and an address that is written in its place has
+/// room for its scheme, port and path, so that its host is told as the text to write. What is longer is
+/// nobody's name, and to look at a text of many combining marks takes a time that grows with the square of its length.
+private let bytesOfAHostAtMost = 2000
+
 /// The hosts that no review of a repository may reach by their names, `"hosts-closed-to-reviews"` of its `one-gate.json`, read
 /// from `text`, that file, alone: whatever else is wrong with it is the gate's to refuse, and holds no review back. Refused
 /// where the text is no JSON or no object, or the list is written wrong, each mistake with its line. None where the file has
@@ -47,7 +52,7 @@ extension DescriptionReader {
         continue
       }
       if let wrong = whatIsWrong(ofTheHost: host, after: hosts, example: key.example) {
-        refuse(value.line, "\"\(key.rawValue)\" of \(file.what) names \"\(host)\"\(wrong)")
+        refuse(value.line, "\"\(key.rawValue)\" of \(file.what) names \(wrong)")
       } else {
         hosts.append(host)
       }
@@ -56,14 +61,22 @@ extension DescriptionReader {
   }
 }
 
-/// What is wrong with `written` as the name of one host in a list that has those `before` it, with the text to write, to be said
-/// after the name; nil where nothing is. `example` is the key of that list as it is written. So a list has a host by one
+/// What is wrong with `written` as the name of one host in a list that has those `before` it, beginning with that name and with
+/// the text to write; nil where nothing is. One that is too long is told by its length and not by its text. `example` is the key of that list as it is written. So a list has a host by one
 /// spelling alone, in small letters with no dot at its end, and two lists name the same host where the texts are the same.
 package func whatIsWrong(ofTheHost written: String, after before: [String], example: String)
   -> String?
 {
-  if let wrong = whatIsWrong(ofTheHost: written, example: example) { return ", \(wrong)" }
-  return before.contains(written) ? " twice: delete one" : nil
+  let bytes = written.utf8.count
+  guard bytes <= bytesOfAHostAtMost else {
+    return
+      "a host by a text of \(bytes) bytes, which is too long: write its name as DNS has it, which takes 253 at the most, as "
+      + example
+  }
+  if let wrong = whatIsWrong(ofTheHost: written, example: example) {
+    return "\"\(written)\", \(wrong)"
+  }
+  return before.contains(written) ? "\"\(written)\" twice: delete one" : nil
 }
 
 private func whatIsWrong(ofTheHost written: String, example: String) -> String? {

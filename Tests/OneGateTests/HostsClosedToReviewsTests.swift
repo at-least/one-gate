@@ -63,6 +63,25 @@ func anEntryThatIsNoHostsNameIsRefusedWithTheTextToWrite(entry: String, said: St
   #expect(!its.contains("hosts-closed-to-reviews"), "\(its)")
 }
 
+/// A text that is no host's by its length alone is told by that length: to look at one of so many combining marks took seconds, and
+/// a refusal that repeats it is read by nobody. One that is an address of some length is told how to be shortened all the same.
+@Test func aHostThatIsTooLongIsRefusedByItsLengthAndNotRepeated() throws {
+  let marks = "a" + String(repeating: "\u{301}\u{316}", count: 30000)
+  let says = "a host by a text of 120001 bytes, which is too long: write its name as DNS has it, "
+  let closed = #expect(throws: Refused.self) { _ = try closing("[\"a.example\", \"\(marks)\"]") }
+  let text = closed?.description ?? ""
+  #expect(
+    text.contains("\"hosts-closed-to-reviews\" of the file names \(says)"), "\(text.prefix(500))")
+  #expect(text.utf8.count < 1000)
+  let needed = #expect(throws: Refused.self) { _ = try needing(["a.example", marks]) }
+  let its = needed?.description ?? ""
+  #expect(its.contains(" names in its needs-hosts \(says)"), "\(its.prefix(500))")
+  #expect(its.utf8.count < 1000)
+  let address = "https://api.example.com/" + String(repeating: "a", count: 1900)
+  let shortened = #expect(throws: Refused.self) { _ = try closing("[\"\(address)\"]") }
+  #expect(shortened?.description.hasSuffix(": write \"api.example.com\"") == true)
+}
+
 /// The hosts that the entry of a machine's file with `hosts` as its `needs-hosts` gives, nil where it has no such key.
 private func needing(_ hosts: [String]?) throws -> [String] {
   var entry: [String: Any] = [
