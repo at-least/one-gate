@@ -685,6 +685,25 @@ if place == "passed-on" {
       return 0
     })
 }
+if place == "past-its-bound-once-it-has-ended" {
+  // the refusal of a program that printed more than is read and has ended by itself before this process looks at how much that is,
+  // and the end that is known of it: the program holds this process (SIGSTOP) before it prints, and leaves one that lets this
+  // process go on once the program has ended
+  let script = """
+    while :; do case $(ps -o stat= -p $$) in Z*|'') break;; esac; sleep 0.01; done >/dev/null && kill -CONT $PPID &
+    kill -STOP $PPID
+    until case $(ps -o stat= -p $PPID) in T*) ;; *) false;; esac; do sleep 0.01; done
+    echo 12345
+    """
+  do {
+    let ran = try attemptInOneLog(["sh", "-c", script], outputUpTo: 4)
+    print("not refused: \(ran)")
+  } catch {
+    let end = howTheProgramEnded(whichGaveNoAnswerFor: error)
+    print("\(error)\nthe end that is known: \(end.map { "\($0)" } ?? "none")")
+  }
+  exit(0)
+}
 #if os(Linux)
   /// Has each start by this thread refused though its program ran, where this process has the score of `takeAScoreThatAStartRaises()` as it
   /// begins: each write of four bytes, as ProcessRunner's that sets the score back to "500\n", fails, but one to the output or the errors.

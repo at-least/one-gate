@@ -789,22 +789,32 @@ func recordsOfPasses(in folder: String) throws -> [String] {
       + "killed (what it had started in groups of its own may have been)")
 }
 
-/// Whichever way it ends: what the library says names arguments of its calls, which nobody has who runs a gate.
+/// Whichever way it ends: what the library says names arguments of its calls, which nobody has who runs a gate. A program that
+/// prints and ends may be stopped at its bound before it has ended, so each end that is asked for is of a program that can have
+/// no other: one that has ended before its caller looks, and one that would run on. The last may have either.
 @Test func aProgramThatPrintsMoreThanIsReadIsRefusedWithWhatItsReaderCanDo() throws {
   let readAtMost = 64 << 20
-  let calls: [(String, Int, () throws -> Void)] = [
-    ("exit status 0", 4, { _ = try attemptInOneLog(["echo", "12345"], outputUpTo: 4) }),
+  let hasEnded = try answer([
+    try besideTheTests("interrupted-gate"), "past-its-bound-once-it-has-ended",
+  ])
+  #expect(hasEnded.hasSuffix("\nthe end that is known: exit status 0"), "\(hasEnded)")
+  func refusal(_ call: () throws -> Void) throws -> String {
+    "\(try #require(throws: Refused.self, performing: call))"
+  }
+  let refusals = [
+    ("exit status 0", 4, hasEnded),
     (
       "its stop past its bound of 4 bytes", 4,
-      { _ = try attemptInOneLog(["sh", "-c", "echo 12345; exec sleep 900"], outputUpTo: 4) }
+      try refusal {
+        _ = try attemptInOneLog(["sh", "-c", "echo 12345; exec sleep 900"], outputUpTo: 4)
+      }
     ),
     (
       "", readAtMost,
-      { _ = try answer(["sh", "-c", "head -c \(readAtMost + 1) /dev/zero; exit 3"]) }
+      try refusal { _ = try answer(["sh", "-c", "head -c \(readAtMost + 1) /dev/zero; exit 3"]) }
     ),
   ]
-  for (end, most, call) in calls {
-    let said = "\(try #require(throws: Refused.self, performing: call))"
+  for (end, most, said) in refusals {
     #expect(said.contains(" ended with \(end)"), "\(said)")
     #expect(
       said.contains(
