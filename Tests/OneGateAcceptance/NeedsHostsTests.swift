@@ -179,6 +179,35 @@ import Testing
     }
   }
 
+  /// A repository has one baseline, so one that its reviewer can never read would keep out the one of a reviewer that can.
+  @Test func aBaselineOfAReviewerThatNeedsAClosedHostIsRefused() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      try reviewed.add(reviewer: "other", atOnce: 1)
+      let both = try Data(contentsOf: URL(fileURLWithPath: "\(reviewed.home)/\(machineFile)"))
+      try reviewed.change { machine in
+        let reviewers = try #require(machine["reviewers"] as? [[String: Any]])
+        machine["reviewers"] = Array(reviewers.dropLast())
+      }
+      try reviewed.needTheHost()
+      let tip = try reviewed.pushed(["one-gate.json": gateThatCloses], "The host is closed")
+      let alone = try reviewed.review("baseline", "--reviewer", "fake")
+      #expect(alone.end == .exited(1), "\(alone.text)")
+      #expect(alone.text.contains(whyRefused), "\(alone.text)")
+      #expect(!alone.text.contains("one-gate review baseline"), "\(alone.text)")
+      try both.write(to: URL(fileURLWithPath: "\(reviewed.home)/\(machineFile)"))
+      try reviewed.needTheHost()
+      let refused = try reviewed.review("baseline", "--reviewer", "fake", tip)
+      #expect(refused.end == .exited(1), "\(refused.text)")
+      #expect(refused.text.contains(whyRefused), "\(refused.text)")
+      #expect(
+        refused.text.contains(": one-gate review baseline --reviewer other \(tip)"),
+        "\(refused.text)")
+      #expect(try reviewed.noted(on: tip) == [], "\(refused.text)")
+      let made = try reviewed.review("baseline", "--reviewer", "other", tip)
+      #expect(made.end == .exited(0), "\(made.text)")
+    }
+  }
+
   /// The default branch has opened the host that the reviewer needs, and the range begins where it was closed: it is reviewed with
   /// that host open, and with the other one closed that was taken out beside it.
   @Test func aRangeThatBeginsWhereANeededHostIsClosedIsReviewedOnceMainHasOpenedIt() throws {

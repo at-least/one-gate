@@ -163,6 +163,16 @@ func noteABaseline(
       "no baseline is noted, as \(repository) is read whole once: \(standing.said). one-gate review waiting gives out "
         + "what is open")
   }
+  let held = try reviewersWithAHostClosed(all, in: root)
+  if let why = held[name] {
+    let another = all.first { held[$0.name] == nil }.map {
+      typedInAShell(
+        ["one-gate", "review", "baseline", byAReviewer, $0.name] + (given.map { [$0] } ?? []))
+    }
+    throw Refused(
+      "no baseline is noted, as no part of it would be read, and none could be noted beside it: \(why)"
+        + (another.map { "\nor have another reviewer read the repository: \($0)" } ?? ""))
+  }
   var commit = tip
   if let given {
     let asked = "no baseline is noted: whether \(given) is a commit"

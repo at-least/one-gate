@@ -529,7 +529,7 @@ is `true` is left out where it is not so.
     the other entries have the reviews as if they were all, which the run says, and the run fails only where every entry needs
     such a host and something is due. `one-gate review plan` goes by the others alike: a quota of theirs that is spent is
     noted, as nobody waits for the one that never reads the plan. A command that names one review or one
-    reviewer, and `one-gate review branch`, are refused at once. Of an entry whose reviews are given to a command the machine
+    reviewer, as of a baseline, which nobody else could read, and `one-gate review branch`, are refused at once. Of an entry whose reviews are given to a command the machine
     that makes them says so, by the status for which no reviewer was started, and the entry is given that review again as after
     any such end.
 - A check or a step runs one thing. `"run"` is a program and its words, in the folder `"in"`: a step names in its
