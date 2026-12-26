@@ -686,11 +686,10 @@ if place == "passed-on" {
     })
 }
 #if os(Linux)
-  /// Has each start from here on by this thread refused though its program ran: this process has the score of 500 by which the kernel
-  /// chooses what it kills out of memory, and each write of four bytes, as ProcessRunner's that sets it back to "500\n", fails, but one to
-  /// the output or the errors. The filter of the system's calls that does so stays with the programs that are started.
-  func haveEachStartRefusedOnceItsProgramRuns() throws {
-    try Data("500".utf8).write(to: URL(fileURLWithPath: "/proc/self/oom_score_adj"))
+  /// Has each start by this thread refused though its program ran, where this process has the score of `takeAScoreThatAStartRaises()` as it
+  /// begins: each write of four bytes, as ProcessRunner's that sets the score back to "500\n", fails, but one to the output or the errors.
+  /// The filter of the system's calls that does so stays with the programs that are started.
+  func haveTheScoreOfThisProcessNotSetBack() throws {
     #if arch(x86_64)
       let numberOfWrite: UInt32 = 1
     #else
@@ -725,11 +724,20 @@ if place == "passed-on" {
     }
     guard isSet else { throw Refused("no filter of the system's calls is set: \(systemsWords())") }
   }
+  /// Gives this process the score of 500 by which the kernel chooses what it kills out of memory. It is called before each start that is to
+  /// be refused: a refused one leaves the higher score that it gave this process, and a start raises none that is as high already.
+  func takeAScoreThatAStartRaises() throws {
+    try Data("500".utf8).write(to: URL(fileURLWithPath: "/proc/self/oom_score_adj"))
+  }
   if place == "starts-refused-once-the-program-runs" {
     // what is known of a message whose program is started so, and whether the program of a review that is given out counts as begun
-    exitOnError { try haveEachStartRefusedOnceItsProgramRuns() }
+    exitOnError {
+      try haveTheScoreOfThisProcessNotSetBack()
+      try takeAScoreThatAStartRaises()
+    }
     let words = ["sleep", "900"]
     print("told: \(ToldASession(by: words, stoppingAfter: programTimeBound))")
+    exitOnError { try takeAScoreThatAStartRaises() }
     var hasBegun = false
     do {
       let end = try passingOn(

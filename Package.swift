@@ -16,7 +16,7 @@ let package = Package(
   dependencies: [
     // starts each program a gate runs, and ends it with every process it started; a library of the owner's, which
     // knows nothing of a gate
-    .package(url: "https://github.com/at-least/process-runner.git", exact: "0.14.0"),
+    .package(url: "https://github.com/at-least/process-runner.git", exact: "0.15.0"),
     // reads the Swift its own rules check, in the toolchain's version
     .package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "604.0.0"),
     // reads YAML (a project.yml, a gate.yml) by libyaml, the parser xcodegen reads a project.yml by; exact, as what it

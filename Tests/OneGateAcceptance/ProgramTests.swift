@@ -340,7 +340,7 @@ private func filesLeft(in temporary: String) throws -> [String] {
   } throws: {
     "\($0)"
       == "cannot start true: the folder /no-such-folder-of-the-gate it is to start in is not there or is no folder: "
-      + "make it before this start, or give in: another folder"
+      + "make it before this start, or, in the code of this call, give in: another folder"
   }
 }
 

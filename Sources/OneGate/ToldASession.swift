@@ -23,8 +23,14 @@ enum ToldASession {
     do {
       why = try inFolder { scratch in
         let output = "\(scratch)/output"
-        let program = try Running(
-          words, output: .file(output), errors: .file(output), begun: { hasBegun = true })
+        let program: Running
+        do {
+          program = try Running(words, output: .file(output), errors: .file(output))
+        } catch let refused as Refused {
+          hasBegun = refused.isOfAStartWhoseProgramRan
+          throw refused
+        }
+        hasBegun = true
         let itsEnd = try program.wait(stoppingAfter: bound)
         end = itsEnd
         let said = try printed(by: words, to: output, whichEndedWith: itsEnd)

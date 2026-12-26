@@ -42,14 +42,6 @@ package func answerWhereItPasses(
 }
 
 extension Refused {
-  /// Of a start: whether its program ran all the same, and may have done its work. On Linux a start is refused so where this process
-  /// cannot be given back its score for the kernel's choice out of memory; the library ends the program then, and has its end here, or says
-  /// that its end was taken by another way. A `mayStillRun` alone does not say it: a start after a signal is refused before the
-  /// program runs, and has that of the programs that were started before.
-  fileprivate var isOfAStartWhoseProgramRan: Bool {
-    end != nil || mayStillRun?.isEndTakenElsewhere == true
-  }
-
   /// Whether it is the program's own no: it ended by itself, for which the call is refused, with another status than 0. Of a
   /// start that is refused though its program ran, the end may be exit status 0: that program refused nothing, and what
   /// it answered is lost.
@@ -126,7 +118,7 @@ private func variablesOfTheRunsFolder(notFor words: [String], given: [String: St
 /// its simctl. `start` is given the variables without `gitVariablesThatChangeItsAnswers`, but for one that `environment`
 /// gives, and with `variablesOfEachGit` where it is a git of OneGate's; and without those of `variablesOfOneGate`; with `keepsItsFiles` those that `environment` gives are the program's
 /// own, and stay. `begun` is called once the program runs, also where its start is refused then
-/// (`isOfAStartWhoseProgramRan`): it is for a `start` that does no more than that.
+/// (`Refused.isOfAStartWhoseProgramRan`): it is for a `start` that does no more than that.
 private func ofAGate<Made: ~Copyable>(
   _ words: [String], environment: ProgramEnvironment = .ofThisProcess(), isOwn: Bool = false,
   keepsItsFiles: Bool = false, begun: () -> Void = {},
