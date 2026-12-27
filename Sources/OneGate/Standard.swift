@@ -599,7 +599,8 @@ private func refuseSwiftOffTheStandard(
     {
       try times.taking("the rules on Swift's syntax") {
         try refuseWhatTheSwiftRulesFind(
-          swift, repository: repository, builtOnMacOS: systems.contains(.macOS))
+          swift, repository: repository, builtOnMacOS: systems.contains(.macOS),
+          builtOnLinux: systems.contains(.linux))
       }
     },
   ])

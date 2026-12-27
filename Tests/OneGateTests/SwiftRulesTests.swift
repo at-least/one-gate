@@ -90,6 +90,7 @@ func theEnvironmentIsReadAtTheEntry(file: String, entry: String, refused: Bool) 
   for read in [
     "ProcessInfo.processInfo.environment[\"A\"]", "ProcessInfo().environment",
     "Foundation.ProcessInfo().environment", "getenv(\"A\")", "Glibc.getenv(\"A\")",
+    "putenv(a)",
   ] {
     let found = swiftFindings(in: "\(entry)let a = \(read)\n", of: file, builtOnMacOS: true)
     #expect(

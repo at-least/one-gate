@@ -759,6 +759,17 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     (`skip: isAway`), as that may hold the reason, node's `test.skip("…")`, whose text is the test's name, JUnit's
     `assumeTrue(…)`, and in JavaScript what stands after an apostrophe, a backtick or a `//` in the text of a JSX tag,
     or after one in a regular expression that begins a statement behind a `)` or a `}`.
+  - `test-compiled-on-linux`, which is coming, as `one-owner` is (below), in a gate whose `"systems"` name Linux: a
+    function with `@Test`, or a suite that holds one, in a clause of an `#if` that Linux leaves out (`#if os(macOS)`,
+    `#if canImport(Darwin)`, the `#else` of `#if os(Linux)`), as no gate on Linux compiles it, and a name that goes
+    stays in it until another system builds it. The finding takes the `#if` away and writes
+    `.enabled(if: isMacOS, "<why>")`, or the like, in its place; where the body calls what one system alone has, that
+    call stands in an `#if` inside the body, so no test has to stay as it was. A test in a clause that Linux builds
+    stands, and so does one whose condition is not decided (`DEBUG`, `swift(>=…)`, a module that is neither Apple's,
+    Glibc nor FoundationNetworking: `modulesOfApplesAlone` and `value(of:on:)` in
+    Sources/OneGate/SwiftRules.swift). Only a file of a test target of a package is looked at, as SwiftPM says, so one
+    that an Xcode project alone builds is passed over; a package of which SwiftPM does not tell is a finding of its
+    own.
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a
     release build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
@@ -786,8 +797,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     crash that says other words, and an `async let`, whose error is thrown where it is awaited. Not seen: an error that no `catch` of its `do` takes
     (`catch let error as KiteError`), as the syntax does not tell which errors there are; a `main()` that throws in
     another file than the `@main`; and a script of another name with no `#!` whose top level is declarations alone.
-  - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv` or `unsetenv` outside
-    `main.swift`, the file of the `@main` type, a script (as above), a `Package.swift`, a test and a file
+  - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv`, `unsetenv` or `putenv`
+    outside `main.swift`, the file of the `@main` type, a script (as above), a `Package.swift`, a test and a file
     named `Environment.swift`, which a target that starts programs has.
   - `arguments-at-entry`, which is coming, as `one-owner` is (below): `CommandLine.arguments`,
     `ProcessInfo.processInfo.arguments`, `FileManager.default.currentDirectoryPath` and `URL.currentDirectory()` outside
