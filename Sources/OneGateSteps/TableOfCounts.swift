@@ -63,13 +63,16 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "8f95e85bb983f342f7559eba62327598b96fe8f1df1b20fd21aded75c4374c7d"
+package let hashOfWhatRunsAStep = "051ed6c2d7a5b06b3a48ffc32b1c850f5b6a7b72f7b1f557d548b113cd61043b"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "8f95e85b: "
+  "051ed6c2: "
+  + "what \"leaves-unchanged\" names is told apart by the SHA-256 of each file, where its bytes were held, and a "
+  + "\"refuse-lines\" keeps the lines it prints and counts the others, so each passes and refuses what it did; and "
+  + "since the hash before that, "
   + "what a \"swift-test\"'s package is built of is read by one-gate reads too, which lets a dependency outside the "
   + "repository be, where a step is refused for it as before, so what a step's \"reads\" are held to is as it was; "
   + "and since the hash before that, "

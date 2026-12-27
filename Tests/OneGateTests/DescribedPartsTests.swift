@@ -754,3 +754,19 @@ func aProgramThatPrintsOnIsEndedAtItsBound(silence: String) throws {
         == true, "\(said)")
   }
 }
+
+/// The digests are taken by a program that is given the files by their paths, more of them than one program's words hold.
+@Test func aFileOfAFolderThatIsToBeLeftUnchangedIsFoundAmongMoreThanOneProgramIsGiven() throws {
+  let names = (1000..<2000).map { "made/\(String(repeating: "n", count: 200))\($0)" }
+  let file = described(
+    "{\"step\": \"generated\", \"run\": [\"sh\", \"-c\", \"echo new > \(names[999])\"], "
+      + "\"leaves-unchanged\": [\"made\"], \"always-runs\": true, \"fix\": \"mend it\"}")
+  var files = Dictionary(uniqueKeysWithValues: names.map { ($0, "1") })
+  files[descriptionFile] = file
+  try inRepository(files) { folder in
+    let said = try entriesSaid(in: folder)
+    let first = try #require(said.first)
+    #expect(first.hasPrefix("p: generated failed: sh -c "), "\(said)")
+    #expect(first.contains(" wrote made anew, which "), "\(said)")
+  }
+}

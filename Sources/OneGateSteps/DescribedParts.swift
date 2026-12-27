@@ -834,7 +834,7 @@ private final class DescribedRun {
     let root = running.root
     let words = (entry.under + given).map(running.filled)
     let before = try entry.leavesUnchanged.map {
-      (path: $0, held: try contents(of: "\(root)/\($0)"))
+      (path: $0, held: try digests(of: "\(root)/\($0)"))
     }
     let (end, output) = try attemptInOneLog(
       words, in: entry.folder.map { "\(root)/\($0)" } ?? root,
@@ -853,7 +853,7 @@ private final class DescribedRun {
         "\(named(words)) left no \(gone.joined(separator: " ")), which \"\(DescriptionKey.leavesUnchanged.rawValue)\" says it "
           + "writes: \(entry.fix)")
     }
-    let changed = try before.filter { try contents(of: "\(root)/\($0.path)") != $0.held }.map(
+    let changed = try before.filter { try digests(of: "\(root)/\($0.path)") != $0.held }.map(
       \.path)
     guard changed.isEmpty else {
       let files = changed.joined(separator: " ")
@@ -911,17 +911,14 @@ private func withWhys(_ whys: [String], _ work: () throws -> Void) throws {
   }
 }
 
-/// What the file holds, or each file of the folder by its path; nothing where none is there, so that one made is a
-/// change.
-private func contents(of path: String) throws -> [String: Data] {
+/// The digest of what the file holds, or of each file of the folder by its path, as a file is of any length; nothing
+/// where none is there, so that one made is a change.
+private func digests(of path: String) throws -> [String: String] {
   guard FileManager.default.fileExists(atPath: path) else { return [:] }
-  guard isFolder(path) else { return ["": try bytes(ofFile: path)] }
-  var held: [String: Data] = [:]
-  for inside in try pathsBelow(folder: path)
-  where !isFolder("\(path)/\(inside)") {
-    held[inside] = try bytes(ofFile: "\(path)/\(inside)")
-  }
-  return held
+  guard isFolder(path) else { return ["": try sha256(of: path)] }
+  let files = try pathsBelow(folder: path).filter { !isFolder("\(path)/\($0)") }
+  let held = try sha256(ofEach: files.map { "\(path)/\($0)" })
+  return Dictionary(uniqueKeysWithValues: zip(files, held))
 }
 
 /// What xcodebuild's log marks a failure by: a signing failure says its cause on lines with no "error:".
