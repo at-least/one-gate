@@ -130,6 +130,9 @@ private func versions(
   return found
 }
 
+/// An answer as it was read, the version that was found for it, and the answer with that written into it.
+private typealias VersionWritten = (read: Finding, found: VersionOfAMend, added: Finding)
+
 /// The answers to be handled of those given, each with the version that holds its commit, and what is said of the
 /// others, of which there is nothing to do yet.
 struct AnswersWithTheirVersions {
@@ -158,7 +161,7 @@ struct AnswersWithTheirVersions {
       }
     }
     try refuseIfInterrupted()
-    var written: [Finding] = []
+    var written: [VersionWritten] = []
     var notYet = 0
     var unknown: [(count: Int, why: String)] = []
     for (library, given) in zip(asked, given) {
@@ -178,11 +181,11 @@ struct AnswersWithTheirVersions {
             unknown.append((1, why))
           }
         case .holds, .theLibraryHasNone:
-          if let added = answer.adding(found) { written.append(added) }
+          if let added = answer.adding(found) { written.append((answer, found, added)) }
         }
       }
     }
-    toHandle += written
+    toHandle += written.map(\.added)
     if notYet > 0 {
       said.append(
         "\(notYet) answer\(notYet == 1 ? " is" : "s are") mended and in no version yet, so there is nothing to do of "
@@ -203,7 +206,8 @@ struct AnswersWithTheirVersions {
     do {
       // nothing is written into an answer that is closed
       try keep(
-        written.filter(\.isOpen), at: origin, home: home, atMost: max(.zero, end - .now), say: say)
+        written.filter(\.read.isOpen), at: origin, home: home, atMost: max(.zero, end - .now),
+        say: say)
     } catch {
       try refuseIfInterrupted()
       said.append(
@@ -213,17 +217,20 @@ struct AnswersWithTheirVersions {
   }
 
   private func keep(
-    _ written: [Finding], at origin: String, home: String, atMost bound: Duration,
+    _ written: [VersionWritten], at origin: String, home: String, atMost bound: Duration,
     say: (Line) -> Void
   ) throws {
     guard !written.isEmpty else { return }
     _ = try changeFindings(
       at: origin, home: home, nothing: "no version written", atMost: bound, say: say
     ) { standing in
-      // one that was closed, answered anew or given its version meanwhile is left as it is now
-      let still = try written.filter { answer in
-        guard let now = try standing.finding(answer.id) else { return false }
-        return now.isOpen && now.waitsForAVersion && now.asAnAnswer == answer.asAnAnswer
+      // one that was closed, answered anew or given its version meanwhile is left as it is now, and the version is added to
+      // what stands, not to what was read before
+      let still = try written.compactMap { read, found, _ -> Finding? in
+        guard let now = try standing.finding(read.id), now.isOpen, now.waitsForAVersion,
+          now.asAnAnswer == read.asAnAnswer
+        else { return nil }
+        return now.adding(found)
       }
       guard !still.isEmpty else { return nil }
       return ChangeOfFindings(

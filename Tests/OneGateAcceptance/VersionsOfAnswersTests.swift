@@ -188,3 +188,18 @@ func aVersionThatAnotherPushCameBeforeIsWrittenByWhatThenStands(theOtherClosedIt
     #expect(text.contains("transport 'marker' not allowed"), "\(text)")
   }
 }
+
+/// The version is added to the answer as it then stands: what another push wrote into its text stays.
+@Test func whatAnotherPushWroteIntoAnAnswerStandsBesideItsVersion() throws {
+  try withAMendedPoint { kite, heron, mend in
+    try heron.tag(mend, "0.30.0")
+    let id = try #require(try kite.ids(of: "kite", "answer").first)
+    try kite.others(
+      before: .findings, [kite.anotherClone("echo 'Written meanwhile.' >>\(id).md", as: "another")])
+    let (end, text) = try kite.review("findings")
+    #expect(end == .exited(0), "\(text)")
+    let answer = try kite.answer()
+    #expect(answer.contains("\nversion: 0.30.0\n"), "\(answer)")
+    #expect(answer.contains("\nWritten meanwhile.\n"), "\(answer)")
+  }
+}
