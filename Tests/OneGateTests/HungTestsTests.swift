@@ -320,6 +320,7 @@ private final class TimeOfATest: Sendable {
     try inFolder { folder in
       let program = "\(folder)/cat"
       try FileManager.default.copyItem(atPath: "/bin/cat", toPath: program)
+      try makeExecutable(program)
       try FileManager.default.setAttributes([.posixPermissions: 0o111], ofItemAtPath: program)
       let running = Process()
       running.executableURL = URL(fileURLWithPath: program)

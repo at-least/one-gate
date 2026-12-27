@@ -21,6 +21,7 @@
       for (program, name) in [("/bin/bash", tests), ("/bin/sleep", "\(folder)/swift-backtrace")] {
         try FileManager.default.copyItem(
           atPath: URL(fileURLWithPath: program).resolvingSymlinksInPath().path, toPath: name)
+        try makeExecutable(name)
       }
       // found in the folder it is started in, as Linux reads no more of this line than some paths are long
       let hangs = """

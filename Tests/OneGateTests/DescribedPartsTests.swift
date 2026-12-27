@@ -131,8 +131,7 @@ private func ran(in folder: String) -> [String] {
     "sdk/gradlew": "", "sdk/src/A.kt": "@Test fun a() {}\n",
     "jdk/bin/java": "#!/bin/sh\necho 'openjdk version \"99.0.1\" 2030-01-01' >&2\n",
   ]) { folder in
-    try FileManager.default.setAttributes(
-      [.posixPermissions: 0o755], ofItemAtPath: "\(folder)/jdk/bin/java")
+    try makeExecutable("\(folder)/jdk/bin/java")
     try write(
       [descriptionFile: described(step.replacing("FOLDER", with: folder))], in: folder)
     let said = try run(folder).said
