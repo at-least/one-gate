@@ -309,35 +309,29 @@ func aKeptFailureTouchesNoFindingOfAnotherKind(isClosed: Bool) throws {
   }
 }
 
-/// Nor does a kept finding of another kind that is closed close a failed review's.
-@Test func aKeptClosingOfAnotherKindClosesNoFailedReview() throws {
-  let failed = failedFinding(1, "The first.")
-  try withAKeptReview(
-    standing: ["\(failedIdOfATest).md": failed],
-    failed: try closed(failedFinding(1, "The first.", kind: "range"))
-  ) { checkout, home, origin, kept in
-    _ = try send(kept, in: checkout, home: home)
-    #expect(try written(failedIdOfATest, on: origin) == failed)
-  }
-}
-
-/// What the header of a kept failure says that is not open and that no review closed so.
+/// What the header of a kept finding says that is not open and that no review closed so: a review closes a failed one alone.
 private let closingsThatAreNoReviews = [
-  (state: "closed", outcome: "outcome: no-fault"),
-  (state: "closed", outcome: "outcome: mended aaaaaaa"),
-  (state: "closed", outcome: "outcome: not-taken-up"),
-  (state: "closed", outcome: nil),
-  (state: "elsewhere", outcome: nil),
+  (kind: "failed", state: "closed", outcome: "outcome: no-fault"),
+  (kind: "failed", state: "closed", outcome: "outcome: mended aaaaaaa"),
+  (kind: "failed", state: "closed", outcome: "outcome: not-taken-up"),
+  (kind: "failed", state: "closed", outcome: nil),
+  (kind: "failed", state: "elsewhere", outcome: nil),
+  (kind: "range", state: "closed", outcome: "outcome: reviewed aaaaaaa..bbbbbbb"),
+  (kind: "range", state: "closed", outcome: "outcome: no-fault"),
+  (kind: "range", state: "elsewhere", outcome: nil),
+  (kind: "feedback", state: "closed", outcome: "outcome: mended aaaaaaa"),
+  (kind: "answer", state: "closed", outcome: "outcome: not-taken-up"),
 ]
 
 /// What a folder closes otherwise than a review closes a failed one is refused, with nothing pushed and the folder left.
 @Test(arguments: closingsThatAreNoReviews)
-func aKeptClosingThatIsNoReviewsIsRefused(state: String, outcome: String?) throws {
+func aKeptClosingThatIsNoReviewsIsRefused(kind: String, state: String, outcome: String?) throws {
   let failed = failedFinding(1, "The first.")
   let header = ["state: \(state)", outcome, "closed: \(closedAt)"].compactMap { $0 }
   try withAKeptReview(
     standing: ["\(failedIdOfATest).md": failed],
-    failed: failed.replacing("state: open", with: header.joined(separator: "\n"))
+    failed: failedFinding(1, "The first.", kind: kind)
+      .replacing("state: open", with: header.joined(separator: "\n"))
   ) { checkout, home, origin, kept in
     let before = try gitAnswer(["rev-parse", "main"], in: origin)
     let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }

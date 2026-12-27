@@ -223,7 +223,8 @@ struct KeptReview {
     }
   }
 
-  /// Refuses a finding that is none, holds a key or is closed otherwise than a review closes one, and more points than one has.
+  /// Refuses a finding that is none, holds a key or is not open otherwise than as a failed review that a review closed, and more
+  /// points than one has.
   /// In a closed one no key is looked for: nothing of its text is written (`change(over:)`), and that is what stood on origin,
   /// where an older OneGate may have left a key that this one knows.
   private func refuseTheFindings(called wrong: (String) -> Refused) throws {
@@ -233,9 +234,10 @@ struct KeptReview {
       let text = try textOfAll(ofFile: path)
       guard let finding = Finding(id: id, file: text) else { throw wrong("\(path) is no finding") }
       guard finding.isOpen else {
-        guard finding["kind"] != "failed" || finding.closingByAReview != nil else {
+        guard finding.closingByAReview != nil else {
           throw wrong(
-            "\(path) is closed, and not as reviewed in a range at a time, as a review closes one")
+            "\(path) is not open, and is no failed review closed as reviewed in a range at a time, which is all that a "
+              + "review closes")
         }
         continue
       }
