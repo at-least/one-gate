@@ -344,9 +344,12 @@ import Testing
         ("24 G", "has the memory 24 \(withheld), which is none: "),
         (#"a\nFAKE_KEY"#, "\(withheld), which is none: "),
         (#"a\u000aFAKE_KEY"#, "\(withheld), which is none: "),
+        (#"a\u000AFAKE_KEY"#, "\(withheld), which is none: "),
       ] {
         try reviewed.change(theMachinesFile: "\"memory\": \"24G\"", to: "\"memory\": \"\(memory)\"")
-        let ran = try reviewed.one(["--reviewer", "fake", "plan", "none"])
+        let ran = try reviewed.one([
+          "--reviewer", "fake", "plan", String(repeating: "0", count: 40),
+        ])
         #expect(ran.ended(1), "\(ran.text)")
         #expect(ran.text.contains(says), "\(ran.text)")
         #expect(!ran.text.contains("FAKE_KEY"), "\(ran.text)")
