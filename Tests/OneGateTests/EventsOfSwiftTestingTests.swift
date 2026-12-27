@@ -254,6 +254,22 @@ func aCaseWhoseArgumentQuotesARecordLeavesTheEventStreamWhole(signs: Int) throws
   }
 }
 
+/// Two files of a target may each have a test of one name.
+@Test func aTestThatWasLeftOutIsToldApartFromOneOfItsNameThatBegan() throws {
+  let two = listedSwiftTests(in: "KiteTests.a()\nKiteTests.a()")
+  let began = event("testStarted", "a()", "Test a() started.", "default")
+  let leftOut = event("testSkipped", "a()", "Test a() skipped.", "skip")
+  try inAStream([begun, began, leftOut], of: two) {
+    #expect($0.notStarted(of: two) == [])
+    #expect($0.startedAndNotEnded(of: two) == ["KiteTests.a()"])
+  }
+  let cancelled = event("testEnded", "a()", "Test a() was cancelled.", "skip")
+  try inAStream([begun, began, cancelled], of: two) {
+    #expect($0.notStarted(of: two) == ["KiteTests.a()"])
+    #expect($0.startedAndNotEnded(of: two) == [])
+  }
+}
+
 #if os(Linux)
   /// In a process of its own, as the tests beside it hold memory too.
   @Test func anEventStreamIsNotHeldInMemory() async {

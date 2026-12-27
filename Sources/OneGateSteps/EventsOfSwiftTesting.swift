@@ -34,6 +34,8 @@ struct EventStreamOfARun {
   private(set) var ended: [String: Int] = [:]
   /// With each that cancelled itself, of a name no more than the list has.
   private(set) var skipped: [SkippedTest] = []
+  /// How many of `skipped` of each name were left out, and so never began, as one that cancelled itself did.
+  private var leftOut: [String: Int] = [:]
   /// The tests that ended or were skipped and that the list of the run's tests does not hold, the first of them.
   private(set) var notListed: [String] = []
   /// The names that are shown of the listed tests that have one of their own.
@@ -99,6 +101,7 @@ struct EventStreamOfARun {
             // however often the stream says it
             guard skips[event.test, default: 0] < times else { continue }
             skips[event.test, default: 0] += 1
+            if event.kind == "testSkipped" { leftOut[event.test, default: 0] += 1 }
             var reason = event.reasonOfTheSkip(shownAs: shown[event.test])
             if let its = reason {
               if bytesOfWords + its.utf8.count <= Self.mostBytesOfTheirWords {
@@ -183,7 +186,9 @@ struct EventStreamOfARun {
 
   func startedAndNotEnded(of listed: [ListedSwiftTest]) -> [String] {
     var over = ended
+    // of those skipped, the ones that cancelled themselves began
     for test in skipped { over[test.name, default: 0] += 1 }
+    for (name, times) in leftOut { over[name, default: 0] -= times }
     var begun: [ListedSwiftTest] = []
     var left = started
     for test in listed {
@@ -195,10 +200,8 @@ struct EventStreamOfARun {
   }
 
   func notStarted(of listed: [ListedSwiftTest]) -> [String] {
-    var begun = started
-    // one that was left out never began, and one that cancelled itself did
-    for test in skipped where begun[test.name, default: 0] == 0 { begun[test.name] = 1 }
-    return lacking(begun, of: listed)
+    // one that was left out never began, and is told as skipped and not as not started
+    lacking(started.merging(leftOut, uniquingKeysWith: +), of: listed)
   }
 }
 
