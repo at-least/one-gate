@@ -196,15 +196,10 @@ func foundAnswer(
         }
       }
     }
-    func isBlank(_ line: String) -> Bool { line.allSatisfy(\.isWhitespace) }
-    // by where they stand, as a file may hold a million blank lines, each of which a removal would move
-    let begun = body.drop(while: isBlank)
-    let text = begun.prefix(
-      upTo: begun.lastIndex { !isBlank($0) }.map { $0 + 1 } ?? begun.startIndex)
     points.append(
       FoundPoint(
-        number: number, title: title, text: text.joined(separator: "\n"),
-        proofs: proofs))
+        number: number, title: title,
+        text: withoutBlankLinesAround(body).joined(separator: "\n"), proofs: proofs))
   }
   if count != nil, !lost.isEmpty { throw Refused(lost.joined(separator: "; ")) }
   for number in Set(folders.keys).subtracting(numbers) {
@@ -220,6 +215,17 @@ func foundAnswer(
       "its last line says 0 points, and found/ holds \(said.joined(separator: "; "))")
   }
   return answer
+}
+
+/// `lines` without the blank ones before the first other line and after the last one. They are left out by where those two
+/// stand, as a file may hold a million blank lines, each of which a removal would move.
+func withoutBlankLinesAround<Lines: BidirectionalCollection<String>>(_ lines: Lines)
+  -> Lines.SubSequence
+{
+  func isBlank(_ line: String) -> Bool { line.allSatisfy(\.isWhitespace) }
+  let begun = lines.drop(while: isBlank)
+  let end = begun.lastIndex { !isBlank($0) }.map { begun.index(after: $0) }
+  return begun[..<(end ?? begun.startIndex)]
 }
 
 /// The points' files `<n>.md` and folders `<n>/` in `its`, the reviewer's `found/`, by their numbers. The other names are gone

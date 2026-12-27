@@ -64,14 +64,14 @@ private func memoryHeld(ofALogOf blocks: Int) throws -> Int {
 
 /// Two sparse files take no room on the disk, and the sum of their sizes is past the largest Int, which ends a program. The
 /// folder of their point is left out as any other past its bound is.
-@Test func twoProofsWhoseSizesHaveNoSumEndNoProgram() throws {
+@Test(
+  .enabled(
+    if: isLinux,
+    "APFS takes no file past 2^55 - 1 bytes, so two have no such sum, and more of them would show nothing, as the reader stops at the first file past its bound and adds up no sizes; the gate on Linux runs it"
+  ))
+func twoProofsWhoseSizesHaveNoSumEndNoProgram() throws {
   // of the file systems of a Linux machine the one in memory takes a file so large
-  #if os(Linux)
-    let holding = "/dev/shm"
-  #else
-    let holding = FileManager.default.temporaryDirectory.path
-  #endif
-  let found = "\(holding)/found-\(UUID().uuidString)"
+  let found = "/dev/shm/found-\(UUID().uuidString)"
   try write(["1.md": "# One\n", "1/a": "", "1/b": ""], in: found)
   defer { try? FileManager.default.removeItem(atPath: found) }
   for name in ["a", "b"] {
@@ -136,30 +136,64 @@ func theMemoryOfAnAnswerDoesNotFollowHowManyFilesItsReviewerMade(in place: Strin
   #expect(many - few < 10_000_000, "\(few) bytes, then \(many)")
 }
 
+/// The most memory held by what reads a found/ of `count` points, each of which `making` writes there, and what it said.
+private func memoryHeld(
+  ofPoints count: Int, making: (_ folder: String, _ number: Int) throws -> Void
+) throws -> (bytes: Int, said: String) {
+  try inFolder { folder in
+    for number in 1...count { try making(folder, number) }
+    return try memoryHeld(byReading: folder, raised: nil)
+  }
+}
+
 /// The bounds are of all points together: of two reviews the one of more points, each with a file of a megabyte or with many
-/// proofs at long paths, costs little more, and what is lost by a bound is named by its point.
+/// proofs, costs little more, and what is lost by a bound is named by its point.
 @Test(arguments: [true, false])
 func theMemoryOfAnAnswerDoesNotFollowHowManyPointsItsReviewerWrote(byTexts: Bool) throws {
   func held(points count: Int) throws -> Int {
-    try inFolder { folder in
-      // a path of 3.2 kB below the point's folder
-      let deep = Array(repeating: String(repeating: "d", count: 200), count: 15).joined(
-        separator: "/")
-      let large = "# A point\n" + String(repeating: "x", count: 1_000_000)
-      for number in 1...count {
-        try write(["\(number).md": byTexts ? large : "# A point\n"], in: folder)
-        if byTexts { continue }
-        try FileManager.default.createDirectory(
-          atPath: "\(folder)/\(number)/\(deep)", withIntermediateDirectories: true)
-        try makeFiles(500, in: "\(folder)/\(number)/\(deep)")
-      }
-      let held = try memoryHeld(byReading: folder, raised: nil)
-      #expect(
-        held.said.hasPrefix(byTexts ? "4 points, " : "\(count) points, 0 proofs\n"), "\(held.said)")
-      #expect(
-        held.said.contains("found/\(count)\(byTexts ? ".md" : "/"), with which "), "\(held.said)")
-      return held.bytes
+    let large = "# A point\n" + String(repeating: "x", count: 1_000_000)
+    let nested = Array(repeating: String(repeating: "d", count: 200), count: 2).joined(
+      separator: "/")
+    let held = try memoryHeld(ofPoints: count) { folder, number in
+      try write(["\(number).md": byTexts ? large : "# A point\n"], in: folder)
+      if byTexts { return }
+      // nearly all the files that are taken, at paths of 600 bytes: what is kept of them for each point would show
+      try FileManager.default.createDirectory(
+        atPath: "\(folder)/\(number)/\(nested)", withIntermediateDirectories: true)
+      try makeFiles(990, in: "\(folder)/\(number)/\(nested)")
     }
+    #expect(
+      held.said.hasPrefix(byTexts ? "4 points, " : "\(count) points, 990 proofs\n"), "\(held.said)"
+    )
+    let lost =
+      byTexts
+      ? "found/\(count).md, with which the files of all points "
+      : "found/\(count)/, with which the proofs of all points would be more than the 1000 files and folders "
+    #expect(held.said.contains(lost), "\(held.said)")
+    return held.bytes
+  }
+  let (few, many) = (try held(points: 5), try held(points: 60))
+  #expect(many - few < 20_000_000, "\(few) bytes, then \(many)")
+}
+
+/// The memory of an answer does not follow how many points have proofs at long paths either: each point here is past the
+/// bound of all proofs' paths by itself.
+@Test(.makesPathsOfProofsPastTheirBound)
+func theMemoryOfAnAnswerDoesNotFollowHowManyPointsHaveProofsAtLongPaths() throws {
+  // a path of 3.2 kB below the point's folder
+  let deep = Array(repeating: String(repeating: "d", count: 200), count: 15).joined(separator: "/")
+  func held(points count: Int) throws -> Int {
+    let held = try memoryHeld(ofPoints: count) { folder, number in
+      try write(["\(number).md": "# A point\n"], in: folder)
+      try FileManager.default.createDirectory(
+        atPath: "\(folder)/\(number)/\(deep)", withIntermediateDirectories: true)
+      try makeFiles(500, in: "\(folder)/\(number)/\(deep)")
+    }
+    #expect(held.said.hasPrefix("\(count) points, 0 proofs\n"), "\(held.said)")
+    #expect(
+      held.said.contains("found/\(count)/, with which the paths of all points' proofs "),
+      "\(held.said)")
+    return held.bytes
   }
   let (few, many) = (try held(points: 5), try held(points: 60))
   #expect(many - few < 20_000_000, "\(few) bytes, then \(many)")

@@ -143,15 +143,45 @@ func whatCannotBeReadOfOnePointLeavesTheOthers() throws {
   #expect(big.leftOut == [pastTheBytes])
 }
 
-/// The blank lines around a point's text are no part of it, and to leave them out takes no longer for each other one: a file
-/// within its bound that is blank but for two lines is read in a moment, where each blank line moved all behind it.
-@Test func aPointsFileOfBlankLinesIsReadInAMoment() throws {
-  let blank = String(repeating: "\n", count: 200_000)
-  let clock = ContinuousClock()
-  let began = clock.now
-  let answer = try read(["1.md": "# One\n\(blank)  the text\n\nand more\(blank)"], raised: 1).get()
-  #expect(answer.points.map(\.text) == ["  the text\n\nand more"])
-  #expect(clock.now - began < .seconds(2))
+/// Lines that count each of them that is read and each place that is gone to, and can have nothing removed.
+private struct CountedLines: BidirectionalCollection {
+  final class Steps { var count = 0 }
+
+  let lines: [String]
+  let steps = Steps()
+
+  var startIndex: Int { lines.startIndex }
+  var endIndex: Int { lines.endIndex }
+
+  subscript(place: Int) -> String {
+    steps.count += 1
+    return lines[place]
+  }
+
+  func index(after place: Int) -> Int {
+    steps.count += 1
+    return place + 1
+  }
+
+  func index(before place: Int) -> Int {
+    steps.count += 1
+    return place - 1
+  }
+}
+
+/// The blank lines around a point's text are no part of it, and they are left out in one pass: each line is read once and
+/// gone past once, but for those where the text begins and ends, which the 4 more steps are for. A second pass over the
+/// blank lines would be past that.
+@Test func theBlankLinesAroundAPointsTextAreLeftOutInOnePass() {
+  let blank = Array(repeating: " \t", count: 1000)
+  let text = ["  the text", "", "and more"]
+  for (lines, left) in [(blank + text + blank, text), (blank, []), ([], [])] {
+    let counted = CountedLines(lines: lines)
+    let kept = withoutBlankLinesAround(counted)
+    let steps = counted.steps.count
+    #expect(Array(kept) == left)
+    #expect(steps <= 2 * lines.count + 4, "\(steps) steps for \(lines.count) lines")
+  }
 }
 
 private let pastTheBytes =
@@ -265,32 +295,48 @@ func aPointBesideAnyNumberOfStraysIsKept(raised count: Int?) throws {
   #expect(try read(files, raised: 7) == .refused(lost.joined(separator: "; ")))
 }
 
-/// The files and folders of all proofs share a bound, and their paths another: a point's folder past what is left of either is
-/// left out whole and named, whatever the review's end, and takes nothing from the next one.
-@Test(arguments: [7, nil])
-func theProofsPastTheBoundsOfAllPointsAreLeftOutAndNamed(raised count: Int?) throws {
-  var files = Dictionary(uniqueKeysWithValues: (1...7).map { ("\($0).md", "# A point\n") })
-  func add(_ count: Int, to point: Int, in folder: String = "") {
-    for number in 0..<count { files["\(point)/\(folder)p\(10_000 + number)"] = "" }
-  }
-  add(400, to: 1)
+/// Makes `count` empty files of the proofs of `point` in `files`, in its `folder`.
+private func addProofs(
+  _ count: Int, to point: Int, in folder: String = "", of files: inout [String: String]
+) {
+  for number in 0..<count { files["\(point)/\(folder)p\(10_000 + number)"] = "" }
+}
+
+/// The files and folders of all proofs share a bound: a point's folder past what is left of it is left out whole and named,
+/// whatever the review's end, and takes nothing from the next one.
+@Test(arguments: [3, nil])
+func theProofsPastTheBoundOfAllNamesAreLeftOutAndNamed(raised count: Int?) throws {
+  var files = Dictionary(uniqueKeysWithValues: (1...3).map { ("\($0).md", "# A point\n") })
+  addProofs(400, to: 1, of: &files)
   // with the folder itself one more than what is left
-  add(600, to: 2, in: "deep/")
-  add(1, to: 3)
-  // of 3 kB each, which come to 600 kB, and then to more than is left of a megabyte
-  let deep = Array(repeating: String(repeating: "d", count: 200), count: 15).joined(separator: "/")
-  add(200, to: 4, in: "\(deep)/")
-  add(200, to: 5, in: "\(deep)/")
-  add(200, to: 6)
-  add(1, to: 7)
+  addProofs(600, to: 2, in: "deep/", of: &files)
+  // all that is left, as the folder before it took nothing
+  addProofs(600, to: 3, of: &files)
   let answer = try read(files, raised: count).get()
-  #expect(answer.points.map(\.proofs.count) == [400, 0, 1, 200, 0, 200, 1])
+  #expect(answer.points.map(\.proofs.count) == [400, 0, 600])
   #expect(
     answer.leftOut == [
       "found/2/, with which the proofs of all points would be more than the 1000 files and folders that are taken, so none of it "
-        + "is taken",
-      "found/5/, with which the paths of all points' proofs would be more than the 1048576 bytes that are taken, so none of it is "
-        + "taken",
+        + "is taken"
+    ])
+}
+
+/// The paths of those files and folders share a bound of their own, at which a folder is left out in the same way.
+@Test(.makesPathsOfProofsPastTheirBound, arguments: [3, nil])
+func theProofsPastTheBoundOfAllPathsAreLeftOutAndNamed(raised count: Int?) throws {
+  var files = Dictionary(uniqueKeysWithValues: (1...3).map { ("\($0).md", "# A point\n") })
+  // of 3 kB each, which come to 600 kB, and then to more than is left of a megabyte
+  let deep = Array(repeating: String(repeating: "d", count: 200), count: 15).joined(separator: "/")
+  addProofs(200, to: 1, in: "\(deep)/", of: &files)
+  addProofs(200, to: 2, in: "\(deep)/", of: &files)
+  // within what is left of the files only where the folder before it took none of them
+  addProofs(700, to: 3, of: &files)
+  let answer = try read(files, raised: count).get()
+  #expect(answer.points.map(\.proofs.count) == [200, 0, 700])
+  #expect(
+    answer.leftOut == [
+      "found/2/, with which the paths of all points' proofs would be more than the 1048576 bytes that are taken, so none of it is "
+        + "taken"
     ])
 }
 
