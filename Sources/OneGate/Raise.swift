@@ -38,6 +38,7 @@ extension Finding {
     return all(fieldOfRaisers).compactMap { line in
       guard let at = line.range(of: " at ") else { return nil }
       let name = String(line[..<at.lowerBound])
+      guard isAName(name) else { return nil }
       return RaiserOfAPoint(
         name: name, commit: String(line[at.upperBound...]),
         places: value(fieldOfPlaces, of: name), around: value(fieldOfWorkarounds, of: name))
@@ -46,7 +47,15 @@ extension Finding {
 
   /// Whether it is no point of a review of the repository's code but what one repository told the other, so that the files it names
   /// may be another repository's.
-  var isBetweenRepositories: Bool { self["kind"] == kindOfFeedback }
+  var isBetweenRepositories: Bool { [kindOfFeedback, kindOfAnAnswer].contains(self["kind"]) }
+
+  /// What was said as it was closed last, nil where its text does not tell.
+  var wordsOfItsClosing: String? {
+    guard let closed = self["closed"],
+      let heading = text.range(of: "\n\n## Closed at \(closed)\n\n", options: .backwards)
+    else { return nil }
+    return String(text[heading.upperBound...])
+  }
 }
 
 /// What a project tells a library, with what the program itself writes of the project.
@@ -69,8 +78,20 @@ private struct PointToRaise {
     """
   }
 
-  func finding(_ id: String, at time: String) throws -> Finding {
-    try findingWritten(
+  /// The finding of a new point; `before` is the one that it raises again.
+  func finding(_ id: String, at time: String, again before: Finding?) throws -> Finding {
+    let was =
+      before.map {
+        """
+
+        It was raised before as `\($0.id)`, which \(library) closed as \($0["outcome"] ?? "no outcome") at \
+        \($0["closed"] ?? "a time not written"), and \(raiser.name) does not agree. What was answered then:
+
+        \($0.wordsOfItsClosing ?? "Its text does not tell.")
+
+        """
+      } ?? ""
+    return try findingWritten(
       id,
       """
       ---
@@ -79,13 +100,13 @@ private struct PointToRaise {
       repository: \(library)
       \(raiser.header.joined(separator: "\n"))
       machine: \(shortHostName())
-      raised: \(time)
+      raised: \(time)\(before.map { "\nagain: \($0.id)" } ?? "")
       ---
       # \(title)
 
       A point of a project that uses \(library), in its own words. Its files and commits are that project's, and not \
       \(library)'s.
-      \(said(at: time))\(headingOfHandling)
+      \(was)\(said(at: time))\(headingOfHandling)
       - It is what a user met, and not a verdict: verify it in the code or by a test before it counts.
       - It is private, and \(library) may be public: a commit there tells the fault in \(library)'s own words and names no \
       project that raised it, and a test made of it holds no code and no path of theirs.
@@ -113,17 +134,20 @@ private enum HowToRaise: Equatable {
   /// A new one, the caller having seen every open one up to that id.
   case after(String)
   case sameAs(String)
+  /// A new one in the place of that one, which the library closed and the caller finds wrongly answered.
+  case again(String)
 }
 
 /// The words of `one-gate review raise`, but its text.
-private struct WordsOfARaise {
+struct WordsOfARaise {
   static let after = "--after"
+  static let again = "--again"
   static let sameAs = "--same-as"
   static let newRepository = "--new-repository"
 
   let library: String
   let title: String
-  private(set) var how = HowToRaise.new
+  fileprivate private(set) var how = HowToRaise.new
   /// The address of a library that the findings know nothing of yet.
   private(set) var address: String?
 
@@ -146,7 +170,7 @@ private struct WordsOfARaise {
     }
     var rest = words.dropFirst(2)
     while let flag = rest.popFirst() {
-      guard [Self.after, Self.sameAs, Self.newRepository].contains(flag) else {
+      guard [Self.after, Self.sameAs, Self.again, Self.newRepository].contains(flag) else {
         throw Refused("nothing raised: one-gate review raise takes no \(flag): \(usage)")
       }
       guard let value = rest.popFirst(), !value.isEmpty, !value.hasPrefix("-") else {
@@ -166,10 +190,10 @@ private struct WordsOfARaise {
       }
       guard how == .new else {
         throw Refused(
-          "nothing raised: \(Self.after) and \(Self.sameAs) say how one point is raised, so one of them is given, once: \(usage)"
+          "nothing raised: \(Self.after), \(Self.sameAs) and \(Self.again) say how one point is raised, so one of them is given, once: \(usage)"
         )
       }
-      how = flag == Self.after ? .after(id) : .sameAs(id)
+      how = flag == Self.after ? .after(id) : flag == Self.again ? .again(id) : .sameAs(id)
     }
   }
 
@@ -179,7 +203,7 @@ private struct WordsOfARaise {
   }
 }
 
-/// `one-gate review raise <library> "<title>" [--new-repository <address>] [--after <id>|--same-as <id>]`, given the words after
+/// `one-gate review raise <library> "<title>" [--new-repository <address>] [--after <id>|--same-as <id>|--again <id>]`, given the words after
 /// raise and, on `input`, the text (`PartOfARaisedText`): the point written as an open finding of the library, or its raiser added
 /// to one that stands. Nothing is written before all of it is looked at.
 func raise(
@@ -208,10 +232,17 @@ func raise(
         [try point.added(to: standing.toAddTo(id, raisedBy: checkout.name), at: time)],
         message: "\(kindOfFeedback): \(id) raised by \(checkout.name) too")
     }
-    try standing.refuseOnesNotSeen(by: asked)
     raised = try standing.freeId("\(asked.library)/\(kindOfFeedback)-\(checkout.name)")
+    if case .again(let id) = asked.how {
+      let (old, answer) = try standing.toRaiseAgain(id, by: checkout.name)
+      let closed = [answer].compactMap { $0?.closed(.raisedAgain(as: raised), at: time) }
+      return ChangeOfFindings(
+        [try point.finding(raised, at: time, again: old)] + closed,
+        message: "\(kindOfFeedback): \(raised) raised by \(checkout.name), which was \(id)")
+    }
+    try standing.refuseOnesNotSeen(by: asked)
     return ChangeOfFindings(
-      [try point.finding(raised, at: time)],
+      [try point.finding(raised, at: time, again: nil)],
       message: "\(kindOfFeedback): \(raised) raised by \(checkout.name)")
   }
   guard let pushed else { return }
@@ -346,6 +377,28 @@ extension FindingsClone {
       )
     }
     return finding
+  }
+
+  /// The closed point `id`, which `raiser` raises again, and the answer to it that is open in the raiser's list, nil where it closed
+  /// that itself or an older OneGate wrote none.
+  fileprivate func toRaiseAgain(_ id: String, by raiser: String) throws -> (
+    point: Finding, answer: Finding?
+  ) {
+    let new = "raise it as a new point, without \(WordsOfARaise.again)"
+    guard let point = try finding(id), point.raisers.contains(where: { $0.name == raiser }) else {
+      throw Refused(
+        "nothing raised: \(id) is no point that \(raiser) raised, in \(origin) at \(tip): \(new)")
+    }
+    guard !point.isOpen else {
+      throw Refused(
+        "nothing raised: \(id) is open still, so nothing was answered to it yet: wait for the answer, which comes into the "
+          + "list of \(raiser)")
+    }
+    let answer = try answerGiven(to: id, of: raiser)
+    if let again = answer?["outcome"], again.hasPrefix("raised-again ") {
+      throw Refused("nothing raised: \(id) was \(again) already: \(new)")
+    }
+    return (point, answer?.isOpen == true ? answer : nil)
   }
 
   /// Refuses a new point while the library has open ones of its users that the caller was not shown, as one may be the same: all of

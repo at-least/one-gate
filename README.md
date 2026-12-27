@@ -203,6 +203,13 @@ below).
   where another came since. A repository of which the findings hold nothing yet is given with
   `--new-repository <address>`, which its origin is asked by.
   The library's list has the points of its users before all others, counted apart, and `--newest <n>` leaves out none of them.
+- An answer comes to each project that raised a point in the commit that closes it: an open finding of the kind `answer` in that project's own
+  list, before the points of its reviews, with the outcome, the commit or the reason, and the project's own places. The work
+  it tells of is that project's, which closes it by the same three words: `mended <commit>`, the commit that took the
+  workaround away, `no-fault "<why>"`, nothing was to be taken away, or `not-taken-up "<why>"`, the workaround stays. A point
+  that is closed anew as another outcome has its answers written anew, open again. A project that finds an answer wrong
+  raises the point again by `one-gate review raise <library> "<title>" --again <id of the old point> < <file>`: the new point
+  names the old one and what was answered to it, and the same commit closes the answer.
 - `one-gate review close <id> [<id>…] mended <commit>`, the commit of the checkout that mends them, on a branch of origin,
   `one-gate review close <id> [<id>…] no-fault "<why>"`, or `one-gate review close <id> [<id>…] not-taken-up "<why>"`
   closes the findings of those ids in one commit, pushed: the first two say whether they held, and the last that nobody

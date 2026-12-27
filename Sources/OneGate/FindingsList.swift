@@ -132,7 +132,11 @@ func listFindings(
     switch asked.which {
     case .toHandle: open.filter { !ids.contains($0.id) && $0.branches == nil }
     case .notReviewed: lying.findings
-    case .notTakenUp: all.filter { !$0.isOpen && $0["outcome"] == notTakenUp }
+    // of an answer the words mean that a workaround stays, which somebody weighed
+    case .notTakenUp:
+      all.filter {
+        !$0.isOpen && $0["outcome"] == notTakenUp && $0["kind"] != kindOfAnAnswer
+      }
     }
   func counted(_ count: Int, _ kind: String) -> String {
     "\(count) \(kind)finding\(count == 1 ? "" : "s")"
@@ -165,28 +169,39 @@ func listFindings(
     return
   }
   // first and each of them, however few are asked for, as somebody waits for them
-  let ofUsers = asked.which == .toHandle ? newestFirst(found.filter(\.isBetweenRepositories)) : []
-  let ofReviews = found.filter { finding in !ofUsers.contains { $0.id == finding.id } }
+  let told = asked.which == .toHandle ? newestFirst(found.filter(\.isBetweenRepositories)) : []
+  let answers = told.filter { $0["kind"] == kindOfAnAnswer }
+  let ofUsers = told.filter { $0["kind"] != kindOfAnAnswer }
+  let apart = [
+    (ofUsers.count, "point\(ofUsers.count == 1 ? "" : "s") of its users"),
+    (answers.count, "answer\(answers.count == 1 ? "" : "s") to what it raised"),
+  ].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
+  let ofReviews = found.filter { finding in !told.contains { $0.id == finding.id } }
   let newest = inTheOrderToHandle(
     // a failed review is as new as a point raised then
     Array(newestFirst(ofReviews).prefix(asked.newest ?? ofReviews.count)))
-  let shown = ofUsers + newest
+  let shown = ofUsers + answers + newest
   let left = found.count - shown.count
   let lines = shown.map { finding in
     let of = [saidOf(finding), finding.ofItsBranches].compactMap { $0 }.joined(separator: ", ")
     return "- \(finding.id) (\(of)): \(finding.title)"
+      + (finding.asAnAnswer.map { " [\($0.said)]" } ?? "")
   }
   let (first, what, more) =
     switch asked.which {
     case .toHandle:
       (
-        ofUsers.isEmpty
+        told.isEmpty
           ? "\(counted(found.count, "open ")) of \(checkout.name)"
-          : "\(counted(ofReviews.count, "open ")) and \(ofUsers.count) point\(ofUsers.count == 1 ? "" : "s") of its users, "
-            + "of \(checkout.name)",
-        "handle them before new work\(ofUsers.isEmpty ? "" : ", those of its users first, who wait for an answer"). Each is the file \(clone)/<id>.md, which holds the point, its proofs and how to "
-          + "handle it. Close each by \(closingCommands("<id>")); several of one outcome take one call, their ids side by "
-          + "side.", "more open "
+          : "\(([counted(ofReviews.count, "open ")] + apart.dropLast()).joined(separator: ", ")) and \(apart.last ?? ""), of "
+            + checkout.name,
+        "handle them before new work\(ofUsers.isEmpty ? "" : ", those of its users first, who wait for an answer"). Each is "
+          + "the file \(clone)/<id>.md, which holds the point, its proofs and how to handle it. Close each by \(closingCommands("<id>")); several of one outcome take one call, their ids side by "
+          + "side."
+          + (answers.isEmpty
+            ? ""
+            : " An answer is closed by the same words, and its file says what each of them means there."),
+        "more open "
       )
     case .notReviewed:
       (
@@ -206,7 +221,7 @@ func listFindings(
   let howMany =
     left == 0
     ? "all"
-    : "the newest \(newest.count)\(ofUsers.isEmpty ? "" : " of the findings and each point of its users")"
+    : "the newest \(newest.count)\(told.isEmpty ? "" : " of the findings and all of the rest")"
   if left > 0 {
     after.insert(
       "Not shown: \(counted(left, more)). \(asked.command) lists all \(found.count).", at: 0)

@@ -1,0 +1,143 @@
+import Foundation
+
+/// The kind of a finding by which a library tells a project what became of a point that it raised. It is the project's own to
+/// handle, in its own list.
+let kindOfAnAnswer = "answer"
+
+/// The fields of an answer's header.
+private let fieldOfThePoint = "answers"
+private let fieldOfTheOutcome = "answered"
+private let fieldOfTheLibrary = "library"
+private let fieldOfTheAddress = "library-origin"
+private let fieldOfTheWorkaround = "workaround"
+
+extension Finding {
+  /// What an answer's header says of the point it answers: nil of any other finding.
+  var asAnAnswer: AnswerToAPoint? {
+    guard self["kind"] == kindOfAnAnswer, let point = self[fieldOfThePoint],
+      let outcome = self[fieldOfTheOutcome], let library = self[fieldOfTheLibrary],
+      let address = self[fieldOfTheAddress], let around = self[fieldOfTheWorkaround]
+    else { return nil }
+    return AnswerToAPoint(
+      point: point, outcome: outcome, library: library, address: address, around: around)
+  }
+}
+
+struct AnswerToAPoint: Equatable {
+  /// The id of the library's finding.
+  let point: String
+  /// As `Closing.outcome` has it.
+  let outcome: String
+  let library: String
+  /// The address of the library's origin, as the checkout that closed the point had it.
+  let address: String
+  /// Where the project works around the fault, or `nowhere`.
+  let around: String
+
+  /// The commit of the library that mends the fault, nil where the library changed nothing.
+  var commit: String? {
+    let mended = "mended "
+    return outcome.hasPrefix(mended) ? String(outcome.dropFirst(mended.count)) : nil
+  }
+
+  private var whatIsLeft: String {
+    around == nowhere
+      ? "no workaround is to be taken away" : "take away the workaround at \(around)"
+  }
+
+  /// What the project is to do of it, in one line.
+  var said: String {
+    guard let commit else { return "\(library) closed it as \(outcome), and the file says why" }
+    return "mended by \(commit.prefix(12)): \(whatIsLeft)"
+  }
+
+  /// The finding `id` of `raiser`, which tells it that the point `title` was closed as `closing` at `time`.
+  func finding(
+    _ id: String, to raiser: RaiserOfAPoint, title: String, closedAs closing: Closing,
+    at time: String
+  ) throws -> Finding {
+    let work =
+      commit == nil
+      ? """
+      - The work is this project's: \(library) changes nothing for it, and says why above. Decide what becomes of \
+      \(around == nowhere ? "the code that met it" : "the workaround at \(around)"), and close this.
+      - Where the answer is wrong, raise the point again with what \(library) did not see, in a text of the same form as the \
+      first: `one-gate review raise \(library) \(quotedForTheShell(title)) \(WordsOfARaise.again) \(point) < <the text>`. \
+      That closes this one too.
+      """
+      : """
+      - The work is this project's: take a version of \(library) that holds the commit, \
+      \(around == nowhere ? "see that the fault is gone" : "take away the workaround at \(around)"), and close this.
+      """
+    return try findingWritten(
+      id,
+      """
+      ---
+      state: open
+      kind: \(kindOfAnAnswer)
+      repository: \(raiser.name)
+      \(fieldOfTheLibrary): \(library)
+      \(fieldOfTheAddress): \(address)
+      \(fieldOfThePoint): \(point)
+      \(fieldOfTheOutcome): \(outcome)
+      \(fieldOfTheWorkaround): \(around)
+      machine: \(shortHostName())
+      raised: \(time)
+      ---
+      # \(title)
+
+      The answer of \(library) to the point `\(point)`, which this project raised at its commit \(raiser.commit). \(library) \
+      closed it as \(outcome):
+
+      \(closing.words(of: kindOfFeedback))
+
+      This project's own places, as it gave them then:
+
+      Where: \(raiser.places)
+      Worked around: \(raiser.around)
+
+      ## How to handle it
+
+      \(work)
+      - Close it: \(closingCommandsOfAnAnswer(id)).
+
+      """)
+  }
+}
+
+/// How an answer is closed, by the words that close any finding.
+private func closingCommandsOfAnAnswer(_ id: String) -> String {
+  "`one-gate review close \(id) mended <commit>`, the commit of this checkout that took the workaround away, pushed, or "
+    + "`one-gate review close \(id) no-fault \"<why>\"` where nothing was to be taken away, or `one-gate review close \(id) "
+    + "not-taken-up \"<why>\"` where the workaround stays"
+}
+
+/// The address with no name and password in it, as a clone may be made with a token there and the findings are pushed.
+func withoutAPassword(_ address: String) -> String {
+  address.replacing(/^(?<scheme>https?:\/\/)[^\/@]*@/) { $0.output.scheme }
+}
+
+extension FindingsClone {
+  /// The answer that `project` has to the point `id`, open or closed.
+  func answerGiven(to id: String, of project: String) throws -> Finding? {
+    try of(project, named: kindOfAnAnswer).first { $0.asAnAnswer?.point == id }
+  }
+
+  /// What each project that raised `point` is told, as the library, whose origin is at `address`, closes it as `closing`: one that was
+  /// told of an earlier closing has that answer written anew, open again. An id that is taken here is added to `taken`.
+  func answers(
+    to point: Finding, closedAs closing: Closing, by library: String, at address: String,
+    _ time: String, besides taken: inout Set<String>
+  ) throws -> [Finding] {
+    try point.raisers.map { raiser in
+      let id =
+        try answerGiven(to: point.id, of: raiser.name)?.id
+        ?? freeId("\(raiser.name)/\(kindOfAnAnswer)-\(library)", besides: taken)
+      taken.insert(id)
+      return try AnswerToAPoint(
+        point: point.id, outcome: closing.outcome, library: library, address: address,
+        around: raiser.around
+      ).finding(id, to: raiser, title: point.title, closedAs: closing, at: time)
+    }
+  }
+}

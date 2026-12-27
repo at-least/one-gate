@@ -26,7 +26,7 @@ package struct Subcommand: Sendable {
 
 /// How a point is raised for another repository, with what no program can tell of its text.
 let usageOfRaise =
-  "raise <library> \"<title>\" [--new-repository <address>] [--after <id>|--same-as <id>] < <a file of the lines "
+  "raise <library> \"<title>\" [--new-repository <address>] [--after <id>|--same-as <id>|--again <id>] < <a file of the lines "
   + PartOfARaisedText.allCases.map { "\($0.rawValue):" }.joined(separator: " ")
   + ", with nothing of a customer and no fact of an account in it>"
 
