@@ -218,16 +218,25 @@ private final class TimeOfATest: Sendable {
 
 /// Else the stacks of the next would be mixed with its own.
 @Test func aProcessIsSilentOnlyByALookThatBeganOnceItsTimeWasOver() throws {
-  var printing = PrintingStacks(lines: [11: 3, 12: 2])
+  var printing = PrintingStacks(lines: [11: 2, 12: 2])
+  let now = TimeOfATest()
+  var isTheFirstLook = true
   let turns = try askedInTurn(
     [11, 12], within: .seconds(3600), silentFor: .seconds(2),
-    clock: clock(goingOnBy: .seconds(10)),
+    clock: { now.time.withLock { $0 } },
     ask: { process in
       printing.ask(process)
       return true
-    }, look: { printing.look() })
+    },
+    look: {
+      guard isTheFirstLook else { return printing.look() }
+      // it begins as the process is asked, sees nothing, and ends once the silence is over
+      isTheFirstLook = false
+      now.time.withLock { $0 += .seconds(10) }
+      return LookAtStacks(ends: 0, printing: .none)
+    })
   #expect(turns == TurnsOfStacks(asked: 2))
-  #expect(printing.printed == ["11", "11", "11 ends", "12", "12 ends"])
+  #expect(printing.printed == ["11", "11 ends", "12", "12 ends"])
 }
 
 @Test func theProcessesForWhoseStacksNoTimeWasLeftAreNamed() throws {
