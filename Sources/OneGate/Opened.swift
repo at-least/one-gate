@@ -200,13 +200,13 @@ struct FilesNotInReads {
   }
 }
 
-/// The repository's files that a Swift test target is built of: its own, those of each target it links, through the
-/// packages it takes by a path too, and their manifests. None of a package whose folder is gone: the run made it and
-/// built it, so each file of the repository it is built of is in the log as one its build opened.
+/// The repository's files that a Swift test target is built of, as the step that runs it is held to them. None of a
+/// package whose folder is gone: the run made it and built it, so each file of the repository it is built of is in the
+/// log as one its build opened.
 final class BuiltOf: ~Sendable {
   private let root: String
   private let files: [String]
-  private var packages: [String: SwiftPackage] = [:]
+  private var packages: [String: SwiftPackageRead] = [:]
   private var answers: [String: [String]] = [:]
 
   init(root: String, files: [String]) {
@@ -218,50 +218,27 @@ final class BuiltOf: ~Sendable {
     let key = "\(folder)\n\(target)"
     if let known = answers[key] { return known }
     guard FileManager.default.fileExists(atPath: folder) else { return [] }
-    var paths: Set<String> = []
-    var seen: Set<String> = []
-    try follow(target, in: folder, paths: &paths, seen: &seen)
-    // a target's folder may be its package's own, and that the repository's
-    let found = files.filter { file in paths.contains { isInside("\(root)/\(file)", folder: $0) } }
+    let package = try read(folder)
+    // a runner and testTargets name a test target as C writes it
+    guard package.targets.contains(where: { $0.name == target || $0.c99name == target }) else {
+      return []
+    }
+    let paths = try package.reads(of: [target])
+    let found = files.filter { file in paths.contains { isInside(file, folder: $0) } }
     answers[key] = found
     return found
   }
 
   func testTargets(ofPackage folder: String) throws -> [String] {
     guard FileManager.default.fileExists(atPath: folder) else { return [] }
-    return try described(folder).targets.filter { $0.type == "test" }.map(\.c99name)
+    return try read(folder).targets.filter { $0.type == "test" }.map(\.c99name)
   }
 
-  private func follow(
-    _ target: String, in folder: String, paths: inout Set<String>, seen: inout Set<String>
-  ) throws {
-    guard seen.insert("\(folder)\n\(target)").inserted else { return }
-    let package = try described(folder)
-    // a test target is named as C writes it, by its runner and testTargets; a target it depends on by its name
-    guard let target = package.targets.first(where: { $0.name == target || $0.c99name == target })
-    else { return }
-    paths.insert("\(package.path)/Package.swift")
-    paths.insert("/\(pathAsGitListsIt(package.path, target.path))")
-    for name in target.targetDependencies ?? [] {
-      try follow(name, in: folder, paths: &paths, seen: &seen)
-    }
-    for name in target.productDependencies ?? [] {
-      for local in package.dependencies.compactMap({ $0.type == "fileSystem" ? $0.path : nil }) {
-        for product in try described(local).products where product.name == name {
-          for linked in product.targets {
-            try follow(linked, in: local, paths: &paths, seen: &seen)
-          }
-        }
-      }
-    }
-  }
-
-  private func described(_ folder: String) throws -> SwiftPackage {
+  private func read(_ folder: String) throws -> SwiftPackageRead {
     if let known = packages[folder] { return known }
-    // a step's tests are built with the traits that are on by default
-    let answered = try SwiftPackage.described(in: folder, withEveryTrait: false)
-    packages[folder] = answered
-    return answered
+    let read = try SwiftPackageRead(folder, root: root, files: files, outside: .read)
+    packages[folder] = read
+    return read
   }
 }
 

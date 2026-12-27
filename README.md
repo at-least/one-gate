@@ -1336,8 +1336,8 @@ is skipped when what it tests changed. So a gate has two runs:
 - `one-gate reads`, on Linux, tells a step that lists too few before a change breaks what it tests, and a check that has
   `"reads"` as well: it runs every check and step once more under `strace`, the `"refuse-lines"` one after another, and
   refuses one that opened a file of the repository its reads do not name, or ran the tests
-  of a Swift target built of one, as swift test's own build system names its programs (the target, what it links, and
-  the packages taken by a path), each file named. The packages of a `package-lock.json` that `one-gate test` installs
+  of a Swift target built of one, as swift test's own build system names its programs, each file named: a target is
+  built of what `"reads-its-sources"` would add for a step that names it. The packages of a `package-lock.json` that `one-gate test` installs
   before the first step ("The standard", above) are installed before the trace,
   and git's index is refreshed, so that a step's `git status` opens no file for it: of a file changed and not staged it
   still does, which is told, as no open of git's is left out. `one-gate due` names it for a commit that passed, where `one-gate.json`
