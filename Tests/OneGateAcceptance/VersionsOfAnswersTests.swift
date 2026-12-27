@@ -28,13 +28,25 @@ extension ReviewedRepository {
     try git(["push", "--quiet", "--tags", "origin"], in: checkout)
   }
 
+  /// The folder of the one clone that a look for versions made.
+  fileprivate func cloneOfALibrary() throws -> String {
+    let libraries = "\(home)/.cache/one-gate/libraries"
+    let clones = try FileManager.default.contentsOfDirectory(atPath: libraries)
+      .filter { !$0.contains(".lock") && !$0.hasSuffix(".new") }
+    try #require(clones.count == 1, "\(clones)")
+    return "\(libraries)/\(clones[0])"
+  }
+
   fileprivate func answer() throws -> String {
     try written(try #require(try ids(of: "kite", "answer").first))
   }
 }
 
 /// An open answer to a point of `library`, mended by a commit that nobody has, whose origin is at `address`.
-private func openAnswer(of library: String, at address: String) -> String {
+private func openAnswer(
+  of library: String, at address: String,
+  mendedBy commit: String = String(repeating: "1", count: 40)
+) -> String {
   """
   ---
   state: open
@@ -43,7 +55,7 @@ private func openAnswer(of library: String, at address: String) -> String {
   library: \(library)
   library-origin: \(address)
   answers: \(library)/feedback-kite-1
-  answered: mended 1111111111111111111111111111111111111111
+  answered: mended \(commit)
   workaround: nowhere
   raised: 2026-12-20T10:00:00+0800
   ---
@@ -88,7 +100,7 @@ private func openAnswer(of library: String, at address: String) -> String {
     try heron.tag(mend, "v0.30.0")
     let listed = try kite.review("findings").text
     #expect(listed.contains("[mended in v0.30.0, by "), "\(listed)")
-    let clone = "\(kite.home)/.cache/one-gate/libraries/file\(kite.folder)/heron.git"
+    let clone = try kite.cloneOfALibrary()
     let objects = try gitAnswer(
       ["cat-file", "--batch-all-objects", "--batch-check=%(objecttype)"], in: clone)
     #expect(Set(objects.split(separator: "\n")) == ["commit"])
@@ -201,5 +213,51 @@ func aVersionThatAnotherPushCameBeforeIsWrittenByWhatThenStands(theOtherClosedIt
     let answer = try kite.answer()
     #expect(answer.contains("\nversion: 0.30.0\n"), "\(answer)")
     #expect(answer.contains("\nWritten meanwhile.\n"), "\(answer)")
+  }
+}
+
+/// Two addresses that are told apart by a `:` and a `/` alone are two libraries, each with commits of its own.
+@Test func twoLibrariesWhoseAddressesDifferByASeparatorHaveACloneEach() throws {
+  try withAReviewedRepository(filesOfARaiser) { kite in
+    var mends: [String: String] = [:]
+    for (number, place) in ["host/heron", "host:heron"].enumerated() {
+      let origin = "\(kite.folder)/\(place).git"
+      let checkout = "\(kite.folder)/of-\(number)"
+      try write(["README.md": "\(number)\n"], in: checkout)
+      try git(["init", "--quiet", "--initial-branch=main"], in: checkout)
+      try commit("mend \(number)", in: checkout)
+      try git(["tag", "0.30.\(number)"], in: checkout)
+      try git(["clone", "--quiet", "--bare", checkout, origin], in: kite.folder)
+      mends[origin] = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+    }
+    let answers = mends.sorted { $0.key < $1.key }.enumerated().map { number, its in
+      (
+        "kite/answer-heron-\(number).md",
+        openAnswer(of: "heron", at: its.key, mendedBy: its.value)
+      )
+    }
+    let other = "\(kite.folder)/seed"
+    try git(["clone", "--quiet", "\(kite.folder)/findings.git", other], in: kite.folder)
+    try write(Dictionary(uniqueKeysWithValues: answers), in: other)
+    try commit("answers", in: other)
+    try git(["push", "--quiet", "origin", "main"], in: other)
+    let (end, text) = try kite.review("findings")
+    #expect(end == .exited(0), "\(text)")
+    #expect(!text.contains("is not known"), "\(text)")
+    #expect(text.contains("mended in 0.30.0, by "), "\(text)")
+    #expect(text.contains("mended in 0.30.1, by "), "\(text)")
+  }
+}
+
+/// A clone is used for the library whose origin it has alone.
+@Test func aCloneOfAnotherOriginIsNotAskedForVersions() throws {
+  try withAMendedPoint { kite, heron, mend in
+    try heron.tag("\(mend)~1", "0.29.0")
+    _ = try kite.review("findings")
+    let clone = try kite.cloneOfALibrary()
+    try git(["remote", "set-url", "origin", "\(kite.folder)/kite.git"], in: clone)
+    let text = try kite.review("findings").text
+    #expect(text.contains("is a clone of \(kite.folder)/kite.git"), "\(text)")
+    #expect(text.contains("delete it, and one-gate makes it again"), "\(text)")
   }
 }

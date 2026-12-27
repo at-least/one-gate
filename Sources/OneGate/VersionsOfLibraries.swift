@@ -1,7 +1,7 @@
 import Foundation
 
 /// The folder, under the home folder, of the clones by which OneGate looks for the version of a library that holds a commit: bare, each at
-/// the path that its address says, with commits and tags alone where the origin can leave the files out.
+/// one folder for each address (`placeOfALibrary`), with commits and tags alone where the origin can leave the files out.
 let librariesFolderInHome = ".cache/one-gate/libraries"
 
 /// How long the look for the versions of all open answers together may take while a list is made, as a session waits for it at
@@ -31,10 +31,16 @@ func oldestVersion(among tags: some Sequence<String>) -> String? {
     .min { numbers($0).compare(numbers($1), options: .numeric) == .orderedAscending }
 }
 
-/// Where the clone of the library at `address` stands below the folder of them all: by the parts of its address, so that two of one
-/// name have a clone each.
-func placeOfALibrary(at address: String) -> String {
-  address.split { "/:".contains($0) }.filter { ![".", ".."].contains($0) }.joined(separator: "/")
+/// The name of the folder that holds the clone of the library at `address`, among the folders of all of them: the
+/// library's name, for whoever looks there, and a digest of the whole address, so that no two addresses share a folder
+/// or lie one in another.
+func placeOfALibrary(at address: String) throws -> String {
+  let digest = try inFolder { folder in
+    let file = "\(folder)/address"
+    try Data(address.utf8).write(to: URL(fileURLWithPath: file))
+    return try sha256(of: file)
+  }
+  return "\(nameOfARepository(at: address) ?? "library")-\(digest)"
 }
 
 extension Finding {
@@ -88,10 +94,17 @@ private func versions(
     }
     return output.split(separator: "\n").map(String.init)
   }
-  let place = placeOfALibrary(at: address)
-  guard !place.isEmpty else { throw Refused("the answer names no address of the library's origin") }
-  let clone = "\(home)/\(librariesFolderInHome)/\(place)"
+  guard !address.isEmpty else {
+    throw Refused("the answer names no address of the library's origin")
+  }
+  let clone = "\(home)/\(librariesFolderInHome)/\(try placeOfALibrary(at: address))"
   if FileManager.default.fileExists(atPath: clone) {
+    let configured = try configuredOrigin(of: clone) ?? "no origin"
+    guard configured == address else {
+      throw Refused(
+        "\(clone) is a clone of \(withoutAPassword(configured)), not of \(withoutAPassword(address)): delete it, and "
+          + "one-gate makes it again")
+    }
     _ = try answered(
       git([
         "-C", clone, "fetch", "--quiet", "--prune", "origin", "+refs/heads/*:refs/heads/*",

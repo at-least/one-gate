@@ -13,14 +13,15 @@ func theOldestVersionIsTheLowestByItsNumbers(tags: [String], oldest: String?) {
   #expect(oldestVersion(among: tags) == oldest)
 }
 
-/// Two libraries of one name have a clone each, and no address leads out of the folder.
+/// Two addresses have a folder each, however alike their parts are, and neither folder lies in the other.
 @Test(arguments: [
-  ("git@example.com:owner/heron.git", "git@example.com/owner/heron.git"),
-  ("https://example.com/other/heron.git", "https/example.com/other/heron.git"),
-  ("/srv/../heron.git", "srv/heron.git"), ("..", ""),
+  ("host:8443/heron", "host/8443/heron"), ("a/../heron", "heron"),
+  ("https://example.com/heron", "https://example.com/heron/nested/heron"),
 ])
-func theCloneOfALibraryStandsByItsAddress(address: String, place: String) {
-  #expect(placeOfALibrary(at: address) == place)
+func eachAddressOfALibraryHasAFolderOfItsOwn(one: String, other: String) throws {
+  let places = try [one, other].map { try placeOfALibrary(at: $0) }
+  #expect(places[0] != places[1])
+  #expect(places.allSatisfy { $0.hasPrefix("heron-") && !$0.contains("/") }, "\(places)")
 }
 
 /// Whatever the scheme and however many `@` the address holds: ssh alone keeps a name, one that holds no password.
