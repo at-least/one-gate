@@ -32,7 +32,7 @@ struct EventStreamOfARun {
   /// How often a test of each name began, and ended without being skipped, as two files of a target may hold one name.
   private(set) var started: [String: Int] = [:]
   private(set) var ended: [String: Int] = [:]
-  /// With each that cancelled itself.
+  /// With each that cancelled itself, of a name no more than the list has.
   private(set) var skipped: [SkippedTest] = []
   /// The tests that ended or were skipped and that the list of the run's tests does not hold, the first of them.
   private(set) var notListed: [String] = []
@@ -53,7 +53,8 @@ struct EventStreamOfARun {
       notRead = "is not there, as of a run that was ended before swift test wrote it"
       return
     }
-    let names = Set(listed.map(\.name))
+    let names = listed.reduce(into: [String: Int]()) { $0[$1.name, default: 0] += 1 }
+    var skips: [String: Int] = [:]
     var (begun, over, bytesOfWords, unread) = (0, 0, 0, 0)
     var isLastUnread = false
     do {
@@ -71,7 +72,7 @@ struct EventStreamOfARun {
         }
         switch event.kind {
         case "function":
-          if names.contains(event.test) { shown[event.test] = event.displayName }
+          if names[event.test] != nil { shown[event.test] = event.displayName }
         case "runStarted": begun += 1
         case "runEnded":
           over += 1
@@ -79,28 +80,34 @@ struct EventStreamOfARun {
         case "issueRecorded" where event.issue?.isFailure != false:
           saysATestFailed = true
           let text = event.text
-          bytesOfWords += text.utf8.count
-          if issues.count < Self.mostIssues, bytesOfWords <= Self.mostBytesOfTheirWords {
+          let bytes = bytesOfWords + text.utf8.count
+          if issues.count < Self.mostIssues, bytes <= Self.mostBytesOfTheirWords {
+            bytesOfWords = bytes
             issues.append((event.test, text))
           } else {
             issuesLeftOut += 1
           }
         case "testStarted" where event.isOfAFunction:
-          if names.contains(event.test) { started[event.test, default: 0] += 1 }
+          if names[event.test] != nil { started[event.test, default: 0] += 1 }
         case "testEnded" where event.isOfAFunction, "testSkipped" where event.isOfAFunction:
           saysATestFailed = saysATestFailed || event.isAFailure
-          guard names.contains(event.test) else {
+          guard let times = names[event.test] else {
             if notListed.count < Self.mostNotListed { notListed.append(event.test) }
             continue
           }
           if event.isASkip {
-            let reason = event.reasonOfTheSkip(shownAs: shown[event.test])
-            bytesOfWords += reason?.utf8.count ?? 0
-            skipped.append(
-              SkippedTest(
-                name: event.test,
-                reason: bytesOfWords <= Self.mostBytesOfTheirWords
-                  ? reason : "left out here, as what is held of the run's words is bounded"))
+            // however often the stream says it
+            guard skips[event.test, default: 0] < times else { continue }
+            skips[event.test, default: 0] += 1
+            var reason = event.reasonOfTheSkip(shownAs: shown[event.test])
+            if let its = reason {
+              if bytesOfWords + its.utf8.count <= Self.mostBytesOfTheirWords {
+                bytesOfWords += its.utf8.count
+              } else {
+                reason = "left out here, as what is held of the run's words is bounded"
+              }
+            }
+            skipped.append(SkippedTest(name: event.test, reason: reason))
           } else {
             ended[event.test, default: 0] += 1
           }

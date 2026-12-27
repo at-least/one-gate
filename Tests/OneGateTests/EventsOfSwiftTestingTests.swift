@@ -223,6 +223,37 @@ func aCaseWhoseArgumentQuotesARecordLeavesTheEventStreamWhole(signs: Int) throws
   }
 }
 
+/// What is left out for the bound takes none of it from those that come after.
+@Test func wordsThatAreNotHeldCountTowardsNoBound() throws {
+  let large = try issue("a()", at: 5, [String(repeating: "a", count: 500_000)])
+  let small = try issue("a()", at: 7, ["the kite"])
+  let skips = [
+    event("testSkipped", "a()", "Test a() skipped.", "skip"),
+    event("testSkipped", "b()", #"Test b() skipped: \"why\""#, "skip"),
+  ]
+  try inAStream(
+    [begun] + Array(repeating: large, count: 9) + [small] + skips + [ended], of: three
+  ) {
+    #expect($0.issues.count == 9)
+    #expect($0.issues.last?.text == "Kites.swift:7:4: the kite")
+    #expect($0.issuesLeftOut == 1)
+    #expect($0.skipped.map(\.reason) == [nil, "why"])
+  }
+  // one that gave no reason is given none, though the bound is reached
+  let full = try issue("a()", at: 5, [String(repeating: "a", count: (1 << 20) - 1000)])
+  try inAStream([begun] + Array(repeating: full, count: 5) + skips + [ended], of: three) {
+    #expect($0.skipped.first == SkippedTest(name: "KiteTests.a()", reason: nil))
+  }
+}
+
+/// However often a stream says that one is skipped, no more are held than the list has of its name.
+@Test func theSkippedTestsHeldAreBoundedByTheList() throws {
+  let skip = event("testSkipped", "a()", "Test a() skipped.", "skip")
+  try inAStream([begun] + Array(repeating: skip, count: 5000) + [ended], of: three) {
+    #expect($0.skipped.count == 1)
+  }
+}
+
 #if os(Linux)
   /// In a process of its own, as the tests beside it hold memory too.
   @Test func anEventStreamIsNotHeldInMemory() async {
