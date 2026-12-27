@@ -478,9 +478,10 @@ private func refuseInstructionsOfOneAgent(repository: String) throws {
 }
 
 /// Who said a decision and when, in a text of any length that is read piece by piece: "user", "audit" or 使用者 and a
-/// date, its words on one line or broken over two, a comment's marks between them. Of one place no more than `longest`
+/// date, or "user's word of" and one (a decision, a report or an answer, of or on it), the words on one line or broken
+/// over two, a comment's marks between them. Of one place no more than `longest`
 /// is read: a date that stands further behind the word is not taken for its own.
-private struct DecisionsToldByWhoMadeThem {
+struct DecisionsToldByWhoMadeThem {
   /// Each by its line, and what stands there on one line.
   private(set) var found: [(line: Int, says: String)] = []
   private let tag: NSRegularExpression
@@ -495,7 +496,7 @@ private struct DecisionsToldByWhoMadeThem {
   init() throws {
     tag = try NSRegularExpression(
       pattern:
-        #"(?:\b(?:user|audit)(?:,|\s+(?:decision|report))?\s+|使用者(?:的?決[策定])?[\s,，(（]*)(?:(?://[/!]?|#+|\*|>|--)\s+)?20\d\d-\d\d-\d\d"#,
+        #"(?:(?:\b(?:user|audit)(?:,|\s+(?:decision|report))?|\buser['’]s\s+(?:word|decision|report|answer)\s+(?:of|on))\s+|使用者(?:的?決[策定])?[\s,，(（]*)(?:(?://[/!]?|#+|\*|>|--)\s+)?20\d\d-\d\d-\d\d"#,
       options: .caseInsensitive)
   }
 

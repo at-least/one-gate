@@ -6,6 +6,7 @@ import Testing
 @testable import OneGateSteps
 
 private let attribution = "Co-Authored-By: Claude <noreply@anthropic.com>"
+private let day = "2026-11-28"
 
 /// A repository whose origin holds its first commit, then a commit of its own for each message, not pushed.
 private func withUnpushed(_ messages: [String], _ work: (String) throws -> Void) throws {
@@ -217,12 +218,10 @@ private func asked(_ words: [String], in folder: String) -> (refused: String?, s
 }
 
 /// The reasons that each refusal of a `Gate:` gives as an example, which pass.
-private let reasonsForNoGate = [
-  "none (documents only)", "none (one-gate test runs on the last commit of this series)",
-]
+private let reasonsForNoGate = ["none (documents only)"]
 private let whereNoGateRan =
-  "where no gate ran on this commit, write none with the reason (Gate: \(reasonsForNoGate[0]), or Gate: "
-  + "\(reasonsForNoGate[1]))"
+  "where no gate ran on this commit, write none with the reason (Gate: \(reasonsForNoGate[0])), and name a run that "
+  + "is still to come under Untested:"
 
 /// A message is often written before its gate ran, and reworded after it: what stands there meanwhile is no answer.
 @Test(arguments: [
@@ -354,13 +353,11 @@ func theRefusalOfACommandAloneGivesLinesThatPass(gate: String, command: String?)
   let good = [
     "none (documents only)", "documents alone",
     "none of its own; the stack's run of one-gate test --all",
-    "one-gate test runs on the last commit of this series", "one-gate test runs on this commit",
-    "one-gate test on the next commit", "one-gate test on the merge that follows",
-    "\(old) test on the stack's tip", "one-gate test passed", "\(old) test, passed",
+    "one-gate test passed", "\(old) test, passed",
     "one-gate test on Linux: passed", "one-gate test (plans alone)",
     "one-gate test on Linux, the plan's text alone changed",
     "one-gate test: \"gate: passed, every test step ran\"",
-    "onegate test: \"gate: passed, every test step ran\"", "onegate test on this commit's tip",
+    "onegate test: \"gate: passed, every test step ran\"",
     "one-gate test --step fleet/unit: \"fleet: passed build unit\"",
     "one-gate test, macOS, on this tree: \"gate: passed, every test step ran\"",
     "one-gate test app",
@@ -371,10 +368,193 @@ func theRefusalOfACommandAloneGivesLinesThatPass(gate: String, command: String?)
     // a command of another program, one that runs OneGate's elsewhere too, or no subcommand of OneGate's
     "go mod tidy", "swift build", "elsewhere one-gate test", "\(old) green",
   ]
-  try withUnpushed(good.map { "Title\n\nGate: \($0)\nUntested: none\n\(attribution)" }) { folder in
+  // not `none`, which beside a run of one step would say more than ran
+  try withUnpushed(good.map { "Title\n\nGate: \($0)\nUntested: the rest\n\(attribution)" }) {
+    folder in
     #expect(refusal(folder) == nil)
     let all = good.indices.map { "HEAD~\($0)" }
     #expect(asked(all, in: folder).refused == nil)
+  }
+}
+
+/// A `Gate:` written before the run whose end it is to tell: it names the run and says of nothing how it ended. Each
+/// way of naming a run to come is one row.
+@Test(arguments: [
+  "onegate test on the merge that follows", "the whole gate, which is to follow",
+  "swift test (run next)", "one-gate test, run after this push", "make test runs after the push",
+  "see the next commit", "the whole gate will run", "the whole gate is still to run",
+  "the full gate is left to the stack's run", "onegate test runs on this commit",
+  "onegate test runs at this branch's last commit", "one-gate test on the next commit",
+  "onegate test runs on the last commit of this series",
+  "onegate test runs on the last commit of this branch, which holds this merge and the next",
+  "one-gate test on the last commit of this series", "one-gate test on the next merge",
+  "\(old) test on the stack's tip", "one-gate test on the stack\u{2019}s tip",
+  "onegate test on this commit's tip", "`one-gate test` runs on the tip",
+  // a command in backticks is no output quoted
+  "`swift build`, then the gate on the tip",
+])
+func aGateThatNamesOnlyARunToComeIsNoTrailer(gate: String) throws {
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: none"]) { folder in
+    let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    for said in [refusal(folder), asked(["HEAD"], in: folder).refused] {
+      let line = try #require(said?.split(separator: "\n").first)
+      #expect(
+        line
+          == "commit \(short) Title: Gate: says \(gate), which names a run still to come and tells how nothing "
+          + "ended: write Gate: none, and name that run under Untested: (Untested: one-gate test, which is still to "
+          + "run)")
+    }
+  }
+}
+
+/// Beside a run to come, what tells how something ended has the line pass, and so does `none`. Each word of an end, a
+/// number and a quoted output is one row.
+@Test(arguments: [
+  "swift test --filter X: 63 passed; then onegate test on the merge that follows",
+  "swift build passes; onegate test runs on this commit", "the new test: pass; the gate on the tip",
+  "tsc ok; onegate test runs on this commit", "swift build: exit; onegate test runs on this commit",
+  "the plant exits as wanted; the gate on the tip", "it exited as wanted; the gate on the tip",
+  "the plant fails as it should; the gate on the tip", "it failed before; the gate on the tip",
+  "the old words fail now; the gate on the tip", "refuses each with its fix; the gate on the tip",
+  "the plant is refused; the gate on the tip", "both refuse it; the gate on the tip",
+  "format clean; the gate on the tip", "format prints nothing; the gate on the tip",
+  "the tree meets the standard; the gate on the tip", "the standard is met; the gate on the tip",
+  "tsc green; the gate on the tip", "the merged files built; the gate on the tip",
+  "swift build --build-tests -> Build complete; onegate test runs on this commit",
+  "swift build completed; the gate on the tip", "swift build succeeded; the gate on the tip",
+  "swift:passed; the gate on the tip", "63 tests of X; the gate on the tip",
+  "the run printed \"Compiling\"; the gate on the tip",
+  "the run printed “Compiling”; the gate on the tip",
+  "none", "none (one-gate test runs on the last commit of this series)",
+  "`none`: the whole gate follows",
+])
+func aRunToComeBesideAnEndIsATrailer(gate: String) throws {
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: the whole gate"]) { folder in
+    #expect(refusal(folder) == nil)
+  }
+}
+
+/// A message states what was decided and why, as every text of the tree does: who said it and when is no reason. Read
+/// wherever it stands in the message, and said by its line. A date is written apart here, as this file is held to the
+/// rule too.
+@Test(arguments: [
+  ("Kept (user \(day): faster)\n\nGate: swift test\nUntested: none", 1, "user \(day)"),
+  (
+    "Title\n\nAs of the\nuser decision\n\(day).\n\nGate: swift test\nUntested: none", 4,
+    "user decision \(day)"
+  ),
+  (
+    "Title\n\nGate: swift test\nUntested: none, by the user's word of \(day)", 4,
+    "user's word of \(day)"
+  ),
+  (
+    "Title\n\nThe user\u{2019}s answer on \(day).\n\nGate: swift test\nUntested: none", 3,
+    "user\u{2019}s answer on \(day)"
+  ),
+])
+func aMessageThatGivesWhoDecidedAndWhenIsRefused(message: String, line: Int, says: String) throws {
+  try withUnpushed([message]) { folder in
+    let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    for said in [refusal(folder), asked(["HEAD"], in: folder).refused] {
+      let refused = try #require(said)
+      let first = try #require(refused.split(separator: "\n").first)
+      #expect(first.hasPrefix("commit \(short) "), "\(refused)")
+      #expect(first.hasSuffix(": line \(line) of its message says \(says)"), "\(refused)")
+      #expect(
+        refused.contains(
+          "gives who decided and when as the authority: delete who and when, and keep the reason"),
+        "\(refused)")
+      // its trailers are sound, so nothing is said of their form
+      #expect(!refused.contains("git interpret-trailers"), "\(refused)")
+    }
+  }
+}
+
+/// With no date it is a sentence about a program's users.
+@Test func aUsersDecisionWithNoDateIsAMessage() throws {
+  try withUnpushed([
+    "Keep the user's decision\n\nThe user chose a folder on \(day); his word stands.\n\nGate: swift test\nUntested: none"
+  ]) { folder in
+    #expect(refusal(folder) == nil)
+  }
+}
+
+/// A trailer that is missing, stands in place of an answer or names only a run to come was written before its run: the
+/// refusal says which comes first. A command named alone is not told so.
+@Test(arguments: [
+  ("Title", true), ("Title\n\nGate: TODO\nUntested: none", true),
+  ("Title\n\nGate: swift test\nUntested: TBD", true),
+  ("Title\n\nGate: the gate on the tip\nUntested: none", true),
+  ("Title\n\nGate: one-gate test\nUntested: none", false),
+])
+func theRefusalOfATrailerWrittenBeforeItsRunSaysTheOrder(message: String, saysTheOrder: Bool) throws
+{
+  try withUnpushed([message]) { folder in
+    let refused = try #require(refusal(folder))
+    let order =
+      "the run whose end a Gate: tells comes first, on the files the commit is then made of, as one-gate test reads them "
+      + "as they lie and keeps its passes by the files"
+    #expect(refused.contains(order) == saysTheOrder, "\(refused)")
+    #expect(
+      refused.contains("git merge --no-commit, the run, git commit") == saysTheOrder, "\(refused)")
+  }
+}
+
+/// `Untested: none` says that all ran, which a run of a part is not, and neither is a whole run that is only announced.
+@Test(arguments: [
+  (
+    "swift test --filter X: 22 tests of FleetTests and 16 of FleetAcceptance passed", "none",
+    "--filter"
+  ),
+  ("swift test --skip-build --filter X: 3 passed", "`none`.", "--filter"),
+  ("xcodebuild test -only-testing:AppTests: passed", "None", "-only-testing"),
+  ("one-gate test --step fleet/unit: \"fleet: passed build unit\"", "none", "--step"),
+  ("onegate test --step fleet/unit: passed", "none", "--step"),
+  ("swift test --filter X: 3 passed; the whole gate runs on the tip", "none", "--filter"),
+  ("swift test --filter X: 3 passed; one-gate test is left to the stack's run", "none", "--filter"),
+  (
+    "swift test --filter X: 3 passed; then onegate test on the merge that follows", "none",
+    "--filter"
+  ),
+  ("onegate test runs on the tip, swift test --filter X: 22 passed", "none", "--filter"),
+  ("swift test --filter X: 3 passed; make test-unit: passed", "none", "--filter"),
+  ("swift test --filter X: 3 passed; one-gate test fleet/unit: passed", "none", "--filter"),
+  ("swift test --filter X: 3 passed; swift test --skip Y: 9 passed", "none", "--filter"),
+  ("swift test --filter X: 3 passed; xcodebuild build: succeeded", "none", "--filter"),
+])
+func aRunOfAPartBesideUntestedNoneIsRefused(gate: String, untested: String, flag: String) throws {
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
+    let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    for said in [refusal(folder), asked(["HEAD"], in: folder).refused] {
+      let line = try #require(said?.split(separator: "\n").first)
+      #expect(
+        line
+          == "commit \(short) Title: Untested: says none, which is that all ran, though Gate: names a run of a part of "
+          + "the tests (\(flag)) and no whole run that ended: write Untested: the tests that \(flag) left out, left to "
+          + "one-gate test, or name the whole run in Gate: with the line it ended with")
+    }
+  }
+}
+
+/// A whole run that ended, or one that the syntax does not tell from it, lets `none` stand, and so does an `Untested:`
+/// that names what was left out.
+@Test(arguments: [
+  ("swift test --filter X: 3 passed; one-gate test: \"gate: passed, every test step ran\"", "none"),
+  ("swift test --filter X: 3 passed; one-gate test --all: exit 0", "none"),
+  ("swift test --filter X: 3 passed, `onegate test`: passed", "none"),
+  ("swift test --filter X: 3 passed, then make test passes", "none"),
+  ("one-gate test --step fleet/unit: passed; .build/program/debug/one-gate test: exit 0", "none"),
+  ("swift test --filter X: 3 passed; swift test --skip-build: 1280 tests passed", "none"),
+  ("swift test --filter X: 3 passed; swift test of OneGateTests: 1655 tests passed", "none"),
+  ("xcodebuild test -only-testing:A: passed; xcodebuild test: succeeded", "none"),
+  ("swift test: 1280 passed", "none"),
+  ("swift test --filter X: 3 passed", "the tests that --filter left out, left to one-gate test"),
+  ("swift test --filter X: 3 passed", "none of the other tests"),
+  ("git clone --filter-blob: passed", "none"),
+])
+func aWholeRunOrWhatIsLeftOutBesideARunOfAPartIsATrailer(gate: String, untested: String) throws {
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
+    #expect(refusal(folder) == nil, "\(gate)")
   }
 }
 

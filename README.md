@@ -63,8 +63,15 @@ below).
   what counts and what it fetches. And every repository is refused a commit a push would publish whose message does
   not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them, or says in one
   what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
-  `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none, and `oneGatesCommandAlone`
-  which `Gate:` is refused for naming OneGate's own command alone. What asks GitHub and origin with the machine's keys (the
+  `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none, `namesOnlyARunToCome`
+  which `Gate:` is refused for naming only a run still to come, `namesAWholeRunThatEnded` when `Untested: none` is refused
+  beside a run of a part of the tests, and `oneGatesCommandAlone` which for naming OneGate's
+  own command alone. A `Gate:` tells the end of a run, so the run comes before the commit, on the files it is then
+  made of: `one-gate test` reads them as they lie, committed or not, and keeps its passes by the files, so the commit
+  made of them needs no second run. Of several commits made before one whole run, each tells what ran for it alone, or
+  `Gate: none`, and names under `Untested:` the run still to come; the last is made after `one-gate test` has passed on
+  its files, and tells that. So no commit is reworded for a run that came after it; a merge is made so too, by `git merge
+  --no-commit`, the run, and `git commit`. What asks GitHub and origin with the machine's keys (the
   workflow, the names and the plans), the keys in what a push would publish and
   the messages of the commits are looked at by the gate that starts a container before it does, and the one inside says
   so. A whole run of a gate that names Linux is then refused where `one-gate.Dockerfile` is missing, on macOS too. After
@@ -697,7 +704,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
 - A `"refuse-lines"` of `one-gate.json`, of either system, that reads a file which is no text in UTF-8, or a link that
   leads nowhere, as whether it holds such a line cannot be told.
 - A text of any kind that tells a decision by who made it and when, the word user, audit or 使用者 and a date (`user
-  <date>`, `使用者決策 <date>`; a log of what was done puts the date first): it states the design, and the reason beside it.
+  <date>`, `user's word of <date>`, `使用者決策 <date>`; a log of what was done puts the date first): it states the design,
+  and the reason beside it. A commit a push would publish is held to it in its message too.
 - Swift that swift-format, every finding an error, reports by the configuration OneGate holds: swift-format's layout and
   every rule on but the two that ask a doc comment for a human reader's shape. `one-gate format` rewrites the layout; a
   finding it leaves (a `.forEach`, an `x!`) is mended by hand. A `swift-format-ignore` comment is refused, as an
