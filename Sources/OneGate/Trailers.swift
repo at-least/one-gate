@@ -155,9 +155,19 @@ private let whereNoGateRan =
   "where no gate ran on this commit, write none with the reason (Gate: none (documents only)), and name a run that is "
   + "still to come under Untested:"
 
+/// How a commit has both its trailers and its run, said by the refusal of a trailer that was written before the run.
+private let theOrderOfARunAndItsCommit =
+  "the run whose end a Gate: tells comes first, on the files the commit is then made of, as one-gate test reads them as "
+  + "they lie and keeps its passes by the files, so the commit made of them needs no second run: of several commits made "
+  + "before one whole run, each tells what ran for it alone (Gate: swift test --filter X: 3 tests passed), or Gate: "
+  + "none, and names under Untested: the run that is still to come; the last is made after one-gate test has passed on "
+  + "its files, and tells that. So no commit is reworded for a run that came after it (a merge too: git merge "
+  + "--no-commit, the run, git commit)"
+
 private func refuseWithoutTheirTrailers(_ commits: [String], in repository: String) throws {
   var off: [String] = []
   var toldByWhom: [String] = []
+  var isWrittenBeforeItsRun = false
   for commit in commits {
     let read = try answer(
       git(["log", "-1", "--format=%h %s%x00%(trailers:only,unfold)%x00%B", commit]), in: repository)
@@ -176,6 +186,7 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
     let missing = trailersOfACommit.filter { key in !trailers.contains { $0.key == key } }
     for (key, value) in trailers
     where trailersOfACommit.contains(key) && isAPlaceholder(value, of: key) {
+      isWrittenBeforeItsRun = true
       off.append(
         "commit \(parts[0]): \(key): "
           + (value.isEmpty ? "is empty: " : "says \(value), which stands in place of an answer: ")
@@ -187,6 +198,7 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
     for (key, value) in trailers where key == "Gate" {
       // one that stands in place of an answer is told as that alone
       if !isAPlaceholder(value, of: key), namesOnlyARunToCome(value) {
+        isWrittenBeforeItsRun = true
         off.append(
           "commit \(parts[0]): Gate: says \(value), which names a run still to come and tells how nothing ended: write "
             + "Gate: none, and name that run under Untested: (Untested: one-gate test, which is still to run)"
@@ -204,6 +216,7 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
           + "; \(whereNoGateRan)")
     }
     if !missing.isEmpty {
+      isWrittenBeforeItsRun = true
       off.append(
         "commit \(parts[0]): git reads no \(missing.map { "\($0):" }.joined(separator: " and ")) trailer in its "
           + "message")
@@ -216,7 +229,8 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
         + "\(trailersOfACommit.map { "\($0):" }.joined(separator: ", ")) and the attribution lines (Co-Authored-By:) as "
         + "git trailers: one last paragraph after a blank line, with no blank line between them and each trailer on "
         + "one line (a line that goes on with no space first ends the trailers); git log -1 --format=%B <commit> | "
-        + "git interpret-trailers --parse --no-divider shows what git reads")
+        + "git interpret-trailers --parse --no-divider shows what git reads"
+        + (isWrittenBeforeItsRun ? ". \(theOrderOfARunAndItsCommit)" : ""))
   }
   if !toldByWhom.isEmpty {
     refusals.append(

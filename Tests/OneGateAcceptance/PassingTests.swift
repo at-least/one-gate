@@ -137,3 +137,28 @@ import Testing
   )
   #expect(!said.contains("\nline \(issueLinesKept + 1)\n"))
 }
+
+/// The order the refusal of a trailer says: a commit made before the whole run says none of its gate, and the run comes
+/// before the last commit, on the files it is made of. Its pass is of the files, so the commit asks no second run, and no
+/// commit is reworded.
+@Test func theRunBeforeTheLastCommitHoldsForIt() throws {
+  let gate = describedGate(describedStep("unit", "echo ran >>../ran"))
+  try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
+    let origin = "\(folder)/../origin.git"
+    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+    try git(["remote", "add", "origin", origin], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    try write(["src/a": "2"], in: folder)
+    try commit("Two\n\nGate: none\nUntested: one-gate test, which is still to run", in: folder)
+    try write(["src/a": "3", "src/b": "new"], in: folder)
+    let before = try oneGate("test", in: folder)
+    #expect(before.end == .exited(0), "\(before.log)")
+    try commit(
+      "Three\n\nGate: one-gate test: \"gate: passed, every test step ran\"\nUntested: none",
+      in: folder)
+    let after = try oneGate("test", in: folder)
+    #expect(after.end == .exited(0), "\(after.log)")
+    #expect(
+      try String(contentsOfFile: "\(folder)/../ran", encoding: .utf8) == "ran\n", "\(after.log)")
+  }
+}

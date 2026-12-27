@@ -65,7 +65,12 @@ below).
   what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
   `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none, `namesOnlyARunToCome`
   which `Gate:` is refused for naming only a run still to come, and `oneGatesCommandAlone` which for naming OneGate's
-  own command alone. What asks GitHub and origin with the machine's keys (the
+  own command alone. A `Gate:` tells the end of a run, so the run comes before the commit, on the files it is then
+  made of: `one-gate test` reads them as they lie, committed or not, and keeps its passes by the files, so the commit
+  made of them needs no second run. Of several commits made before one whole run, each tells what ran for it alone, or
+  `Gate: none`, and names under `Untested:` the run still to come; the last is made after `one-gate test` has passed on
+  its files, and tells that. So no commit is reworded for a run that came after it; a merge is made so too, by `git merge
+  --no-commit`, the run, and `git commit`. What asks GitHub and origin with the machine's keys (the
   workflow, the names and the plans), the keys in what a push would publish and
   the messages of the commits are looked at by the gate that starts a container before it does, and the one inside says
   so. A whole run of a gate that names Linux is then refused where `one-gate.Dockerfile` is missing, on macOS too. After

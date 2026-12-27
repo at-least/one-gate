@@ -477,6 +477,27 @@ func aMessageThatGivesWhoDecidedAndWhenIsRefused(message: String, line: Int, say
   }
 }
 
+/// A trailer that is missing, stands in place of an answer or names only a run to come was written before its run: the
+/// refusal says which comes first. A command named alone is not told so.
+@Test(arguments: [
+  ("Title", true), ("Title\n\nGate: TODO\nUntested: none", true),
+  ("Title\n\nGate: swift test\nUntested: TBD", true),
+  ("Title\n\nGate: the gate on the tip\nUntested: none", true),
+  ("Title\n\nGate: one-gate test\nUntested: none", false),
+])
+func theRefusalOfATrailerWrittenBeforeItsRunSaysTheOrder(message: String, saysTheOrder: Bool) throws
+{
+  try withUnpushed([message]) { folder in
+    let refused = try #require(refusal(folder))
+    let order =
+      "the run whose end a Gate: tells comes first, on the files the commit is then made of, as one-gate test reads them "
+      + "as they lie and keeps its passes by the files"
+    #expect(refused.contains(order) == saysTheOrder, "\(refused)")
+    #expect(
+      refused.contains("git merge --no-commit, the run, git commit") == saysTheOrder, "\(refused)")
+  }
+}
+
 /// It is printed as `say` prints it. A push hook runs this after the look for keys refused the commit, so a key may stand in what it quotes: a subject, or a
 /// trailer.
 @Test func aKeyInAMessageRefusedForItsTrailersIsToldByItsKind() throws {
