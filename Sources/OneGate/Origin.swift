@@ -37,6 +37,16 @@ func isClone(_ clone: String, ofRepositoryAt address: String) throws -> Bool {
   }
 }
 
+/// The name by which the findings of the repository at `address` are filed: the last part of it, with no .git; nil where that is no
+/// name.
+func nameOfARepository(at address: String) -> String? {
+  var address = Substring(address)
+  while address.hasSuffix("/") { address = address.dropLast() }
+  var last = String(address.split(whereSeparator: { "/:".contains($0) }).last ?? "")
+  if last.hasSuffix(".git") { last = String(last.dropLast(4)) }
+  return isAName(last) ? last : nil
+}
+
 /// The name a repository's reviews and findings are filed by: the last part of its origin's address, with no .git, so
 /// that a worktree or a clone in any folder is filed with the repository.
 func reviewedName(of root: String) throws -> String {
@@ -45,15 +55,11 @@ func reviewedName(of root: String) throws -> String {
       "\(root) has no origin, whose name its reviews and findings are filed by: git remote add origin <address>"
     )
   }
-  var address = Substring(origin)
-  while address.hasSuffix("/") { address = address.dropLast() }
-  var last = String(address.split(whereSeparator: { "/:".contains($0) }).last ?? "")
-  if last.hasSuffix(".git") { last = String(last.dropLast(4)) }
-  guard !last.isEmpty, !last.hasPrefix("."), last.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil else {
+  guard let name = nameOfARepository(at: origin) else {
     throw Refused(
       "\(root)'s origin \(origin) ends in no repository's name, which is letters, digits, ., _ and -, not first a dot, "
         + "as its reviews and findings are filed by it: set the origin's address with git remote set-url origin "
         + "<address>")
   }
-  return last
+  return name
 }

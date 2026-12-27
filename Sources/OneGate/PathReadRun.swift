@@ -767,7 +767,9 @@ func sayPointsNotTakenUp(
   guard !paths.isEmpty else { return }
   let repository = try reviewedName(of: clone)
   let closed = try withFindings(at: findings, home: home, say: say) { findings in
-    try findings.of(repository).filter { !$0.isOpen && $0["outcome"] == notTakenUp }
+    try findings.of(repository).filter {
+      !$0.isOpen && $0["outcome"] == notTakenUp && !$0.isBetweenRepositories
+    }
   }
   guard !closed.isEmpty else { return }
   for (path, commit) in paths {

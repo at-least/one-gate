@@ -81,7 +81,8 @@ private func newestFirst(_ findings: [Finding]) -> [Finding] {
 }
 
 /// Those of `open` that lie in paths which origin's default branch, as `clone` has it, says are not reviewed, the entries
-/// they lie in, and what of the entries could not be read. A failed review's lies in none.
+/// they lie in, and what of the entries could not be read. A failed review's lies in none, and one of the repository's users names
+/// files of theirs.
 private func notReviewed(among open: [Finding], in clone: String) throws -> (
   findings: [Finding], entries: [PathNotReviewed], said: [String]
 ) {
@@ -91,7 +92,7 @@ private func notReviewed(among open: [Finding], in clone: String) throws -> (
   let tree = try FilesOfATree(of: tip, in: clone)
   var lying: [Finding] = []
   var holding: Set<String> = []
-  for finding in open where finding["kind"] != "failed" {
+  for finding in open where finding["kind"] != "failed" && !finding.isBetweenRepositories {
     let named = tree.named(by: finding)
     guard named.isAllIn(entries) else { continue }
     lying.append(finding)
@@ -103,7 +104,8 @@ private func notReviewed(among open: [Finding], in clone: String) throws -> (
 
 /// `one-gate review findings [--not-reviewed|--not-taken-up] [--newest <n>]`, given the words after findings: the open
 /// findings of the checkout's repository but those that lie in paths that are not reviewed, which are counted, or those
-/// alone, or those closed as not taken up. The first of the three has those of branches apart (`linesOfTheBranches`).
+/// alone, or those closed as not taken up. The first of the three has the points of the repository's users before all others, each
+/// of them whatever `--newest` says, and those of branches apart (`linesOfTheBranches`).
 func listFindings(
   _ words: [String], of checkout: ReviewedCheckout, home: String, say: (Line) -> Void
 ) throws {
@@ -162,9 +164,13 @@ func listFindings(
     say(.passed((["one-gate review: \(none)"] + after + ofBranches).joined(separator: "\n")))
     return
   }
-  let shown = inTheOrderToHandle(
+  // first and each of them, however few are asked for, as somebody waits for them
+  let ofUsers = asked.which == .toHandle ? newestFirst(found.filter(\.isBetweenRepositories)) : []
+  let ofReviews = found.filter { finding in !ofUsers.contains { $0.id == finding.id } }
+  let newest = inTheOrderToHandle(
     // a failed review is as new as a point raised then
-    Array(newestFirst(found).prefix(asked.newest ?? found.count)))
+    Array(newestFirst(ofReviews).prefix(asked.newest ?? ofReviews.count)))
+  let shown = ofUsers + newest
   let left = found.count - shown.count
   let lines = shown.map { finding in
     let of = [saidOf(finding), finding.ofItsBranches].compactMap { $0 }.joined(separator: ", ")
@@ -174,8 +180,11 @@ func listFindings(
     switch asked.which {
     case .toHandle:
       (
-        "\(counted(found.count, "open ")) of \(checkout.name)",
-        "handle them before new work. Each is the file \(clone)/<id>.md, which holds the point, its proofs and how to "
+        ofUsers.isEmpty
+          ? "\(counted(found.count, "open ")) of \(checkout.name)"
+          : "\(counted(ofReviews.count, "open ")) and \(ofUsers.count) point\(ofUsers.count == 1 ? "" : "s") of its users, "
+            + "of \(checkout.name)",
+        "handle them before new work\(ofUsers.isEmpty ? "" : ", those of its users first, who wait for an answer"). Each is the file \(clone)/<id>.md, which holds the point, its proofs and how to "
           + "handle it. Close each by \(closingCommands("<id>")); several of one outcome take one call, their ids side by "
           + "side.", "more open "
       )
@@ -194,6 +203,10 @@ func listFindings(
         "more such "
       )
     }
+  let howMany =
+    left == 0
+    ? "all"
+    : "the newest \(newest.count)\(ofUsers.isEmpty ? "" : " of the findings and each point of its users")"
   if left > 0 {
     after.insert(
       "Not shown: \(counted(left, more)). \(asked.command) lists all \(found.count).", at: 0)
@@ -201,7 +214,6 @@ func listFindings(
   say(
     .passed(
       ([
-        "one-gate review: \(first), \(left > 0 ? "the newest \(shown.count)" : "all") shown here, in \(from) \(time): "
-          + what
+        "one-gate review: \(first), \(howMany) shown here, in \(from) \(time): " + what
       ] + lines + after + ofBranches).joined(separator: "\n")))
 }

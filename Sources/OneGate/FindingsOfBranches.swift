@@ -50,8 +50,10 @@ func linesOfTheBranches(
 
 /// What stands in the brackets after a finding's id in a list.
 func saidOf(_ finding: Finding) -> String {
-  [
-    finding["kind"], finding["system"], finding["raised"].map { "raised \($0)" },
+  let raisers = finding.raisers.map(\.name).joined(separator: " and ")
+  return [
+    raisers.isEmpty ? finding["kind"] : "\(kindOfFeedback) of \(raisers)", finding["system"],
+    finding["raised"].map { "raised \($0)" },
     finding.isOpen ? nil : finding["closed"].map { "closed \($0)" },
   ].compactMap { $0 }.joined(separator: ", ")
 }

@@ -191,6 +191,18 @@ below).
   reviewed before they landed stand after all those, under words of their own, each line begun `- of the branch <branch>: `:
   the first line does not count them, and `--newest <n>` shows the newest n of them too. Origin is asked which of the branches
   it still has: beside a finding whose branch is gone stands whether the default branch holds what was reviewed.
+- `one-gate review raise <library> "<title>" < <file>`, in the checkout of a project that uses another repository, tells that one
+  what was lacking, where it was worked around, an error that named no fix, or a surprise. The library is named as its
+  findings are filed, by the last part of its origin's address, and the file holds the parts of `PartOfARaisedText` in
+  Sources/OneGate/TextOfAPoint.swift in their order, each begun by its word. The point is an open finding of the library, of
+  the kind `feedback`; the program writes beside the text which project raised it, at which commit, when and on which machine.
+  The places it names are looked up at HEAD. A key in the title or the text is refused and not masked, as who writes it can
+  take it out; no program can tell whether a text holds a customer's data or a fact of an account, so its writer sees to that.
+  While the library has open points of its users nothing is written at first: they are shown, with the two commands that go on,
+  `--same-as <id>`, which adds this project with its own text to that point, and `--after <id>`, the last one shown, which raises a new one and is refused
+  where another came since. A repository of which the findings hold nothing yet is given with
+  `--new-repository <address>`, which its origin is asked by.
+  The library's list has the points of its users before all others, counted apart, and `--newest <n>` leaves out none of them.
 - `one-gate review close <id> [<id>…] mended <commit>`, the commit of the checkout that mends them, on a branch of origin,
   `one-gate review close <id> [<id>…] no-fault "<why>"`, or `one-gate review close <id> [<id>…] not-taken-up "<why>"`
   closes the findings of those ids in one commit, pushed: the first two say whether they held, and the last that nobody

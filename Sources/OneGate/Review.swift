@@ -1,4 +1,4 @@
-import Foundation
+package import Foundation
 
 /// The machine's file that `one-gate review` goes by, under the home folder (`ReviewMachineFile`): a JSON object whose
 /// key `findings` is the git address of the private repository of findings, which this public repository does not name.
@@ -40,6 +40,19 @@ package struct Finding: Equatable, Sendable {
       guard line.hasPrefix("\(field):") else { return nil }
       return String(line.dropFirst(field.count + 1).drop { $0 == " " })
     }.first
+  }
+
+  /// The value of each line of the header that has the field, in their order.
+  func all(_ field: String) -> [String] {
+    header.filter { $0.hasPrefix("\(field): ") }.map { String($0.dropFirst(field.count + 2)) }
+  }
+
+  /// With `lines` after those of its header, and its text as `change` makes it.
+  func adding(_ lines: [String], changing change: (String) -> String) -> Finding {
+    var added = self
+    added.header += lines
+    added.text = change(text)
+    return added
   }
 
   package var isOpen: Bool { self["state"] == "open" }
@@ -120,13 +133,17 @@ private func refuse(failed: [String]) throws {
 
 /// `one-gate review` given `words`, run in `folder`, which a checkout holds, with `home` the user's home folder.
 package func review(
-  _ words: [String], in folder: String, home: String, say: @escaping @Sendable (Line) -> Void
+  _ words: [String], in folder: String, home: String, standardInput: FileHandle = .standardInput,
+  say: @escaping @Sendable (Line) -> Void
 ) throws {
   let usage = usage(of: "review")
   switch words.first {
   case "findings":
     try listFindings(
       Array(words.dropFirst()), of: ReviewedCheckout(holding: folder), home: home, say: say)
+  case "raise":
+    try raise(
+      Array(words.dropFirst()), in: folder, home: home, input: standardInput, say: say)
   case "send" where words.count == 2:
     try sendKept(words[1], in: folder, home: home, say: say)
   case "close" where words.count >= 2:
@@ -270,8 +287,8 @@ func isAName(_ name: String) -> Bool {
   !name.isEmpty && !name.hasPrefix(".") && name.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil
 }
 
-/// The id given, as the list names it, or as the path of its file: one of `repository`'s findings.
-private func findingId(_ given: String, of repository: String) throws -> String {
+/// The id given, as the list names it, or as the path of its file, and the repository whose finding it is.
+func idOfAFinding(_ given: String) throws -> (repository: String, id: String) {
   var id = Substring(given)
   if let at = id.range(of: "/\(findingsCloneInHome)/") { id = id[at.upperBound...] }
   if id.hasSuffix(".md") { id = id.dropLast(3) }
@@ -281,12 +298,18 @@ private func findingId(_ given: String, of repository: String) throws -> String 
       "\(given) is no finding's id, which is <repository>/<name>, as one-gate review findings lists it"
     )
   }
-  guard parts[0] == repository else {
+  return (parts[0], parts.joined(separator: "/"))
+}
+
+/// The id given, of one of `repository`'s findings.
+private func findingId(_ given: String, of repository: String) throws -> String {
+  let (its, id) = try idOfAFinding(given)
+  guard its == repository else {
     throw Refused(
-      "\(given) is a finding of \(parts[0]), and this checkout is of \(repository): close it in a "
-        + "checkout of \(parts[0])")
+      "\(given) is a finding of \(its), and this checkout is of \(repository): close it in a "
+        + "checkout of \(its)")
   }
-  return parts.joined(separator: "/")
+  return id
 }
 
 /// The words by which a session says what it did about a finding.

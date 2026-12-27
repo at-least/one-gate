@@ -24,6 +24,12 @@ package struct Subcommand: Sendable {
   }
 }
 
+/// How a point is raised for another repository, with what no program can tell of its text.
+let usageOfRaise =
+  "raise <library> \"<title>\" [--new-repository <address>] [--after <id>|--same-as <id>] < <a file of the lines "
+  + PartOfARaisedText.allCases.map { "\($0.rawValue):" }.joined(separator: " ")
+  + ", with nothing of a customer and no fact of an account in it>"
+
 /// Every subcommand, in the order the usage lists them. A name that is not here is refused with them all.
 package let subcommands: [Subcommand] = [
   Subcommand(
@@ -45,7 +51,7 @@ package let subcommands: [Subcommand] = [
     "review",
     usages: [
       "findings [\(listsNotReviewed)|\(listsNotTakenUp)] [--newest <n>]",
-      "close <id> [<id>…] mended <commit>",
+      usageOfRaise, "close <id> [<id>…] mended <commit>",
       "close <id> [<id>…] no-fault \"<why>\"", "close <id> [<id>…] not-taken-up \"<why>\"",
       "plan <commit> [\(byAReviewer) <name>]", "range [\(byAReviewer) <name>]", "send <folder>",
       usageOfABranchsReview, "baseline \(byAReviewer) <name> [<commit>]",

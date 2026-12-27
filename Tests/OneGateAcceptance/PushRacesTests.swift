@@ -35,14 +35,14 @@ private let gitWithOthers = """
   """
 
 /// The words of a push that name the findings' branch, and a note's ref.
-private enum Pushed: String {
+enum Pushed: String {
   case findings = "main"
   case note = "commit-review"
 }
 
 extension ReviewedRepository {
   /// The first `scripts.count` pushes of `pushed` have each script run before them.
-  fileprivate func others(before pushed: Pushed, _ scripts: [String]) throws {
+  func others(before pushed: Pushed, _ scripts: [String]) throws {
     try write(["bin/git": gitWithOthers, "others/\(pushed.rawValue)/pushes": ""], in: home)
     try makeExecutable("\(home)/bin/git")
     for (number, script) in scripts.enumerated() {
@@ -60,13 +60,13 @@ extension ReviewedRepository {
   }
 
   /// How many pushes of `pushed` were begun, once `others` stand before them.
-  fileprivate func pushes(of pushed: Pushed) throws -> Int {
+  func pushes(of pushed: Pushed) throws -> Int {
     try String(contentsOfFile: "\(home)/others/\(pushed.rawValue)/pushes", encoding: .utf8)
       .split(separator: "\n").count
   }
 
   /// A script by which another clone of the findings has `change`, run in it, on origin's main.
-  fileprivate func anotherClone(_ change: String, as message: String) -> String {
+  func anotherClone(_ change: String, as message: String) -> String {
     """
     cd "\(folder)/findings"
     git pull --quiet origin main
