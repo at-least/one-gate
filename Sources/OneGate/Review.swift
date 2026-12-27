@@ -1,4 +1,4 @@
-import Foundation
+package import Foundation
 
 /// The machine's file that `one-gate review` goes by, under the home folder (`ReviewMachineFile`): a JSON object whose
 /// key `findings` is the git address of the private repository of findings, which this public repository does not name.
@@ -42,6 +42,19 @@ package struct Finding: Equatable, Sendable {
     }.first
   }
 
+  /// The value of each line of the header that has the field, in their order.
+  func all(_ field: String) -> [String] {
+    header.filter { $0.hasPrefix("\(field): ") }.map { String($0.dropFirst(field.count + 2)) }
+  }
+
+  /// With `lines` after those of its header, and its text as `change` makes it.
+  func adding(_ lines: [String], changing change: (String) -> String) -> Finding {
+    var added = self
+    added.header += lines
+    added.text = change(text)
+    return added
+  }
+
   package var isOpen: Bool { self["state"] == "open" }
 
   package var file: String {
@@ -57,16 +70,28 @@ package struct Finding: Equatable, Sendable {
       header.filter { !$0.hasPrefix("outcome:") && !$0.hasPrefix("closed:") }.map {
         $0.hasPrefix("state:") ? "state: closed" : $0
       } + ["outcome: \(closing.outcome)", "closed: \(time)"]
-    if let before = self["closed"], !text.contains("\n\n## Closed at \(before)\n"),
-      let heading = text.range(of: "\n\n## Closed\n", options: .backwards)
-    {
-      // an older OneGate wrote the time in the header alone, where this closing's takes its place
-      closed.text.replaceSubrange(heading, with: "\n\n## Closed at \(before)\n")
-    }
-    closed.text += "\n\n## Closed at \(time)\n\n\(withoutKeys(closing.words))"
+    closed.text = textWithItsLastClosingDated
+    closed.text += "\n\n## Closed at \(time)\n\n\(withoutKeys(closing.words(of: self["kind"])))"
     return closed
   }
 }
+
+extension Finding {
+  /// The text with the time at its last closing's heading, which an older OneGate wrote in the header alone, where the next
+  /// closing's takes its place.
+  var textWithItsLastClosingDated: String {
+    var dated = text
+    if let before = self["closed"], !dated.contains("\n\n## Closed at \(before)\n"),
+      let heading = dated.range(of: "\n\n## Closed\n", options: .backwards)
+    {
+      dated.replaceSubrange(heading, with: "\n\n## Closed at \(before)\n")
+    }
+    return dated
+  }
+}
+
+/// What the outcome of an answer begins with that was closed as its project raised the point again, before the new point's id.
+let raisedAgainOutcome = "raised-again "
 
 /// The outcome of a finding that nobody weighed.
 let notTakenUp = "not-taken-up"
@@ -83,6 +108,8 @@ package enum Closing: Equatable, Sendable {
   /// A failed review's, closed by OneGate once a range holding its tip was reviewed, by whichever reviewer: that range,
   /// `<A>[,<A>…]..<B>`.
   case reviewed(range: String)
+  /// An answer's, closed by OneGate as the project that it was given raised the point again, as the finding `id` of the library.
+  case raisedAgain(as: String)
 
   var outcome: String {
     switch self {
@@ -90,16 +117,23 @@ package enum Closing: Equatable, Sendable {
     case .noFault: "no-fault"
     case .notTakenUp: OneGate.notTakenUp
     case .reviewed(let range): "reviewed \(range)"
+    case .raisedAgain(let id): "\(raisedAgainOutcome)\(id)"
     }
   }
 
-  var words: String {
+  /// What the finding's text says of it, by the finding's `kind`, as what a project does of an answer is another thing.
+  func words(of kind: String?) -> String {
     switch self {
+    case .mended(let commit) where kind == kindOfAnAnswer:
+      "The workaround was taken away in commit \(commit)."
+    case .noFault(let why) where kind == kindOfAnAnswer: "Nothing was to be taken away: \(why)"
+    case .notTakenUp(let why) where kind == kindOfAnAnswer: "The workaround stays: \(why)"
     case .mended(let commit): "Held, and mended in commit \(commit)."
     case .noFault(let why): "Did not hold: \(why)"
     case .notTakenUp(let why): "Not weighed, so not known to hold or not: \(why)"
     case .reviewed(let range):
       "Its last commit was reviewed in the range \(range)."
+    case .raisedAgain(let id): "Not agreed to, and raised again as `\(id)`."
     }
   }
 }
@@ -120,13 +154,19 @@ private func refuse(failed: [String]) throws {
 
 /// `one-gate review` given `words`, run in `folder`, which a checkout holds, with `home` the user's home folder.
 package func review(
-  _ words: [String], in folder: String, home: String, say: @escaping @Sendable (Line) -> Void
+  _ words: [String], in folder: String, home: String, standardInput: FileHandle = .standardInput,
+  say: @escaping @Sendable (Line) -> Void
 ) throws {
   let usage = usage(of: "review")
   switch words.first {
+  case "findings" where Array(words.dropFirst()) == [listsRaised]:
+    try listRaised(of: ReviewedCheckout(holding: folder), home: home, say: say)
   case "findings":
     try listFindings(
       Array(words.dropFirst()), of: ReviewedCheckout(holding: folder), home: home, say: say)
+  case "raise":
+    try raise(
+      Array(words.dropFirst()), in: folder, home: home, input: standardInput, say: say)
   case "send" where words.count == 2:
     try sendKept(words[1], in: folder, home: home, say: say)
   case "close" where words.count >= 2:
@@ -159,7 +199,7 @@ package func review(
 
 /// `one-gate review close <id> [<id>…] mended <commit>|no-fault <why>|not-taken-up <why>`, given the words after close:
 /// every one of them closed in one commit and one push, or none, where the refusal names each that cannot be. One that was
-/// closed as another outcome is closed anew.
+/// closed as another outcome is closed anew. The same commit gives each project that raised one of them its answer.
 private func close(
   _ words: [String], in folder: String, home: String, say: (Line) -> Void
 ) throws {
@@ -185,13 +225,15 @@ private func close(
     } catch let refused as Refused { wrong.append(refused.description) }
   }
   let origin = try ReviewMachineFile(home: home).findingsOrigin()
+  let address = withoutAPassword(try configuredOrigin(of: checkout.root) ?? "no origin")
   do {
     // by the outcome's word alone, as each commit that mends one is another
     var before: [String: Int] = [:]
-    let time = timestamp()
     let count = "\(ids.count) finding\(ids.count == 1 ? "" : "s") of \(checkout.name)"
     var begin: WhereRangesBegin?
     var said: [String] = []
+    var answered: [String] = []
+    var left: [String] = []
     /// The notes as they are now, beside what is asked for: a look that fails closes that all the same, and says so.
     func lookAtTheNotes() throws -> Bool {
       // of the try that begins alone
@@ -216,6 +258,10 @@ private func close(
       before = [:]
       var closed: [Finding] = []
       var wrongNow = wrong
+      var answers: [Finding] = []
+      left = []
+      var taken: Set<String> = []
+      let time = timestamp()
       for id in ids {
         do {
           let finding = try standing.toClose(id, as: closing.outcome)
@@ -224,6 +270,10 @@ private func close(
               1
           }
           closed.append(finding.closed(closing, at: time))
+          let told = try standing.answers(
+            to: finding, closedAs: closing, by: checkout.name, at: address, time, besides: &taken)
+          answers += told.written
+          left += told.left
         } catch let refused as Refused {
           try refuseIfInterrupted()
           wrongNow.append(refused.description)
@@ -233,7 +283,10 @@ private func close(
         throw Refused("nothing closed: \(wrongNow.joined(separator: "\n"))")
       }
       var change = ChangeOfFindings(
-        closed, message: "\(closing.outcome): \(count) closed\n\n\(ids.joined(separator: "\n"))")
+        closed + answers,
+        message: "\(closing.outcome): \(count) closed\n\n"
+          + (ids + answers.map { "answered by \($0.id)" }).joined(separator: "\n"))
+      answered = answers.map(\.id)
       if let begin {
         (change, said) = try withTheFailuresRead(
           change, over: try standing.of(checkout.name), by: begin, at: time)
@@ -242,6 +295,13 @@ private func close(
     }
     guard let pushed else { return }
     for line in said { say(.passed("one-gate review: \(line)")) }
+    if !answered.isEmpty {
+      say(
+        .passed(
+          "one-gate review: who raised it is answered in the same commit, in its own list: \(answered.joined(separator: ", "))"
+        ))
+    }
+    for line in left { say(.passed("one-gate review: \(line)")) }
     let anew =
       before.isEmpty
       ? ""
@@ -272,8 +332,8 @@ func isAName(_ name: String) -> Bool {
   !name.isEmpty && !name.hasPrefix(".") && name.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil
 }
 
-/// The id given, as the list names it, or as the path of its file: one of `repository`'s findings.
-private func findingId(_ given: String, of repository: String) throws -> String {
+/// The id given, as the list names it, or as the path of its file, and the repository whose finding it is.
+func idOfAFinding(_ given: String) throws -> (repository: String, id: String) {
   var id = Substring(given)
   if let at = id.range(of: "/\(findingsCloneInHome)/") { id = id[at.upperBound...] }
   if id.hasSuffix(".md") { id = id.dropLast(3) }
@@ -283,12 +343,18 @@ private func findingId(_ given: String, of repository: String) throws -> String 
       "\(given) is no finding's id, which is <repository>/<name>, as one-gate review findings lists it"
     )
   }
-  guard parts[0] == repository else {
+  return (parts[0], parts.joined(separator: "/"))
+}
+
+/// The id given, of one of `repository`'s findings.
+private func findingId(_ given: String, of repository: String) throws -> String {
+  let (its, id) = try idOfAFinding(given)
+  guard its == repository else {
     throw Refused(
-      "\(given) is a finding of \(parts[0]), and this checkout is of \(repository): close it in a "
-        + "checkout of \(parts[0])")
+      "\(given) is a finding of \(its), and this checkout is of \(repository): close it in a "
+        + "checkout of \(its)")
   }
-  return parts.joined(separator: "/")
+  return id
 }
 
 /// The words by which a session says what it did about a finding.
@@ -354,18 +420,18 @@ func reviewTimeFormat() -> DateFormatter {
 func timestamp() -> String { reviewTimeFormat().string(from: Date()) }
 
 /// `work`'s answer, given OneGate's clone of the findings made main of `origin`, the machine's file's address, again, which no other process changes
-/// while it works.
+/// while it works. Where `end` is given, neither the wait for another that holds the clone nor a git on it lasts longer.
 func withFindings<Made>(
-  at origin: String, home: String, say: (Line) -> Void,
+  at origin: String, home: String, until end: ContinuousClock.Instant? = nil, say: (Line) -> Void,
   _ work: (FindingsClone) throws -> Made
 ) throws -> Made {
   let clone = "\(home)/\(findingsCloneInHome)"
   try FileManager.default.createDirectory(
     atPath: folderHolding(clone), withIntermediateDirectories: true)
   return try whileHolding(
-    "\(clone).lock", what: "OneGate's clone of the findings", say: say
+    "\(clone).lock", what: "OneGate's clone of the findings", until: end, say: say
   ) {
-    try work(FindingsClone(origin: origin, clone: clone))
+    try work(FindingsClone(origin: origin, clone: clone, until: end))
   }
 }
 
@@ -418,17 +484,18 @@ private enum TriedPush {
 /// pause between. The clone's lock is held for one push alone, so that the other writers of this machine are not held up
 /// meanwhile. `before` is asked before each try, outside that lock and before origin's findings are fetched, so that it
 /// takes nothing from the time between that fetch and the push. A push that is lost for the whole time is refused, saying that
-/// `nothing` was done, and what to do as `mend`.
+/// `nothing` was done, and what to do as `mend`. Where `end` is given, all of it is over by then: what is begun is stopped,
+/// the wait for the clone and a push too, which origin may have taken all the same, and that is refused.
 func changeFindings(
   at origin: String, home: String, nothing: String, mend: String = "run the same command again",
-  atMost bound: Duration = boundOfAReviewsPushes, clock: ClockOfPushes = ClockOfPushes(),
-  say: (Line) -> Void, before: () throws -> Bool = { true },
+  atMost bound: Duration = boundOfAReviewsPushes, until end: ContinuousClock.Instant? = nil,
+  clock: ClockOfPushes = ClockOfPushes(), say: (Line) -> Void, before: () throws -> Bool = { true },
   _ made: (_ standing: FindingsClone) throws -> ChangeOfFindings?
 ) throws -> String? {
   var tries = TriesOfAPush(atMost: bound, by: clock)
   while true {
     guard try before() else { return nil }
-    let tried = try withFindings(at: origin, home: home, say: say) { findings in
+    let tried = try withFindings(at: origin, home: home, until: end, say: say) { findings in
       try findings.tried(nothing: nothing, mend: mend, say: say, made)
     }
     switch tried {
@@ -449,20 +516,35 @@ func changeFindings(
   }
 }
 
+/// `most`, or the time that is left until `end`, where one is given and that is less; refused where none is left.
+private func timeLeft(until end: ContinuousClock.Instant?, atMost most: Duration = programTimeBound)
+  throws -> Duration
+{
+  guard let end else { return most }
+  let left = end - .now
+  guard left > .zero else {
+    throw Refused("the time that this change of the findings has was over")
+  }
+  return min(left, most)
+}
+
 /// OneGate's clone of the findings, made origin's main again.
 struct FindingsClone {
   let origin: String
   let clone: String
+  /// By when each git that changes the clone or asks origin is stopped, beside its own bound, where the caller has no more time.
+  private let end: ContinuousClock.Instant?
   /// Origin's main as it was taken, by its short hash.
   let tip: String
 
-  init(origin: String, clone: String) throws {
+  init(origin: String, clone: String, until end: ContinuousClock.Instant? = nil) throws {
     self.origin = origin
     self.clone = clone
+    self.end = end
     if !FileManager.default.fileExists(atPath: "\(clone)/.git") {
       let cloned = try attemptInOneLog(
         gitThatMakesARepository(.cloned, ["--no-checkout", origin, clone]),
-        stoppingAfter: .seconds(120))
+        stoppingAfter: timeLeft(until: end, atMost: networkBound))
       guard cloned.end == .exited(0) else {
         throw Refused(
           "git clone \(origin) ended with \(cloned.end.whatHappened): \(why(cloned.log)); look at the address `findings` in the "
@@ -477,19 +559,24 @@ struct FindingsClone {
     }
     _ = try answer(
       git(["-C", clone, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"]),
-      stoppingAfter: .seconds(120))
+      stoppingAfter: timeLeft(until: end, atMost: networkBound))
     // forced, so that a file a killed run wrote, which origin has changed since, does not stop the checkout
     _ = try answer(
-      git(["-C", clone, "checkout", "--quiet", "--force", "-B", "main", "origin/main"]))
-    _ = try answer(git(["-C", clone, "clean", "--quiet", "-d", "--force", "-x"]))
+      git(["-C", clone, "checkout", "--quiet", "--force", "-B", "main", "origin/main"]),
+      stoppingAfter: timeLeft(until: end))
+    _ = try answer(
+      git(["-C", clone, "clean", "--quiet", "-d", "--force", "-x"]),
+      stoppingAfter: timeLeft(until: end))
     tip = try answer(git(["-C", clone, "rev-parse", "--short", "HEAD"]))
   }
 
-  func of(_ repository: String) throws -> [Finding] {
+  /// The findings of `repository`, those of one `kind` alone where that is given, by which their files' names begin: only of a
+  /// kind of what one repository tells another.
+  func of(_ repository: String, named kind: String? = nil) throws -> [Finding] {
     let folder = "\(clone)/\(repository)"
     guard FileManager.default.fileExists(atPath: folder) else { return [] }
     return try names(inFolder: folder).filter {
-      $0.hasSuffix(".md")
+      $0.hasSuffix(".md") && (kind == nil || $0.hasPrefix("\(kind ?? "")-"))
     }
     .sorted().compactMap { try finding("\(repository)/\($0.dropLast(3))") }
   }
@@ -538,8 +625,14 @@ struct FindingsClone {
     guard let refused else { return .done(short) }
     try refuseIfInterrupted()
     let said = "\(nothing): git push to \(origin) \(refused)"
+    if let end, .now >= end {
+      // the clone is made origin's main again by whoever takes it next
+      throw PushOfNoKnownEnd(
+        description:
+          "\(said), as the time for it was over; whether origin took it all the same is not known")
+    }
     let standing: FindingsClone
-    do { standing = try FindingsClone(origin: origin, clone: clone) } catch {
+    do { standing = try FindingsClone(origin: origin, clone: clone, until: end) } catch {
       try refuseIfInterrupted()
       throw PushOfNoKnownEnd(
         description:
@@ -592,12 +685,15 @@ struct FindingsClone {
       try Data(message.utf8).write(to: URL(fileURLWithPath: words))
       // by force, as a proof may be a .gitignore that another of them matches
       _ = try answer(
-        git(own + ["add", "--force", "--pathspec-from-file=\(paths)", "--pathspec-file-nul"]))
-      _ = try answer(git(own + ["commit", "--quiet", "--file", words]))
+        git(own + ["add", "--force", "--pathspec-from-file=\(paths)", "--pathspec-file-nul"]),
+        stoppingAfter: timeLeft(until: end))
+      _ = try answer(
+        git(own + ["commit", "--quiet", "--file", words]),
+        stoppingAfter: timeLeft(until: end))
     }
     let pushed = try attemptInOneLog(
-      git(own + ["push", "--quiet", "origin", "HEAD:refs/heads/main"]), stoppingAfter: .seconds(120)
-    )
+      git(own + ["push", "--quiet", "origin", "HEAD:refs/heads/main"]),
+      stoppingAfter: timeLeft(until: end, atMost: networkBound))
     return pushed.end == .exited(0)
       ? nil : "ended with \(pushed.end.whatHappened): \(why(pushed.log))"
   }

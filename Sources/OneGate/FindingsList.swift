@@ -31,7 +31,7 @@ private struct FindingsAsked {
     let ways =
       "run one-gate review findings for every open finding, with \(listsNotReviewed) after it for those that lie in paths "
       + "that are not reviewed or \(listsNotTakenUp) for those closed as not taken up, and with --newest <n> last for the "
-      + "newest n of them"
+      + "newest n of them; \(listsRaised) alone lists what this project raised of other repositories"
     var words = words[...]
     which =
       switch words.first {
@@ -81,7 +81,8 @@ private func newestFirst(_ findings: [Finding]) -> [Finding] {
 }
 
 /// Those of `open` that lie in paths which origin's default branch, as `clone` has it, says are not reviewed, the entries
-/// they lie in, and what of the entries could not be read. A failed review's lies in none.
+/// they lie in, and what of the entries could not be read. A failed review's lies in none, and one of the repository's users names
+/// files of theirs.
 private func notReviewed(among open: [Finding], in clone: String) throws -> (
   findings: [Finding], entries: [PathNotReviewed], said: [String]
 ) {
@@ -91,7 +92,7 @@ private func notReviewed(among open: [Finding], in clone: String) throws -> (
   let tree = try FilesOfATree(of: tip, in: clone)
   var lying: [Finding] = []
   var holding: Set<String> = []
-  for finding in open where finding["kind"] != "failed" {
+  for finding in open where finding["kind"] != "failed" && !finding.isBetweenRepositories {
     let named = tree.named(by: finding)
     guard named.isAllIn(entries) else { continue }
     lying.append(finding)
@@ -103,14 +104,18 @@ private func notReviewed(among open: [Finding], in clone: String) throws -> (
 
 /// `one-gate review findings [--not-reviewed|--not-taken-up] [--newest <n>]`, given the words after findings: the open
 /// findings of the checkout's repository but those that lie in paths that are not reviewed, which are counted, or those
-/// alone, or those closed as not taken up. The first of the three has those of branches apart (`linesOfTheBranches`).
+/// alone, or those closed as not taken up. The first of the three has the points of the repository's users before all others, each
+/// of them whatever `--newest` says, then the answers to what this one raised of which there is something to do
+/// (`AnswersWithTheirVersions`), and those of branches apart (`linesOfTheBranches`).
 func listFindings(
-  _ words: [String], of checkout: ReviewedCheckout, home: String, say: (Line) -> Void
+  _ words: [String], of checkout: ReviewedCheckout, home: String,
+  say: @escaping @Sendable (Line) -> Void
 ) throws {
   let began = ContinuousClock.now
   let asked = try FindingsAsked(by: words)
+  let machine = try ReviewMachineFile(home: home)
   let (all, from, clone) = try withFindings(
-    at: ReviewMachineFile(home: home).findingsOrigin(), home: home, say: say
+    at: machine.findingsOrigin(), home: home, say: say
   ) { findings in
     (
       try findings.of(checkout.name), "\(findings.origin) at \(findings.tip)", findings.clone
@@ -125,20 +130,32 @@ func listFindings(
       lying.said = ["which of them lie in paths that are not reviewed is not known, as \(error)"]
     }
   }
+  var ofAnswers: [String] = []
   let ids = Set(lying.findings.map(\.id))
-  let found =
+  var found =
     switch asked.which {
     case .toHandle: open.filter { !ids.contains($0.id) && $0.branches == nil }
     case .notReviewed: lying.findings
-    case .notTakenUp: all.filter { !$0.isOpen && $0["outcome"] == notTakenUp }
+    // of an answer the words mean that a workaround stays, which somebody weighed
+    case .notTakenUp:
+      all.filter {
+        !$0.isOpen && $0["outcome"] == notTakenUp && $0["kind"] != kindOfAnAnswer
+      }
     }
+  if asked.which == .toHandle {
+    let answers = found.filter { $0["kind"] == kindOfAnAnswer }
+    let looked = try AnswersWithTheirVersions(
+      answers, at: machine.findingsOrigin(), home: home, within: boundOfALookForVersions, say: say)
+    found = found.filter { $0["kind"] != kindOfAnAnswer } + looked.toHandle
+    ofAnswers = looked.said
+  }
   func counted(_ count: Int, _ kind: String) -> String {
     "\(count) \(kind)finding\(count == 1 ? "" : "s")"
   }
   let paths = named(lying.entries)
   var ofBranches: [String] = []
   // each begun as no finding's line is, as the lines of findings are counted
-  var after = lying.said.map { "Of the paths that are not reviewed: \($0)" }
+  var after = ofAnswers + lying.said.map { "Of the paths that are not reviewed: \($0)" }
   if asked.which == .toHandle, !ids.isEmpty {
     after.append(
       "\(counted(ids.count, "more open ")) lie\(ids.count == 1 ? "s" : "") in paths that are not reviewed, \(paths): "
@@ -162,22 +179,40 @@ func listFindings(
     say(.passed((["one-gate review: \(none)"] + after + ofBranches).joined(separator: "\n")))
     return
   }
-  let shown = inTheOrderToHandle(
+  // first and each of them, however few are asked for, as somebody waits for them
+  let told = asked.which == .toHandle ? newestFirst(found.filter(\.isBetweenRepositories)) : []
+  let answers = told.filter { $0["kind"] == kindOfAnAnswer }
+  let ofUsers = told.filter { $0["kind"] != kindOfAnAnswer }
+  let apart = [
+    (ofUsers.count, "point\(ofUsers.count == 1 ? "" : "s") of its users"),
+    (answers.count, "answer\(answers.count == 1 ? "" : "s") to what it raised"),
+  ].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
+  let ofReviews = found.filter { finding in !told.contains { $0.id == finding.id } }
+  let newest = inTheOrderToHandle(
     // a failed review is as new as a point raised then
-    Array(newestFirst(found).prefix(asked.newest ?? found.count)))
+    Array(newestFirst(ofReviews).prefix(asked.newest ?? ofReviews.count)))
+  let shown = ofUsers + answers + newest
   let left = found.count - shown.count
   let lines = shown.map { finding in
     let of = [saidOf(finding), finding.ofItsBranches].compactMap { $0 }.joined(separator: ", ")
     return "- \(finding.id) (\(of)): \(finding.title)"
+      + (finding.saidOfTheAnswer.map { " [\($0)]" } ?? "")
   }
   let (first, what, more) =
     switch asked.which {
     case .toHandle:
       (
-        "\(counted(found.count, "open ")) of \(checkout.name)",
-        "handle them before new work. Each is the file \(clone)/<id>.md, which holds the point, its proofs and how to "
-          + "handle it. Close each by \(closingCommands("<id>")); several of one outcome take one call, their ids side by "
-          + "side.", "more open "
+        told.isEmpty
+          ? "\(counted(found.count, "open ")) of \(checkout.name)"
+          : "\(([counted(ofReviews.count, "open ")] + apart.dropLast()).joined(separator: ", ")) and \(apart.last ?? ""), of "
+            + checkout.name,
+        "handle them before new work\(ofUsers.isEmpty ? "" : ", those of its users first, who wait for an answer"). Each is "
+          + "the file \(clone)/<id>.md, which holds the point, its proofs and how to handle it. Close each by "
+          + "\(closingCommands("<id>")); several of one outcome take one call, their ids side by side."
+          + (answers.isEmpty
+            ? ""
+            : " An answer is closed by the same words, and its file says what each of them means there."),
+        "more open "
       )
     case .notReviewed:
       (
@@ -194,6 +229,10 @@ func listFindings(
         "more such "
       )
     }
+  let howMany =
+    left == 0
+    ? "all"
+    : "the newest \(newest.count)\(told.isEmpty ? "" : " of the findings and all of the rest")"
   if left > 0 {
     after.insert(
       "Not shown: \(counted(left, more)). \(asked.command) lists all \(found.count).", at: 0)
@@ -201,7 +240,6 @@ func listFindings(
   say(
     .passed(
       ([
-        "one-gate review: \(first), \(left > 0 ? "the newest \(shown.count)" : "all") shown here, in \(from) \(time): "
-          + what
+        "one-gate review: \(first), \(howMany) shown here, in \(from) \(time): " + what
       ] + lines + after + ofBranches).joined(separator: "\n")))
 }

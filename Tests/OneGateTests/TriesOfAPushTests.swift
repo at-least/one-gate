@@ -89,6 +89,27 @@ private func withAnOriginThatAlwaysWins(
   }
 }
 
+/// Another command holds the clone: a change that is to be over at an end waits for it until then, and is refused with
+/// nothing pushed.
+@Test func aChangeThatHasAnEndWaitsForTheCloneNoLonger() throws {
+  try withAnOriginThatAlwaysWins { origin, home, _ in
+    let other = try takeTheLock("\(home)/\(findingsCloneInHome).lock")
+    defer { close(other) }
+    let refused = #expect(throws: Refused.self) {
+      _ = try changeFindings(
+        at: origin, home: home, nothing: "nothing closed", until: .now + .milliseconds(200),
+        say: { _ in }
+      ) { _ in
+        Issue.record("the change was worked out")
+        return nil
+      }
+    }
+    #expect(
+      refused?.description.contains("s for OneGate's clone of the findings (") == true,
+      "\(refused?.description ?? "")")
+  }
+}
+
 private let findingFileOfATest = """
   ---
   state: open

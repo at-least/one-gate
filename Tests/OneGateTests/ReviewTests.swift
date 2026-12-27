@@ -202,7 +202,7 @@ func aWordTheListDoesNotTakeIsRefusedWithTheWaysItIsCalled(words: [String], why:
     refused
       == "\(why)run one-gate review findings for every open finding, with --not-reviewed after it for those that lie in "
       + "paths that are not reviewed or --not-taken-up for those closed as not taken up, and with --newest <n> last for the "
-      + "newest n of them")
+      + "newest n of them; --raised alone lists what this project raised of other repositories")
 }
 
 /// A file a killed run wrote in OneGate's clone, which origin changed since, is put back as origin has it, and so is a

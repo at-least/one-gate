@@ -160,14 +160,16 @@ private func holdToTheEnd(
 
 /// `work`'s answer, with the file `path` held for it, after waiting for another that holds it; `what` names what the file
 /// guards. Two threads of one process wait for each other as two processes do, and one that holds it already waits for
-/// itself without end. `flock` is the system's, which a test gives another of.
+/// itself without end. Where `end` is given, another that holds it is waited for no longer than that, and past it the wait
+/// is refused, saying who holds it. `flock` is the system's, which a test gives another of.
 package func whileHolding<Made>(
-  _ path: String, what: String, sayingEach period: Duration = .seconds(60),
-  flock: CallOfFlock = flock, say: (Line) -> Void, _ work: () throws -> Made
+  _ path: String, what: String, until end: ContinuousClock.Instant? = nil,
+  sayingEach period: Duration = .seconds(60), flock: CallOfFlock = flock, say: (Line) -> Void,
+  _ work: () throws -> Made
 ) throws -> Made {
   let held = try holding(
-    Lock(path: path, what: what), asksOthersToGiveWay: false, sayingEach: period, flock: flock,
-    say: say)
+    Lock(path: path, what: what), asksOthersToGiveWay: false, until: end, sayingEach: period,
+    flock: flock, say: say)
   defer { LocksHeld.ofThisProcess.letGo(of: held) }
   return try work()
 }
@@ -178,12 +180,13 @@ package func whileHolding<Made>(
 /// the next run, which could then hold that one beside whoever holds the first. So a lock that `flock` gave counts only for
 /// the file that has the name still, and where no other living process says that it holds the lock.
 private func holding(
-  _ lock: Lock, asksOthersToGiveWay: Bool, sayingEach period: Duration,
-  flock call: CallOfFlock = flock, say: (Line) -> Void
+  _ lock: Lock, asksOthersToGiveWay: Bool, until end: ContinuousClock.Instant? = nil,
+  sayingEach period: Duration, flock call: CallOfFlock = flock, say: (Line) -> Void
 ) throws -> HeldLock {
   while true {
     let held = try heldForNow(
-      lock, asksOthersToGiveWay: asksOthersToGiveWay, sayingEach: period, flock: call, say: say)
+      lock, asksOthersToGiveWay: asksOthersToGiveWay, until: end, sayingEach: period, flock: call,
+      say: say)
     // looked at once this one's own words stand beside it, by which another that made the file anew leaves the lock to it
     if isStillNamed(held.files.lock, held.lock) {
       LocksHeld.ofThisProcess.add(held)
@@ -195,8 +198,8 @@ private func holding(
 
 /// `holding`, of a file that may have been removed before this one's words stood beside it.
 private func heldForNow(
-  _ lock: Lock, asksOthersToGiveWay: Bool, sayingEach period: Duration,
-  flock call: CallOfFlock = flock, say: (Line) -> Void
+  _ lock: Lock, asksOthersToGiveWay: Bool, until end: ContinuousClock.Instant?,
+  sayingEach period: Duration, flock call: CallOfFlock = flock, say: (Line) -> Void
 ) throws -> HeldLock {
   var descriptor = try opened(lock.path, by: "which \(lock.what) is held", fix: lock.fixOfNoFile)
   var waiting: Int32?
@@ -217,7 +220,7 @@ private func heldForNow(
     }
     do {
       try waitUntilHeld(
-        lock.what, at: files.lock, sayingEach: period, say: say,
+        lock.what, at: files.lock, until: end, sayingEach: period, say: say,
         waits: {
           if asksOthersToGiveWay, waiting == nil {
             waiting = try heldWithOthers(files.waiting)
@@ -389,8 +392,10 @@ private struct WhoHoldsALock {
 /// line says what is waited for and who holds it, as the wait begins, each `period`, as soon as a holder is known that was
 /// not, and the last how long it took. It is looked at again and again, as a signal that another thread is given ends no
 /// flock that this one waits in. `waits` is called once, before the first line, by which a signal is told as one in the wait.
+/// Past `end`, where one is given, it is refused, saying how long it waited and who holds it.
 private func waitUntilHeld(
-  _ what: String, at path: String, sayingEach period: Duration, say: (Line) -> Void,
+  _ what: String, at path: String, until end: ContinuousClock.Instant? = nil,
+  sayingEach period: Duration, say: (Line) -> Void,
   waits: () throws -> Void = {}, whoHoldsIt: () throws -> WhoHoldsALock, takes: () throws -> Bool
 ) throws {
   if try takes() { return }
@@ -411,6 +416,11 @@ private func waitUntilHeld(
       try refuseIfInterrupted()
       if try takes() { return }
       let now = try whoHoldsIt()
+      if let end, ContinuousClock.now >= end {
+        throw Refused(
+          "waited \(waited().components.seconds)s for \(what) (\(path)), which is all the time that this wait has: "
+            + (try now.said()))
+      }
       if clock() >= next {
         say(
           .passed(

@@ -116,9 +116,9 @@ import Testing
       try #require(try branch.one(by: nothingFound).end == .exited(0))
       let ran = try branch.one(by: nothingFound)
       #expect(ran.end == .exited(79), "\(ran.text)")
-      let today = Date().formatted(.iso8601.year().month().day())
+      let day = today()
       #expect(
-        ran.text.contains("is reviewed already: \(branch.line), noted at \(today)"), "\(ran.text)")
+        ran.text.contains("is reviewed already: \(branch.line), noted at \(day)"), "\(ran.text)")
     }
   }
 #endif

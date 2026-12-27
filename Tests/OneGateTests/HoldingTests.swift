@@ -75,6 +75,28 @@ private func real(_ path: String, whichIs made: () throws -> Void) throws -> Str
   }
 }
 
+/// Whatever the wait is for, it says how long it waited, for what, and who holds that, and the work is not begun.
+@Test func aWaitThatHasAnEndIsRefusedOnceThatIsPast() throws {
+  try inFolder { folder in
+    let path = try real("\(folder)/a.lock", whichIs: { try write(["a.lock": ""], in: folder) })
+    let other = try takeTheLock(path)
+    defer { close(other) }
+    let refused = #expect(throws: Refused.self) {
+      try whileHolding(
+        path, what: "the kite", until: .now + .milliseconds(200), say: { _ in }
+      ) { Issue.record("the work began") }
+    }
+    let said = refused?.description.replacing(#/ [0-9]+s /#, with: " 0s ")
+    #expect(
+      said
+        == "waited 0s for the kite (\(path)), which is all the time that this wait has: \(notSaid(path))"
+    )
+    // one that is free is taken, however late it is
+    flock(other, LOCK_UN)
+    #expect(try whileHolding(path, what: "the kite", until: .now, say: { _ in }) { true })
+  }
+}
+
 /// Another run that looks for what a killed one left holds the folder alone for that time, which a clone with many folders
 /// makes long.
 @Test func whatWaitsForTheFolderThatFormatWritesInSaysSo() throws {

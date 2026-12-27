@@ -203,6 +203,39 @@ below).
   reviewed before they landed stand after all those, under words of their own, each line begun `- of the branch <branch>: `:
   the first line does not count them, and `--newest <n>` shows the newest n of them too. Origin is asked which of the branches
   it still has: beside a finding whose branch is gone stands whether the default branch holds what was reviewed.
+- `one-gate review raise <library> "<title>" < <file>`, in the checkout of a project that uses another repository, tells that one
+  what was lacking, where it was worked around, an error that named no fix, or a surprise. The library is named as its
+  findings are filed, by the last part of its origin's address, and the file holds the parts of `PartOfARaisedText` in
+  Sources/OneGate/TextOfAPoint.swift in their order, each begun by its word. The point is an open finding of the library, of
+  the kind `feedback`; the program writes beside the text which project raised it, at which commit, when and on which machine.
+  The places it names are looked up at HEAD. A key in the title or the text is refused and not masked, as who writes it can
+  take it out; no program can tell whether a text holds a customer's data or a fact of an account, so its writer sees to that.
+  While the library has open points of its users nothing is written at first: they are shown, with the two commands that go on,
+  `--same-as <id>`, which adds this project with its own text to that point, and `--after <id>`, the last one shown, which raises a new one and is refused
+  where another came since. A repository of which the findings hold nothing yet is given with
+  `--new-repository <address>`, which its origin is asked by. No refusal and no answer shows a password of an address.
+  git asks such an address, and a library's address in an answer, by file, http, https, ssh and git alone, so that none
+  starts another program (`askingNobody` in Sources/OneGate/Raise.swift).
+  The library's list has the points of its users before all others, counted apart, and `--newest <n>` leaves out none of them.
+- An answer comes to each project that raised a point in the commit that closes it: an open finding of the kind `answer` in that project's own
+  list, before the points of its reviews, with the outcome, the commit or the reason, and the project's own places. The work
+  it tells of is that project's, which closes it by the same three words: `mended <commit>`, the commit that took the
+  workaround away, `no-fault "<why>"`, nothing was to be taken away, or `not-taken-up "<why>"`, the workaround stays. A point
+  that is closed anew as another outcome has its answers written anew, open again, each keeping what its project closed it with
+  before, but for one of a point that was raised again, which stays closed, as the point goes on as the new one. A project that finds an answer wrong
+  raises the point again by `one-gate review raise <library> "<title>" --again <id of the old point> < <file>`: the new point
+  names the old one and what was answered to it, and the same commit closes the answer. A point is raised again once.
+  An answer with a commit is work once a version holds it. While the list is made the library's origin is asked for the lowest
+  tag of the form 1.2.3 or v1.2.3 that does, by a clone with no files in `~/.cache/one-gate/libraries`, one folder for each
+  address, and the version is
+  written into the answer. One that is in no version yet is counted and not listed, and one of a library with no
+  such tag is listed at once with its commit. `boundOfALookForVersions` in Sources/OneGate/VersionsOfLibraries.swift
+  is how long the list waits for all origins together: of the answers that are left then, it says how many they are. The
+  writing of the versions is inside that time too: what is not written by then the next list looks for again, which is said.
+- `one-gate review findings --raised` lists every point that the checkout's project ever raised, by library: open, or as it was
+  closed, with the commit and the version, or with the reason, also where the project closed the answer before a version
+  came. Its look for versions may take as long as `networkBound` in
+  Sources/OneGate/Record.swift says, as that of a large library's first clone does.
 - `one-gate review close <id> [<id>…] mended <commit>`, the commit of the checkout that mends them, on a branch of origin,
   `one-gate review close <id> [<id>…] no-fault "<why>"`, or `one-gate review close <id> [<id>…] not-taken-up "<why>"`
   closes the findings of those ids in one commit, pushed: the first two say whether they held, and the last that nobody
