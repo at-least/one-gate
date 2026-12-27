@@ -456,16 +456,41 @@ private func noteOnOrigin(_ line: String, by reviewer: String = "fake", in check
   }
 }
 
-/// Points that did not reach the session stay in their folder, whichever sending noted them, and are told by the next one.
-@Test func pointsThatWereNotTakenStayAndAreToldByTheNextSending() throws {
+/// What the sending of `kept`, a folder of a plan, says where its points were not told: its lines, and the refusal's words, nil of
+/// a sending that throws no `PointsNotTold`.
+private func saidWhereThePointsWereNotTold(_ kept: String, in checkout: String, home: String) throws
+  -> (lines: [String], refusal: String?)
+{
+  let lines = Mutex<[String]>([])
+  var refusal: String?
+  do {
+    try sendKept(
+      kept, in: checkout, home: home,
+      say: { line in
+        switch line {
+        case .passed(let text), .failed(let text): lines.withLock { $0.append(text) }
+        }
+      })
+  } catch let error as PointsNotTold { refusal = error.description }
+  return (lines.withLock { $0 }, refusal)
+}
+
+/// Points of which the session got nothing stay in their folder, whichever sending noted them: the words say to send the folder
+/// again, which tells them, and not that origin is to be written.
+@Test func pointsThatWereNotSentStayAndAreToldByTheNextSending() throws {
   try withAKeptReview(points: [], line: lineOfAPlan, tell: "the points") {
     checkout, home, _, kept in
     try write(["tell-ends-with": "\(nothingWasSent)"], in: home)
-    for _ in 1...2 {
-      let error = #expect(throws: PointsNotTold.self) { try send(kept, in: checkout, home: home) }
+    for sending in 1...2 {
+      let (lines, said) = try saidWhereThePointsWereNotTold(kept, in: checkout, home: home)
+      let refusal = try #require(said)
       #expect(
-        error?.description.contains("\(asReviewSendNames(kept))/review.json") == true,
-        "\(error?.description ?? "")")
+        refusal.contains(
+          "; run one-gate review send \(asReviewSendNames(kept)) in a checkout of kite on "),
+        "\(refusal)")
+      #expect(!refusal.contains("to the session of"), "\(refusal)")
+      #expect(!lines.contains { $0.contains("once origin can be written") }, "\(lines)")
+      #expect(try told(by: home) == String(repeating: "the points", count: sending))
     }
     try FileManager.default.removeItem(atPath: "\(home)/told")
     try write(["tell-ends-with": "0"], in: home)
@@ -475,16 +500,40 @@ private func noteOnOrigin(_ line: String, by reviewer: String = "fake", in check
   }
 }
 
+/// Points that the session may have are not to be told twice: the words say to look there first, to delete the folder where it has
+/// them, and to send again only where it has not.
+@Test func pointsThatTheSessionMayHaveAreLookedForBeforeTheyAreSentAgain() throws {
+  try withAKeptReview(points: [], line: lineOfAPlan, tell: "the points") {
+    checkout, home, _, kept in
+    try write(["tell-ends-with": "1"], in: home)
+    let (lines, said) = try saidWhereThePointsWereNotTold(kept, in: checkout, home: home)
+    let refusal = try #require(said)
+    let folder = asReviewSendNames(kept)
+    #expect(
+      refusal.contains(
+        "; look first whether the session of kite has them: where it has, delete the folder \(folder), and only where it "
+          + "has not, run one-gate review send \(folder) in a checkout of kite on "), "\(refusal)")
+    #expect(!lines.contains { $0.contains("once origin can be written") }, "\(lines)")
+    #expect(try told(by: home) == "the points")
+    #expect(FileManager.default.fileExists(atPath: kept))
+  }
+}
+
 /// A machine's file may give the reviewer no command that tells a session by then: the review is noted, and its points stay in the
-/// folder, which is named.
+/// folder. No sending would tell them, so the words say to send them by hand and then to delete it.
 @Test func pointsStayWhereTheMachineGivesNoCommandThatTellsASession() throws {
   try withAKeptReview(points: [], line: lineOfAPlan, tell: "the points") {
     checkout, home, origin, kept in
     try write([".config/one-gate/review.json": machineFileThatGivesReviewsAway(origin)], in: home)
-    let error = #expect(throws: PointsNotTold.self) { try send(kept, in: checkout, home: home) }
+    let (lines, said) = try saidWhereThePointsWereNotTold(kept, in: checkout, home: home)
+    let refusal = try #require(said)
+    let folder = asReviewSendNames(kept)
     #expect(
-      error?.description.contains("\(asReviewSendNames(kept))/review.json") == true,
-      "\(error?.description ?? "")")
+      refusal.hasSuffix(
+        "; send the \"tell\" of \(folder)/review.json to the session of kite, and then delete the folder \(folder)"
+      ),
+      "\(refusal)")
+    #expect(!lines.contains { $0.contains("once origin can be written") }, "\(lines)")
     #expect(try told(by: home) == nil)
     #expect(FileManager.default.fileExists(atPath: kept))
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)

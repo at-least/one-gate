@@ -458,21 +458,28 @@ func sendKept(
   // of a folder with none neither the repository of findings nor what a look at it needs is asked for
   let findings = kept.hasFindings ? try machine.findingsOrigin() : nil
   let root = checkout.root
-  defer { kept.saysWhereItStays(say: say) }
-  /// The points told, where there are any, and then the folder deleted: points that did not reach the session stay in it, and
-  /// the next sending tells them.
+  var originHasTheNote = false
+  // past the note origin is not what is waited for, and a refusal says itself what is to be done with the folder
+  defer { if !originHasTheNote { kept.saysWhereItStays(say: say) } }
+  /// The points told, where there are any, and then the folder deleted: points that did not reach the session, or may not have,
+  /// stay in it, and the refusal says what is to be done with it.
   func tellAndRemove() throws {
+    originHasTheNote = true
     if let message = kept.tell {
-      let toSend = "the \"tell\" of \(path)/\(manifestName)"
       guard let agent = reviewer.agent else {
         throw PointsNotTold(
           description:
             "the review is noted, and its points were not told, as \(machine.path) gives \(reviewer.name) no command that "
-            + "tells a session; send \(toSend) to the session of \(kept.repository)")
+            + "tells a session; send the \"tell\" of \(path)/\(manifestName) to the session of "
+            + "\(kept.repository), and then delete the folder \(path)")
       }
       let program = try tellTheSession(
         of: kept.repository, message, by: agent, noted: "the review", what: "its points",
-        toSend: toSend)
+        mend: MendOfAMessageNotTold(
+          notSent: kept.howItIsSent,
+          notKnown:
+            "look first whether the session of \(kept.repository) has them: where it has, delete the folder "
+            + "\(path), and only where it has not, \(kept.howItIsSent)"))
       say(.passed("one-gate review: its points told by \(program)"))
     }
     kept.remove(say: say)

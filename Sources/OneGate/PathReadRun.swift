@@ -751,7 +751,7 @@ private func tell(
   let program = try tellTheSession(
     of: repository, message, by: agent, noted: "the turn",
     what: "the files that it did not read",
-    toSend: "the names of those files")
+    mend: .sendingByHand("the names of those files", to: repository))
   say(.passed("one-gate review: the files that no turn read told by \(program)"))
 }
 

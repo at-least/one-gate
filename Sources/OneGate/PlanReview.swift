@@ -710,12 +710,29 @@ struct PointsNotTold: Error, CustomStringConvertible {
   let description: String
 }
 
+/// What is to be done about a message that a session did not take, in words that end the sentence which says so.
+struct MendOfAMessageNotTold {
+  /// Where nothing of it was sent.
+  let notSent: String
+  /// Where the session may have it.
+  let notKnown: String
+
+  /// Of a message that no command sends again: `toSend` is sent to the session of `repository` by hand.
+  static func sendingByHand(_ toSend: String, to repository: String) -> Self {
+    Self(
+      notSent: "send \(toSend) to the session of \(repository)",
+      notKnown:
+        "look first whether the session of \(repository) has them, and send it \(toSend) only where it has not"
+    )
+  }
+}
+
 /// `message` told to the session of `repository` by the program that the file gives `agent` for it, whose name is answered. Where
 /// it did not take it, or may not have, that is thrown: `noted` is what the note says already, `what` the message is about,
-/// and `toSend` what is to be sent by hand.
+/// and `mend` what is to be done then.
 func tellTheSession(
   of repository: String, _ message: String, by agent: Agent, noted: String, what: String,
-  toSend: String
+  mend: MendOfAMessageNotTold
 ) throws -> String {
   let words = agent.tell.map {
     $0 == "{repository}" ? repository : $0 == "{message}" ? message : $0
@@ -726,14 +743,13 @@ func tellTheSession(
     // a refusal to start it may hold the whole message, one of its words
     throw PointsNotTold(
       description:
-        "\(noted) is noted, and \(what) were not told: \(why.replacing(message, with: "{message}")); send "
-        + "\(toSend) to the session of \(repository)")
+        "\(noted) is noted, and \(what) were not told: \(why.replacing(message, with: "{message}")); "
+        + mend.notSent)
   case .notKnown(let why):
     throw PointsNotTold(
       description:
-        "\(noted) is noted, and whether \(what) were told is not known: \(why.replacing(message, with: "{message}"))"
-        + "; look first whether the session of \(repository) has them, and send it \(toSend) only where it has not"
-    )
+        "\(noted) is noted, and whether \(what) were told is not known: \(why.replacing(message, with: "{message}")); "
+        + mend.notKnown)
   }
 }
 
@@ -770,7 +786,7 @@ private func tell(
   let (message, leavesOut) = try message(of: points, of: plan, by: reviewer, home: home)
   let program = try tellTheSession(
     of: plan.repository, message, by: agent, noted: "the review", what: "its points",
-    toSend: answer)
+    mend: .sendingByHand(answer, to: plan.repository))
   say(
     .passed(
       leavesOut
