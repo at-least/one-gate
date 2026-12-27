@@ -69,6 +69,16 @@ import Testing
       """
     }
 
+    /// From now on each git is `script` first, which finds the real one in `$git` and the home in `$home`.
+    fileprivate func wrapGit(_ script: String) throws {
+      let git = try answer(["sh", "-c", "command -v git"], in: home)
+        .trimmingCharacters(in: .newlines)
+      try write(
+        ["bin/git": "#!/bin/sh\nhome=${0%/bin/*}\ngit=\(git)\n\(script)\nexec \"$git\" \"$@\"\n"],
+        in: home)
+      try makeExecutable("\(home)/bin/git")
+    }
+
     /// Origin's notes of `fake` as they were at `commit`, as of a run that ended before its push of them.
     fileprivate func setTheNotes(to commit: String) throws {
       try git(
@@ -428,6 +438,98 @@ import Testing
     }
   }
 
+  /// The stage follows the range that is asked for alone: an older end that is noted on the way says nothing of it, so an
+  /// error after that leaves it as one that was not begun.
+  @Test func anOlderEndThatIsNotedSaysNothingOfTheRangeThatIsAskedFor() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      _ = try reviewed.pushed(commits: 4, daysAgo: 3)
+      let before = try reviewed.commitOfTheNotes()
+      let first = try reviewed.rangeWithTheBound(by: writesTwoPointsAndWaits)
+      try #require(first.end == .exited(81), "\(first.text)")
+      try reviewed.setTheNotes(to: before)
+      let onTop = try reviewed.pushed(["kite.txt": "a new kite\n"], "Another kite", daysAgo: 2)
+      // once the older note is pushed, origin's notes are not to be had
+      try reviewed.wrapGit(
+        """
+        case " $* " in
+          *" push "*commit-review*) "$git" "$@"; status=$?; : >"$home/pushed"; exit $status ;;
+          *" fetch "*commit-review*) [ ! -f "$home/pushed" ] || exit 1 ;;
+        esac
+        """)
+      let next = try reviewed.review(
+        "one", "--reviewer", "fake", "range", "\(start)..\(onTop)", by: findsNothingNew)
+      #expect(next.end == .exited(77), "\(next.text)")
+      #expect(try reviewed.lines(of: "order").count == 1, "\(next.text)")
+    }
+  }
+
+  /// Where another machine noted the very end meanwhile nothing is written, and nothing is said to be noted beside it.
+  @Test func nothingIsSaidToBeNotedBesideAnEndThatWasNotWritten() throws {
+    try withRangesBegun(notReviewing: [(path: "port/", why: "the port stands still")]) {
+      reviewed, start in
+      let tip = try reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: [])], "The port is opened", daysAgo: 3)
+      try #require(
+        try reviewed.rangeWithTheBound(by: writesTwoPointsAndWaits).end == .exited(81))
+      let before = try reviewed.commitOfTheNotes()
+      try #require(
+        try reviewed.rangeWithTheBound("\(start)..\(tip)", by: writesTwoPointsAndWaits).end
+          == .exited(81))
+      let line = try #require(try reviewed.noted(on: tip).dropLast().last)
+      try reviewed.setTheNotes(to: before)
+      try reviewed.wrapGit(
+        """
+        case " $* " in *" fetch "*one-gate-review-writing*)
+          [ -f "$home/anothers" ] || {
+            : >"$home/anothers"
+            (cd / && \(reviewed.noting(line, on: tip).replacing("git ", with: "\"$git\" ")))
+          } ;;
+        esac
+        """)
+      let next = try reviewed.review("range", by: "exit 9")
+      #expect(next.text.contains("noted it meanwhile"), "\(next.text)")
+      #expect(!next.text.contains("noted beside its end"), "\(next.text)")
+    }
+  }
+
+  /// By hand no day is waited, and a range of one commit cannot be cut: where its first end at the bound is noted by this
+  /// run, that end is the run's, and the range is not read again at once.
+  @Test func byHandARangeWhoseEndAtTheBoundIsNotedNowIsNotReadAgainAtOnce() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      let commits = try reviewed.pushed(commits: 1, daysAgo: 3)
+      let before = try reviewed.commitOfTheNotes()
+      try #require(
+        try reviewed.rangeWithTheBound(by: writesTwoPointsAndWaits).end == .exited(81))
+      let line = try reviewed.ranges(on: commits)
+      try reviewed.setTheNotes(to: before)
+      let next = try reviewed.rangeWithTheBound(by: findsNothingNew)
+      #expect(next.end == .exited(81), "\(next.text)")
+      #expect(try reviewed.ranges(on: commits) == line, "\(next.text)")
+      #expect(try reviewed.lines(of: "order").count == 1, "\(next.text)")
+    }
+  }
+
+  /// What went in an older range that is noted on the way is said, by that range's own last commit.
+  @Test func whatWentInAnOlderRangeThatIsNotedIsSaidByItsOwnTip() throws {
+    try withRangesBegun(notReviewing: [(path: "port/", why: "the port stands still")]) {
+      reviewed, _ in
+      let tip = try reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: [])], "The port is opened", daysAgo: 3)
+      let before = try reviewed.commitOfTheNotes()
+      try #require(
+        try reviewed.rangeWithTheBound(
+          by:
+            "printf '# It breaks\\n\\nWhere: kite.txt\\n' >\"$found/1.md\"; echo 'Points raised: 1'"
+        ).end == .exited(0))
+      try reviewed.setTheNotes(to: before)
+      _ = try reviewed.pushed(["kite.txt": "a new kite\n"], "Another kite", daysAgo: 2)
+      let next = try reviewed.rangeWithTheBound(by: findsNothingNew)
+      #expect(next.end == .exited(0), "\(next.text)")
+      #expect(
+        next.text.contains("port/ went from \"not-reviewed\" in \(tip.prefix(12))"), "\(next.text)")
+    }
+  }
+
   /// A run ended between its two pushes and a commit came on top, so another range is asked for, by name or as the next one:
   /// the end that stands is noted first, and that range is had by what it says, in halves.
   @Test(arguments: [true, false])
@@ -498,6 +600,12 @@ import Testing
         try reviewed.setTheNotes(to: before)
         let next = try reviewed.review("range", by: "exit 9")
         #expect(next.end == .exited(0), "\(next.text)")
+        try write(["said": next.text], in: reviewed.home)
+      }
+      if endsBeforeItsNote {
+        // said by the run that noted the end, which passed the range over
+        let next = try reviewed.lines(of: "said").joined(separator: "\n")
+        #expect(next.contains("port/ went from \"not-reviewed\" in \(tip.prefix(12))"), "\(next)")
       }
       #expect(try reviewed.noted(on: tip) == noted)
       #expect(noted.count == 3, "\(noted)")

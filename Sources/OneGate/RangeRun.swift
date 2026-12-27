@@ -134,7 +134,19 @@ func reviewRange(
     stage = next
     reaches(next)
   }
-  return try inTurn(.rangesAndParts, of: repository, home: home, say: say) {
+  /// The older ranges whose ends this run noted, for what went in each to be said last.
+  var older: [LookForEnds.NotedNow] = []
+  /// Said last, so that a fault of it hides nothing of how the range ended, and not of one that was named, whose end is all
+  /// that is asked for. `tip` is the last commit of the range that passed the paths over.
+  func sayWhatWent(_ notReviewed: RangeNotReviewed, upTo tip: String) throws {
+    if case .named = asked { return }
+    guard !notReviewed.went.isEmpty else { return }
+    try fetchForReviews(clone, say: say)
+    try sayWhatIsToBeRead(
+      in: clone, by: [reviewer], findings: findings, home: home, wentIn: tip, say: say)
+  }
+  let turn: RangeTurn? = try inTurn(.rangesAndParts, of: repository, home: home, say: say) {
+    () -> RangeTurn? in
     try fetchForReviews(clone, say: say)
     /// The range that is asked for, by the notes as they were fetched last: nil, and said, where there is none.
     func rangeAsked() throws -> ReviewRange? {
@@ -159,26 +171,19 @@ func reviewRange(
     let written = try withFindings(at: findings, home: home, say: say) { findings in
       try findings.of(repository)
     }
-    /// Said last, so that a fault of it hides nothing of how the range ended, and not of one that was named, whose end is all
-    /// that is asked for.
-    func sayWhatWent(_ notReviewed: RangeNotReviewed) throws {
-      if case .named = asked { return }
-      guard !notReviewed.went.isEmpty else { return }
-      try fetchForReviews(clone, say: say)
-      try sayWhatIsToBeRead(
-        in: clone, by: [reviewer], findings: findings, home: home, wentIn: range.tip, say: say)
-    }
     let looked = try noteTheEndsThatStand(
-      of: clone, repository, by: reviewer, among: written, again: "\(again) in \(clone)",
-      reaches: { comes(to: $0) }, say: say)
-    if case .andNoted(let ends) = looked,
-      let own = ends.last(where: { $0.range.isTheSame(as: range.named) })
-    {
+      of: clone, repository, by: reviewer, among: written, askedFor: range.named,
+      again: "\(again) in \(clone)", reaches: { comes(to: $0) }, say: say)
+    var own: LookForEnds.NotedNow?
+    if case .andNoted(let ends) = looked {
+      older = ends
+      own = ends.last { $0.range.isTheSame(as: range.named) }
+    }
+    if let own {
       switch (asked, own.end) {
-      case (.named, _), (_, .points):
-        try sayWhatWent(own.notReviewed)
-        return .ended(own.end)
-      // the range that is next holds half of it, or it is the same one once more, a day later
+      case (.named, _), (_, .points): return .ended(own.end)
+      // the range that is next holds half of it, or it is the same one once more: a day later, and by hand, which waits no
+      // day, at once unless it is seen below
       case (.next, _): break
       }
     }
@@ -189,6 +194,10 @@ func reviewRange(
       try fetchForReviews(clone, say: say)
       guard let next = try rangeAsked() else { return nil }
       range = next
+      // by hand no day is waited, and what cannot be cut smaller is the next range again: its end is this run's
+      if case .next(dueAt: nil) = asked, let own, own.range.isTheSame(as: range.named) {
+        return .ended(own.end)
+      }
     }
     let begin = try WhereRangesBegin(in: clone)
     /// What the review has to write, kept until origin has it: said last where it did not get there.
@@ -336,9 +345,13 @@ func reviewRange(
       .passed(
         "one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line); the answer is "
           + "\(underReview.answer) (\(seconds(since: began))s)"))
-    if end.isTheLast(ofARangeThatIs: isTheLastTry) { try sayWhatWent(notReviewed) }
+    if end.isTheLast(ofARangeThatIs: isTheLastTry) {
+      try sayWhatWent(notReviewed, upTo: range.tip)
+    }
     return .ended(end)
   }
+  for one in older { try sayWhatWent(one.notReviewed, upTo: one.range.tip) }
+  return turn
 }
 
 extension RangeReviewEnd {
@@ -417,10 +430,11 @@ func endsThatStand(
 /// whichever range is asked for now: a commit that came on top meanwhile makes the next range another one, and it would be read
 /// whole though a review came to its bound with less, or finished most of it. An end at the bound is noted while the branch
 /// holds the range, and a finished one while its commits still wait, as what is gone or was reviewed since needs neither. It goes
-/// by the notes fetched again, as the run may be another machine's that goes on.
+/// by the notes fetched again, as the run may be another machine's that goes on. The stage follows the end of the range that
+/// is `askedFor` alone, and tells of it as noted only once origin showed its note: an older one says nothing of that range.
 private func noteTheEndsThatStand(
   of clone: String, _ repository: String, by reviewer: Reviewer, among written: [Finding],
-  again: String, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
+  askedFor asked: NamedRange, again: String, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> LookForEnds {
   /// The next that is to be noted, by the notes as they are fetched now, and the range where it still waits.
   func next() throws -> (one: EndThatStands, range: ReviewRange?, follows: WhatFollowsTheBound)? {
@@ -460,19 +474,26 @@ private func noteTheEndsThatStand(
       .passed(
         "one-gate review: the findings of a review of \(one.range.words) stand with no note of it, as a run ended between "
           + "its pushes, so nothing of it is reviewed again and the note is \(one.line)"))
-    reaches(.writing(isOfAReviewer: false))
-    try appendNote(
+    let isAsked = one.range.isTheSame(as: asked)
+    if isAsked { reaches(.writing(isOfAReviewer: false)) }
+    let isNoted = try appendNote(
       [one.line] + beside, on: one.range.tip, of: reviewer, in: clone, again: again, answer: nil,
       unless: { $0 == one.line }, say: say)
-    reaches(.noted)
-    for other in beside { say(.passed("one-gate review: noted beside its end: \(other)")) }
-    noted.append(.init(range: one.range, end: one.end, notReviewed: notReviewed))
+    if isNoted {
+      for other in beside { say(.passed("one-gate review: noted beside its end: \(other)")) }
+    }
+    // of one that another machine noted, that run says what went in it
+    noted.append(
+      .init(
+        range: one.range, end: one.end,
+        notReviewed: isNoted ? notReviewed : .notLookedAt))
     try fetchReviewNotes(repository: clone, bound: networkBound, say: say)
     guard try linesNoted(in: clone).contains(one.line) else {
       throw Refused(
         "\(one.line) was noted on origin, and \(reviewNotesOnOrigin)\(reviewer.name) fetched after that does not hold it: "
           + "another machine wrote over that ref: run \(again) again")
     }
+    if isAsked { reaches(.noted) }
   }
   return .andNoted(noted)
 }

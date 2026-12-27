@@ -120,9 +120,20 @@ func reviewRangeOfACheckout(
       return []
     }
   }
+  /// The notes as they were fetched, until a reviewer has run.
+  var asItStands: WhereRangesBegin? = begin
   return try byTheFirstThatCan(asked, isARange ? "the range" : "the part", say: say) {
     reviewer, reaches in
     if isARange {
+      // the one before may have left an end at its bound, by which this one is given fewer commits
+      let begin: WhereRangesBegin
+      if let asItStands {
+        begin = asItStands
+      } else {
+        try fetchForReviews(root, say: say)
+        begin = try WhereRangesBegin(in: root)
+      }
+      asItStands = nil
       let said = try begin.next(for: reviewer.name, commitsAtMost: reviewer.rangeCommits).said
       for line in said { say(.passed("one-gate review: \(line)")) }
     }

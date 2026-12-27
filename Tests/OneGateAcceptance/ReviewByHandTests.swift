@@ -167,4 +167,32 @@ import Testing
       #expect(try reviewed.idsOfTheFindings().count == 1, "\(text)")
     }
   }
+
+  /// Each reviewer that a range goes on to is told the cut by the notes as they are then: the one before may have left an
+  /// end at its bound, by which the next is given half.
+  @Test func theNextReviewerIsToldTheCutByTheNotesAsTheyAreThen() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      try reviewed.add(reviewer: "other", atOnce: 1)
+      let commits = try reviewed.pushed(commits: 5, daysAgo: 3)
+      // of a shorter range than this one, as of another machine's, so that this one's end is still written
+      let line =
+        "third a-model range \(start)..\(commits[3]) failed at 2026-12-22T07:00:00+0800: OneGate ended the review at its "
+        + "bound of 1 minutes, before the range was read whole"
+      let ran = try reviewed.review(
+        "range",
+        by: """
+          if [ "$who" = fake ]; then
+            git --git-dir "\(reviewed.folder)/kite.git" -c user.name=other -c user.email=other@example.com notes \
+              --ref refs/notes/commit-review/third append --message "\(line)" \(commits[3])
+            exit 3
+          fi
+          echo 'Points raised: 0'
+          """)
+      let goesOn = try #require(ran.text.range(of: "goes on to other"), "\(ran.text)")
+      #expect(
+        ran.text[goesOn.upperBound...].contains(
+          "5 commits wait, so the range ends at \(commits[1].prefix(12))"),
+        "\(ran.text)")
+    }
+  }
 #endif
