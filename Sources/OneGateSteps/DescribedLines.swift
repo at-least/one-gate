@@ -31,7 +31,10 @@ package struct DescribedLines: Equatable, Sendable {
   /// such line pass unseen. `files` is every file of the repository, `text` what one holds, nil for one that is gone.
   func refuse(in files: [String], fix: String, text: (String) throws -> String?) throws {
     let expression = try expression(of: pattern)
+    // the first of the lines found, and the number of the others: a repository may hold any number
+    let shown = 60
     var found: [String] = []
+    var more = 0
     var unused = Set(except)
     var unread: [String] = []
     for file in files.sorted() where reads(file) {
@@ -52,7 +55,9 @@ package struct DescribedLines: Equatable, Sendable {
       for (index, line) in held.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         .enumerated() where try expression.firstMatch(in: line) != nil
       {
-        if exceptions.isEmpty {
+        if exceptions.isEmpty, found.count == shown {
+          more += 1
+        } else if exceptions.isEmpty {
           found.append(
             "\(file):\(index + 1): "
               + cutWithoutKeys(
@@ -64,10 +69,9 @@ package struct DescribedLines: Equatable, Sendable {
     }
     var refusals: [String] = []
     if !found.isEmpty {
-      let shown = 60
-      let more = found.count > shown ? "\n(and \(found.count - shown) lines more)" : ""
+      let others = more > 0 ? "\n(and \(more) lines more)" : ""
       refusals.append(
-        "\(found.prefix(shown).joined(separator: "\n"))\(more)\neach line above holds what \(pattern) takes: \(fix)"
+        "\(found.joined(separator: "\n"))\(others)\neach line above holds what \(pattern) takes: \(fix)"
       )
     }
     if let refusal = refusal(ofThoseOfNoText: unread) { refusals.append(refusal) }

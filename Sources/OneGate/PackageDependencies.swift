@@ -33,12 +33,12 @@ struct SwiftPackage: Decodable {
   let products: [Product]
   let dependencies: [Dependency]
 
-  /// The package in `folder`, of which nothing is resolved or fetched, and in which nothing is written. A dependency
-  /// under a trait is among a target's only where the trait is on: by default, or with every one.
-  static func described(in folder: String, withEveryTrait: Bool) throws -> SwiftPackage {
+  /// The package in `folder`, of which nothing is resolved or fetched, and in which nothing is written. Every trait is
+  /// on, as a dependency under one is among a target's only where the trait is on.
+  static func described(in folder: String) throws -> SwiftPackage {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
-    let words = (withEveryTrait ? ["--enable-all-traits"] : []) + ["describe", "--type", "json"]
+    let words = ["--enable-all-traits", "describe", "--type", "json"]
     return try decoder.decode(
       SwiftPackage.self, from: Data(try answerOfSwiftPackage(words, in: folder).utf8))
   }
@@ -72,7 +72,7 @@ package final class PackagesDescribed: ~Sendable {
     var left: Set<String> = []
     let asked = folders.filter { answers[key(of: $0)] == nil && left.insert(key(of: $0)).inserted }
     let given = atOnce(asked, atMost: most) { folder in
-      Result { try SwiftPackage.described(in: folder, withEveryTrait: true) }
+      Result { try SwiftPackage.described(in: folder) }
     }
     for (folder, answer) in zip(asked, given) { answers[key(of: folder)] = answer }
   }

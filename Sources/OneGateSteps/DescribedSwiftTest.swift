@@ -233,9 +233,10 @@ func listedSwiftTests(
   return listed
 }
 
-/// What SwiftPM says of a package of the repository.
-struct SwiftPackageRead {
-  struct Target: Equatable {
+/// What SwiftPM says of a package and of those it takes by their folders, as far as it says what a test target is built
+/// of: what a step's "reads" are held to, by `one-gate test` and by `one-gate reads` alike.
+package struct SwiftPackageRead {
+  package struct Target: Equatable {
     package let name: String
     package let c99name: String
     package let type: String
@@ -244,20 +245,25 @@ struct SwiftPackageRead {
     let uses: [String]
   }
 
-  /// From the repository's root, "." for the root itself.
+  /// From the repository's root, "." for the root itself; whole where the package stands outside of it, as one that a
+  /// run made elsewhere.
   let folder: String
   package let root: String
   /// As git lists them, from the root.
   let files: [String]
   package let targets: [Target]
-  /// The packages of the repository it depends on by path, and those they do, itself left out.
+  /// The packages it depends on by path, and those they do, itself left out.
   let beside: [SwiftPackageRead]
 
-  var path: String { folder == "." ? root : "\(root)/\(folder)" }
+  var path: String { Self.path(of: folder, root: root) }
+
+  private static func path(of folder: String, root: String) -> String {
+    folder.hasPrefix("/") ? folder : folder == "." ? root : "\(root)/\(folder)"
+  }
 
   /// What the tests of `named` are built from, all the package's where none is named: the manifests git lists, the
   /// folders of those targets and of each they depend on, and all a package beside it builds for others.
-  func reads(of named: [String]) throws(Refused) -> [String] {
+  package func reads(of named: [String]) throws(Refused) -> [String] {
     var waiting = named.isEmpty ? targets.filter { $0.type == "test" }.map(\.name) : named
     var seen: Set<String> = []
     var read = manifests
@@ -296,6 +302,7 @@ struct SwiftPackageRead {
   /// The folder of a target, where git lists a file of it: a binary one fetched by its URL has none. One that is the
   /// repository's root itself is each file and folder there.
   private func tracked(_ path: String) -> [String] {
+    if folder.hasPrefix("/") { return [] }
     let whole = pathAsGitListsIt(folder, path)
     if whole.isEmpty {
       return Array(Set(files.map { String($0.prefix { $0 != "/" }) }))
@@ -305,16 +312,34 @@ struct SwiftPackageRead {
 }
 
 extension SwiftPackageRead {
-  init(_ folder: String, root: String, files: [String]) throws {
+  /// What becomes of a dependency that stands outside the repository.
+  package enum Outside {
+    /// A step's "reads" cannot name what its tests read of it.
+    case refused
+    /// A traced run judges the repository's files alone, and what that package takes of them is among those.
+    case read
+  }
+
+  /// `folder` is from the root, or whole.
+  package init(_ folder: String, root: String, files: [String], outside: Outside = .refused) throws
+  {
     let root = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
+    let folder =
+      folder.hasPrefix("/") ? Self.folder(at: folder, root: root) : folder
     var seen: Set<String> = [folder]
-    self = try Self.read(folder, root: root, files: files, seen: &seen)
+    self = try Self.read(folder, root: root, files: files, outside: outside, seen: &seen)
+  }
+
+  private static func folder(at path: String, root: String) -> String {
+    let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    if real == root { return "." }
+    return real.hasPrefix("\(root)/") ? String(real.dropFirst(root.count + 1)) : real
   }
 
   private static func read(
-    _ folder: String, root: String, files: [String], seen: inout Set<String>
+    _ folder: String, root: String, files: [String], outside: Outside, seen: inout Set<String>
   ) throws -> SwiftPackageRead {
-    let path = folder == "." ? root : "\(root)/\(folder)"
+    let path = path(of: folder, root: root)
     let described = try JSONDecoder().decode(
       DescribedPackage.self,
       from: Data(try answerOfSwiftPackage(["describe", "--type", "json"], in: path).utf8))
@@ -330,16 +355,15 @@ extension SwiftPackageRead {
     var beside: [SwiftPackageRead] = []
     for dependency in described.dependencies ?? [] {
       guard let there = dependency.path else { continue }
-      let real = URL(fileURLWithPath: there).resolvingSymlinksInPath().path
-      guard real == root || real.hasPrefix("\(root)/") else {
+      let its = Self.folder(at: there, root: root)
+      guard outside == .read || !its.hasPrefix("/") else {
         throw Refused(
-          "the package \(folder) depends on the one in \(real), which is outside the repository, so what its tests read is not "
+          "the package \(folder) depends on the one in \(its), which is outside the repository, so what its tests read is not "
             + "known: run them by a \"\(DescriptionKey.run.rawValue)\", whose \"reads\" name what they can"
         )
       }
-      let its = real == root ? "." : String(real.dropFirst(root.count + 1))
       guard seen.insert(its).inserted else { continue }
-      let package = try read(its, root: root, files: files, seen: &seen)
+      let package = try read(its, root: root, files: files, outside: outside, seen: &seen)
       beside += [package] + package.beside
     }
     return SwiftPackageRead(

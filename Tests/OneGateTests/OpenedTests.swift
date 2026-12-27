@@ -155,6 +155,43 @@ private func what(_ line: String) throws -> Opened.What? {
   }
 }
 
+/// Else one-gate reads would pass a step over a file whose change one-gate test refuses it for: a target of a package
+/// taken by a path that nothing links, a plugin, the manifest of one Swift.
+@Test func aTracedRunHoldsTheTestsToTheFilesThatTheirStepIsHeldTo() throws {
+  let settings = "// swift-tools-version: 6.2\nimport PackageDescription\n"
+  let kit =
+    settings + """
+      let package = Package(name: "kit", products: [.library(name: "Kit", targets: ["Kit"])],
+        targets: [.target(name: "Kit"), .target(name: "Unlinked")])
+      """
+  try inRepository([
+    "app/Package.swift": settings + """
+      let package = Package(name: "app", dependencies: [.package(path: "../kit")], targets: [
+        .plugin(name: "Made", capability: .buildTool()),
+        .target(name: "App", dependencies: [.product(name: "Kit", package: "kit")], plugins: ["Made"]),
+        .testTarget(name: "AppTests", dependencies: ["App"]),
+      ])
+      """,
+    "app/Sources/App/a.swift": "", "app/Tests/AppTests/t.swift": "", "app/Plugins/Made/m.swift": "",
+    "kit/Package.swift": kit, "kit/Package@swift-6.4.swift": kit,
+    "kit/Sources/Kit/k.swift": "", "kit/Sources/Unlinked/u.swift": "",
+  ]) { folder in
+    let root = try answer(["realpath", folder])
+    let files = try Repository(holding: folder).files()
+    let ofTheStep = try SwiftPackageRead("app", root: root, files: files).reads(of: ["AppTests"])
+    let ofTheTracedRun = try BuiltOf(root: root, files: files)
+      .files(ofTests: "AppTests", inPackage: "\(root)/app")
+    #expect(
+      ofTheTracedRun == files.filter { file in ofTheStep.contains { isInside(file, folder: $0) } })
+    #expect(
+      ofTheTracedRun == [
+        "app/Package.swift", "app/Plugins/Made/m.swift", "app/Sources/App/a.swift",
+        "app/Tests/AppTests/t.swift", "kit/Package.swift", "kit/Package@swift-6.4.swift",
+        "kit/Sources/Kit/k.swift", "kit/Sources/Unlinked/u.swift",
+      ])
+  }
+}
+
 /// A test of a step makes a package in a folder of its own, runs its tests and removes it, all before the log is read.
 @Test(arguments: ["", "app/"])
 func aTestTargetIsBuiltOfATargetThatIsThePackagesFolder(folder: String) throws {

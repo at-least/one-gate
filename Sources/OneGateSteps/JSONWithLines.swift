@@ -184,7 +184,7 @@ private struct JSONReader {
     }
     while true {
       elements.append(try value(after: "in the list opened on line \(began)"))
-      if try isLast(closedBy: "]", of: "list", opened: began) { return elements }
+      if try goPastCommaOrEnd(closedBy: "]", of: "list", opened: began) { return elements }
     }
   }
 
@@ -222,12 +222,12 @@ private struct JSONReader {
       try skipSpace()
       members.append(
         .init(key: key, line: keyLine, value: try value(after: "after the key \"\(key)\"")))
-      if try isLast(closedBy: "}", of: "object", opened: began) { return members }
+      if try goPastCommaOrEnd(closedBy: "}", of: "object", opened: began) { return members }
     }
   }
 
-  /// Past the comma to the next value, or past the end of the list or object.
-  private mutating func isLast(
+  /// Past the comma to the next value, or past the end of the list or object, where it answers true.
+  private mutating func goPastCommaOrEnd(
     closedBy close: Character, of kind: String, opened: Int
   ) throws(JSONRefused) -> Bool {
     let valueEnded = line

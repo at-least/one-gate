@@ -62,13 +62,23 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "04c0a72bc0996a94048ec53dcd480fc464ef76975a6a357ff7513670e278390a"
+package let hashOfWhatRunsAStep = "269437a80d17e78666f3c03668f130b2b990a585cf577ffd786359ce1d52a2b1"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "04c0a72b: "
+  "269437a8: "
+  + "a function of the reader of JSON has a name that says it moves, and no step runs otherwise; and since the hash "
+  + "before that, "
+  + "the plant of a \"detekt\" and of a \"gradle-detekt\" is in the type of each, as the reader of one-gate.json asks "
+  + "for it, so no file is read or refused otherwise; and since the hash before that, "
+  + "what \"leaves-unchanged\" names is told apart by the SHA-256 of each file, where its bytes were held, and a "
+  + "\"refuse-lines\" keeps the lines it prints and counts the others, so each passes and refuses what it did; and "
+  + "since the hash before that, "
+  + "what a \"swift-test\"'s package is built of is read by one-gate reads too, which lets a dependency outside the "
+  + "repository be, where a step is refused for it as before, so what a step's \"reads\" are held to is as it was; "
+  + "and since the hash before that, "
   + "a comment alone says why the reading of a folder's names is ended by whoever began it, so what is run is as it was; "
   + "and since the hash before that, "
   + "a \"run\" whose xcodebuild tests with no bound of a test is refused, for which its count is raised; and since the "
