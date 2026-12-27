@@ -474,7 +474,10 @@ is `true` is left out where it is not so.
   two clones wait for none of that. A step whose program starts `one-gate test` in the same checkout would wait for
   itself, and is refused at once. Only `one-gate test` is held off so: a build started by hand beside a run, or a
   `one-gate format`, writes in the checkout all the same. So do the programs of a run that was killed by SIGKILL, which
-  go on beside the next run until they end or are ended by hand, and an older `one-gate`, which holds no checkout. A step
+  go on beside the next run until they end or are ended by hand, and an older `one-gate`, which holds no checkout. One
+  kind of them the next run does wait for. Where the killed run was one of `--unattended`, the try of the gate that it
+  had begun ends by itself a moment later, and the next run begins once it has, by the file `gate-run.try.lock` beside
+  `gate-run.lock`. A step
   whose `one-gate test` has process numbers of its own, as in a container or in a sandbox, or no `/proc`, does not see
   that the run around it started it: it is not refused, waits for that run for ever, and shows it by the line of its wait
   alone, which says that the holder's number is none of its own. `"lock"` is for what several checkouts of a machine share: a
