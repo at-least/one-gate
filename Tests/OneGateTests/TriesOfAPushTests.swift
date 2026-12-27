@@ -157,6 +157,12 @@ private func send(
   return said
 }
 
+/// `kept` as `review send` names it in what it says: as `standardizedFileURL` spells the path it is given, which on macOS
+/// takes /private off a temporary folder's.
+private func asReviewSendNames(_ kept: String) -> String {
+  URL(fileURLWithPath: kept).standardizedFileURL.path
+}
+
 /// The bound ends before origin takes the push: the folder stays, the command is named again, and it sends it once the
 /// others are done.
 @Test func whatIsNotSentByTheBoundStaysAndIsSentLater() throws {
@@ -172,7 +178,8 @@ private func send(
           if case .failed(let text) = line { said.append(text) }
         })
     }
-    #expect(said.last?.contains("run one-gate review send \(kept)") == true, "\(said)")
+    #expect(
+      said.last?.contains("run one-gate review send \(asReviewSendNames(kept))") == true, "\(said)")
     #expect(FileManager.default.fileExists(atPath: kept))
     try FileManager.default.removeItem(atPath: "\(origin)/hooks/update")
     _ = try send(kept, in: checkout, home: home)
@@ -254,7 +261,7 @@ func aKeptReviewThatIsWrittenWrongIsRefused(old: String, new: String, why: Strin
     let findings = try gitAnswer(["--git-dir", origin, "rev-parse", "main"], in: checkout)
     let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
     #expect(error?.description.contains(why) == true, "\(error?.description ?? "")")
-    #expect(error?.description.contains(kept) == true)
+    #expect(error?.description.contains(asReviewSendNames(kept)) == true)
     #expect(try gitAnswer(["--git-dir", origin, "rev-parse", "main"], in: checkout) == findings)
   }
 }
