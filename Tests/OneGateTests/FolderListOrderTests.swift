@@ -206,6 +206,11 @@ private let urls = "files.contentsOfDirectory(at: u, includingPropertiesForKeys:
     "for name in try \(names) { guard name == \"a\" else { print(name); continue } }",
     "a loop prints its names"
   ),
+  // the name that a case gives the entry is another's past the case, and an if on that one is no one name of the list
+  (
+    "for name in try \(names) { switch name { case let other: g(other) }; if other == \"a\" { print(name) } }",
+    "a loop prints its names"
+  ),
   ("print(try \(names)\n.dropFirst()\n.last ?? \"\")", "a part of the list is taken by its place"),
   (
     "let a = files.enumerator(atPath: p)?.compactMap { $0\nas? String }.first",
@@ -270,6 +275,9 @@ func aListUsedInTheSystemsOrderIsFound(body: String, use: String) {
   "for name in try \(names) { if name == \"a\" { g() } else if name == \"b\" { print(name) } else { h() } }",
   "for name in try \(names) { if name != \"a\" { g() } else { print(name) } }",
   "for name in try \(names) { switch name { case \"a\": print(name)\ndefault: g() } }",
+  // past its case the name that it gave is another variable, also where nothing of the case was looked at
+  "for name in try \(names) { switch name { case let other: g(other) }; print(other) }",
+  "for name in try \(names) { switch name { case let other where other == \"a\": g(other)\ndefault: g() }; print(other) }",
   "for name in try \(names) { switch name { case let other where other == \"a\": print(other)\ndefault: g() } }",
   "for name in try \(names) { if more { guard name == \"a\" else { continue }; print(name) } }",
   "for name in try \(names) { if more { if name != \"a\" { continue }; print(name) } }",

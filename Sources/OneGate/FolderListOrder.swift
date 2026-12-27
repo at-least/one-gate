@@ -452,6 +452,8 @@ private final class WhatALoopDoes: SyntaxVisitor {
   private var names: Set<String>
   /// Those of `names` that stand for the whole name of a file.
   private var themselves: Set<String>
+  /// What `names` and `themselves` were before each case around here, past which a name that one gave is another's.
+  private var beforeTheCases: [(names: Set<String>, themselves: Set<String>)] = []
 
   init(goingOver pattern: PatternSyntax) {
     names = Set(
@@ -513,6 +515,7 @@ private final class WhatALoopDoes: SyntaxVisitor {
   }
 
   override func visit(_ node: SwitchCaseSyntax) -> SyntaxVisitorContinueKind {
+    beforeTheCases.append((names, themselves))
     var above = node.parent
     while let here = above, !here.is(SwitchExprSyntax.self) { above = here.parent }
     guard let subject = above?.as(SwitchExprSyntax.self)?.subject,
@@ -528,6 +531,11 @@ private final class WhatALoopDoes: SyntaxVisitor {
       }
     }
     return label.caseItems.allSatisfy(isOfOneName) ? .skipChildren : .visitChildren
+  }
+
+  /// Called also for a case whose children were skipped.
+  override func visitPost(_: SwitchCaseSyntax) {
+    (names, themselves) = beforeTheCases.removeLast()
   }
 
   /// `case "a":` and `case let other where other == "a":`, and not `case _:` or `case let other:`. An expression is taken for
