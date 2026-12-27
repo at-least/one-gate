@@ -547,11 +547,9 @@ func theTimeOfALineIsNotThatOfALongerOne(longer: String, line: String) throws {
   try cloneWithCommits([]) { clone, commits in
     let line = line.hasPrefix("fake ") ? line : "fake \(line)"
     for (day, noted) in [("21", longer), ("23", line)] {
-      _ = try answer(
-        git([
-          "notes", "--ref", "\(reviewNotesFetched)fake", "append", "--message", noted, commits[0],
-        ]), in: clone,
-        environment: .ofThisProcess(adding: ["GIT_COMMITTER_DATE": "2026-12-\(day)T12:00:00Z"]))
+      try git(
+        ["notes", "--ref", "\(reviewNotesFetched)fake", "append", "--message", noted, commits[0]],
+        in: clone, given: ["GIT_COMMITTER_DATE": "2026-12-\(day)T12:00:00Z"])
     }
     func time(_ day: Int) -> String {
       let noon = Date(timeIntervalSince1970: 1_797_854_400 + Double(day - 21) * 86400)
