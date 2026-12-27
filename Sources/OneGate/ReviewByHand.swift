@@ -105,11 +105,13 @@ func reviewRangeOfACheckout(
   var asked = asked
   if !isARange {
     let isPassedOver = begin.passedOver.contains { $0.range.tip == begin.last }
+    let by = isPassedOver ? nil : try begin.reviewThatRead(begin.last)
     say(
       .passed(
         "one-gate review: \(begin.last.prefix(12)), the default branch's tip, "
           + (isPassedOver
-            ? "is not reviewed, and nothing waits up to it" : "is reviewed already")))
+            ? "is not reviewed, and nothing waits up to it"
+            : "is reviewed already\(by.map { ": \($0)" } ?? "")")))
     let reads = try pathsBeingRead(in: root).reads.filter { !$0.open.isEmpty }
     guard !reads.isEmpty else { return [] }
     let named = asked.inOrder.map(\.name).joined(separator: ", ")

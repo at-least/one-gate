@@ -109,4 +109,16 @@ import Testing
       #expect(empty.text.contains("the task on standard input is empty"), "\(empty.text)")
     }
   }
+
+  /// A range of a branch that is reviewed is refused with its line and when it was noted.
+  @Test func aBranchThatIsReviewedIsRefusedWithItsLineAndItsTime() throws {
+    try withABranch { branch in
+      try #require(try branch.one(by: nothingFound).end == .exited(0))
+      let ran = try branch.one(by: nothingFound)
+      #expect(ran.end == .exited(79), "\(ran.text)")
+      let today = Date().formatted(.iso8601.year().month().day())
+      #expect(
+        ran.text.contains("is reviewed already: \(branch.line), noted at \(today)"), "\(ran.text)")
+    }
+  }
 #endif

@@ -318,9 +318,10 @@ func answerThatStands(on plan: PlanToReview, for reviewer: String, say: (Line) -
   -> AnswerOnAPlan?
 {
   guard let line = try lineThatAnswers(plan, for: reviewer, say: say) else { return nil }
+  let when = try notedAt(line, in: plan.root)
   say(
     .passed(
-      "one-gate review: a line for the plan of \(plan.commit) stands already, so \(reviewer) does not review it: \(line)"
+      "one-gate review: a line for the plan of \(plan.commit) stands already, so \(reviewer) does not review it: \(line)\(when)"
     ))
   return isAFinishedPlanReview(line) ? .finished : .unfinishedAndNoted
 }

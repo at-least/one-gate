@@ -510,7 +510,9 @@ func nextRange(of clone: String, by reviewer: Reviewer, dueAt: Date?, say: (Line
   switch try rangeToReview(
     in: clone, by: reviewer.name, commitsAtMost: reviewer.rangeCommits
   ).found {
-  case .reviewed: return none(as: "another run reviewed it meanwhile")
+  case .reviewed(let tip):
+    let by = try WhereRangesBegin(in: clone).reviewThatRead(tip)
+    return none(as: "another run reviewed it meanwhile\(by.map { ": \($0)" } ?? "")")
   case .passedOver(let tip):
     return none(
       as:

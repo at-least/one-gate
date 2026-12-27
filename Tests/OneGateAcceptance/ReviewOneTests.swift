@@ -447,6 +447,44 @@ import Testing
     }
   }
 
+  /// A range that another reviewer has finished is refused as reviewed, not as one that begins elsewhere: by whom, by which
+  /// range, with how many points and when. So is a shorter one, whose commits a longer range held, and by hand.
+  @Test func aRangeThatAnotherReviewerFinishedIsRefusedAsReviewed() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      try reviewed.add(reviewer: "other", atOnce: 1)
+      let first = try reviewed.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
+      let tip = try reviewed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 3)
+      let made = try reviewed.review("range", "--reviewer", "other", by: findsNothing)
+      try #require(made.end == .exited(0), "\(made.text)")
+      let by =
+        "other reviewed it, in the range \(start)..\(tip) of its notes, with 0 points, noted at \(Date().formatted(.iso8601.year().month().day()))"
+      for last in [first, tip] {
+        let ran = try reviewed.one(
+          ["--reviewer", "fake", "range", "\(start)..\(last)"], by: nothingFound)
+        #expect(ran.ended(79), "\(ran.text)")
+        #expect(
+          ran.text.contains("its last commit, \(last.prefix(12)), is reviewed: \(by)"),
+          "\(ran.text)")
+        #expect(!ran.text.contains("the ranges begin after"), "\(ran.text)")
+      }
+      let byHand = try reviewed.review("range")
+      #expect(byHand.text.contains("is reviewed already: \(by)"), "\(byHand.text)")
+    }
+  }
+
+  /// A plan and a part that another reviewer has reviewed are refused with that one's line and when it was noted.
+  @Test(arguments: [KindOfReview.plan, .part])
+  func aReviewThatAnotherReviewerMadeIsRefusedWithItsLineAndItsTime(kind: KindOfReview) throws {
+    try withOne(kind) { one in
+      try one.reviewed.add(reviewer: "other", atOnce: 1)
+      try #require(try one.made(by: nothingFound).ended(0))
+      let ran = try one.reviewed.one(["--reviewer", "other"] + one.words, by: nothingFound)
+      #expect(ran.ended(79), "\(ran.text)")
+      let today = Date().formatted(.iso8601.year().month().day())
+      #expect(ran.text.contains("\(one.line)0, noted at \(today)"), "\(ran.text)")
+    }
+  }
+
   /// A commit that no branch of origin holds, as of a branch that is gone, has no plan to review any more.
   @Test func aPlanThatOriginHoldsNoMoreIsLeft() throws {
     try withOne(.plan) { one in

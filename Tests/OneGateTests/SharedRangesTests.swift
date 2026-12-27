@@ -424,9 +424,13 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
         == nil
     )
     try noted("fake m range \(named.words) 0", on: commits[1], in: clone)
+    guard case .noLonger(let why) = try rangeNamed(named, in: clone, by: "other") else {
+      throw Refused("the range is to be made")
+    }
     #expect(
-      try rangeNamed(named, in: clone, by: "other")
-        == .noLonger(why: "the ranges begin after \(commits[1].prefix(12)) now"))
+      why.hasPrefix(
+        "its last commit, \(commits[1].prefix(12)), is reviewed: fake reviewed it, in the range \(named.words) of its "
+          + "notes, with 0 points, noted at "), "\(why)")
   }
 }
 
@@ -450,9 +454,11 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
         == "the ranges begin after \(commits[1].prefix(12)) now")
     try noted("fake m range \(named.words) 0", on: commits[2], in: clone)
     #expect(try theRange(foundIn: clone).excluded == [commits[2]])
+    let why = try #require(try whyNoLongerWritten(named, in: clone, by: "other", since: before))
     #expect(
-      try whyNoLongerWritten(named, in: clone, by: "other", since: before)
-        == "its last commit, \(commits[2].prefix(12)), is reviewed")
+      why.hasPrefix(
+        "its last commit, \(commits[2].prefix(12)), is reviewed: fake reviewed it, in the range \(named.words) of its "
+          + "notes, with 0 points, noted at "), "\(why)")
   }
 }
 

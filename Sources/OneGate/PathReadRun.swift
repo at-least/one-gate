@@ -458,7 +458,7 @@ func readNextPart(
       }
       sayNoPart(
         of: clone,
-        as: whyNoTurn(reads, asked, for: reviewer.name),
+        as: try whyNoTurn(reads, asked, for: reviewer.name, in: clone),
         say: say)
       return nil
     }

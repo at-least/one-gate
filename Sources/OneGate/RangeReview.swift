@@ -794,7 +794,14 @@ struct WhereRangesBegin {
     guard let tip = try commitNamed(named.tip, whichTells: asked, in: clone),
       try isReached(tip, by: last, called: branch, in: clone)
     else { return .noLonger(why: "\(branch) does not hold its last commit, \(short)") }
+    let commits = try waiting(upTo: tip)
+    /// Of a last commit that counts: that it is reviewed, and by which finished line, nil where no finished review read it.
+    func read() throws -> String? {
+      guard commits.isEmpty, let by = try reviewThatRead(tip) else { return nil }
+      return "its last commit, \(short), is reviewed: \(by)"
+    }
     guard try Set(excluded) == Set(named.excluded) || isMade && counts(named.excluded) else {
+      if let read = try read() { return .noLonger(why: read) }
       let after = excluded.map { String($0.prefix(12)) }.joined(separator: ", ")
       return .noLonger(
         why: excluded.isEmpty
@@ -802,12 +809,39 @@ struct WhereRangesBegin {
           : "the ranges begin after \(after) now")
     }
     let all = try waiting(upTo: last).count
-    let range = try range(
-      upTo: tip, of: try waiting(upTo: tip), for: reviewer, where: all)
+    let range = try range(upTo: tip, of: commits, for: reviewer, where: all)
     guard let range else {
-      return .noLonger(why: "its last commit, \(short), is reviewed")
+      return .noLonger(why: try read() ?? "its last commit, \(short), is reviewed")
     }
     return .toBeMade(range)
+  }
+
+  /// The finished review that read `commit`, one that counts (`waiting`), as a sentence says it: nil where no finished
+  /// line's range holds it, as of one before the first line, or of a range that nobody is given any more.
+  func reviewThatRead(_ commit: String) throws -> String? {
+    let finished = rangesFinished(lines: lines, passedOver: [])
+    guard !finished.isEmpty else { return nil }
+    // a range holds the commit whose last is it or comes from it, and that begins after no such commit: one question
+    // of git, however many the lines
+    let fromIt =
+      [commit]
+      + (try answer(git(["rev-list", "--ancestry-path", "\(commit)..\(last)"]), in: clone)
+        .split(separator: "\n").map(String.init))
+    func isFromIt(_ given: String) -> Bool { fromIt.contains { $0.hasPrefix(given) } }
+    guard
+      let range = finished.first(where: {
+        isFromIt($0.tip) && !$0.excluded.contains(where: isFromIt)
+      })
+    else { return nil }
+    for line in lines {
+      guard let read = RangeLine(line), case .points(let points) = read.end,
+        read.range.isTheSame(as: range)
+      else { continue }
+      return
+        "\(read.reviewer) reviewed it, in the range \(range.words) of its notes, with \(points) point\(points == 1 ? "" : "s")"
+        + (try notedAt(line, in: clone))
+    }
+    return nil
   }
 
   /// Whether each of `commits` is one that the ranges begin after, or that one of those reaches.
@@ -863,6 +897,18 @@ struct WhereRangesBegin {
           + "reviewed by nobody: the finding \(findings.joined(separator: " or ")) names its commits"
       }
   }
+}
+
+/// `, noted at <time>` of a line of origin's notes, fetched into `clone`, by the time of the commit of the notes that
+/// brought it, as a finished line holds none: empty where git does not tell it.
+func notedAt(_ line: String, in clone: String) throws -> String {
+  let ref = "\(reviewNotesFetched)\(line.prefix { $0 != " " })"
+  let (end, times, _) = try attempt(git(["log", "--format=%ct", "-S\(line)", ref]), in: clone)
+  // the oldest, as a later commit of the notes may move it
+  guard end == .exited(0), let first = times.split(separator: "\n").last,
+    let seconds = TimeInterval(first)
+  else { return "" }
+  return ", noted at \(reviewTimeFormat().string(from: Date(timeIntervalSince1970: seconds)))"
 }
 
 /// The range `named` of `clone`, by the notes fetched into `reviewNotesFetched`, where it is still to be reviewed: the ranges

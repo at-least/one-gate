@@ -163,9 +163,11 @@ extension TurnAsked {
       switch try branchNamed(range, in: clone) {
       case .toBeMade: return named(.branch(range))
       case .reviewed(let line):
+        let when = try notedAt(line, in: clone)
         say(
           .passed(
-            "one-gate review: the range \(range.words) of a branch is reviewed already: \(line)"))
+            "one-gate review: the range \(range.words) of a branch is reviewed already: \(line)\(when)"
+          ))
       case .noLonger(let why):
         say(
           .passed(
@@ -177,7 +179,8 @@ extension TurnAsked {
       try fetchForReviews(clone, say: say)
       let reads = try pathsBeingRead(in: clone).reads
       guard let (read, part) = partDueLongest(reads, asked, for: reviewer.name) else {
-        sayNoPart(of: clone, as: whyNoTurn(reads, asked, for: reviewer.name), say: say)
+        sayNoPart(
+          of: clone, as: try whyNoTurn(reads, asked, for: reviewer.name, in: clone), say: say)
         return .none
       }
       return named(.part(NamedPart(path: read.path, commit: read.commit, part: part.part)))

@@ -691,15 +691,26 @@ func partDueLongest(_ reads: [PathBeingRead], _ asked: PartsAsked, for reviewer:
   }
 }
 
-/// Why the part that is named is given to `reviewer` no turn, nil where one is `asked` for that is not named.
-func whyNoTurn(_ reads: [PathBeingRead], _ asked: PartsAsked, for reviewer: String) -> String? {
+/// Why the part that is named is given to `reviewer` no turn, nil where one is `asked` for that is not named. Of one that a
+/// turn read, by the line of that turn among the notes fetched into `clone`, and when it was noted.
+func whyNoTurn(
+  _ reads: [PathBeingRead], _ asked: PartsAsked, for reviewer: String, in clone: String
+)
+  throws -> String?
+{
   guard case .named(let named) = asked else { return nil }
   if let read = reads.first(where: named.isOf), let own = read.onlyBy, own != reviewer,
     read.open.contains(where: { $0.part == named.part })
   {
     return "the one that is named is of the baseline of \(own), who alone reads its parts"
   }
-  return "the one that is named is not open any more"
+  let why = "the one that is named is not open any more"
+  let read = try linesNoted(in: clone).first { line in
+    guard let turn = PartLine(line), case .points = turn.end else { return false }
+    return named.isOf(turn)
+  }
+  guard let read else { return why }
+  return "\(why), as it is read: \(read)\(try notedAt(read, in: clone))"
 }
 
 /// The commits that changed files of a part while no reviewer was asked about them.

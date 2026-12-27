@@ -114,7 +114,9 @@ private func inAClone(_ work: (Clone) throws -> Void) throws {
     let named = PartsAsked.named(
       NamedPart(path: "./", commit: commit, part: RangePart(index: 1, of: 1)))
     #expect(partDueLongest(reads, named, for: "other") == nil)
-    #expect(whyNoTurn(reads, named, for: "other")?.contains("the baseline of fake") == true)
+    #expect(
+      try whyNoTurn(reads, named, for: "other", in: clone.folder)?.contains("the baseline of fake")
+        == true)
     let failed = timestamp()
     try clone.note(
       "fake m read-part-1-of-1 ./ \(commit) failed at \(failed): x; not read: all", on: commit)

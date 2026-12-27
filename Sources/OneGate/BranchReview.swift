@@ -160,7 +160,8 @@ func reviewBranch(
     case .reviewed(let line):
       say(
         .passed(
-          "one-gate review: the range \(named.words) of a branch is reviewed already: \(line)"))
+          "one-gate review: the range \(named.words) of a branch is reviewed already: \(line)\(try notedAt(line, in: clone))"
+        ))
       return nil
     case .noLonger(let why):
       say(
