@@ -79,6 +79,8 @@ below).
   <part>/<check>` run some of it by hand, for work under way: each step runs whatever passed, on this machine and in no
   container, and no pass is recorded; the standard is not looked at, which `one-gate standard` does, and the other parts
   that run on this system are left out with their checks. The first lines say both, and the last line of a pass again.
+  The packages of the `package-lock.json`s are not left out: they are installed before the first check or step as a plain
+  run installs them ("The standard", below), and refused in the same words, as nothing says what needs them.
   - `--step` runs the checks of the step's part first, and the steps that it needs. With `--filter` a `"swift-test"` or an
     `"xcodebuild-test"` runs those of its tests alone whose names, as the build's list has them, hold the text. A text that
     no name holds is refused, and so is one that a test holds which the scheme or its test plan switched off, before any
@@ -475,7 +477,10 @@ is `true` is left out where it is not so.
   two clones wait for none of that. A step whose program starts `one-gate test` in the same checkout would wait for
   itself, and is refused at once. Only `one-gate test` is held off so: a build started by hand beside a run, or a
   `one-gate format`, writes in the checkout all the same. So do the programs of a run that was killed by SIGKILL, which
-  go on beside the next run until they end or are ended by hand, and an older `one-gate`, which holds no checkout. A step
+  go on beside the next run until they end or are ended by hand, and an older `one-gate`, which holds no checkout. One
+  kind of them the next run does wait for. Where the killed run was one of `--unattended`, the try of the gate that it
+  had begun ends by itself a moment later, and the next run begins once it has, by the file `gate-run.try.lock` beside
+  `gate-run.lock`. A step
   whose `one-gate test` has process numbers of its own, as in a container or in a sandbox, or no `/proc`, does not see
   that the run around it started it: it is not refused, waits for that run for ever, and shows it by the line of its wait
   alone, which says that the holder's number is none of its own. `"lock"` is for what several checkouts of a machine share: a
