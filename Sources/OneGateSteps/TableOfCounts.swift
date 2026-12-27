@@ -63,13 +63,15 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "36974eef0af11e8beed6c0131cabe5de7e8dd1c8c807f4886060591fb8ef8cb5"
+package let hashOfWhatRunsAStep = "c6e12f0c66c73780b7cff4660dc5cf39e31f42d3006515e5bc71a45b135d02e6"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "36974eef: "
+  "c6e12f0c: "
+  + "a comment alone says why the reading of a folder's names is ended by whoever began it, so what is run is as it was; "
+  + "and since the hash before that, "
   + "the refusal of a comment in a JSON file is in other words, a description's as before, so no text is read or refused "
   + "that was not; and since the hash before that, "
   + "the lines of a \"swift-test\"'s event stream that are unread are what its count is raised for; the words held of that "

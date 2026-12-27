@@ -282,6 +282,10 @@ func eachName(closing own: Int32, _ look: (_ name: [CChar]) -> Bool) throws {
 }
 
 /// The names in a folder, read one after another. Whoever made it ends it, once.
+///
+/// It is no `~Copyable` that ends itself, nor is `FolderBeingRemoved`, which holds one: a removal keeps the folders it is in
+/// in an Array, which takes none, and UniqueArray, which does, is there from macOS 27 on alone. A reading is ended before
+/// the next of the same folder begins too, so that a removal at the limit of descriptors has one left for it.
 @safe private struct NamesBeingRead {
   #if os(Linux)
     private let listing: OpaquePointer
