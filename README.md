@@ -63,8 +63,9 @@ below).
   what counts and what it fetches. And every repository is refused a commit a push would publish whose message does
   not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them, or says in one
   what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
-  `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none, and `oneGatesCommandAlone`
-  which `Gate:` is refused for naming OneGate's own command alone. What asks GitHub and origin with the machine's keys (the
+  `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none, `namesOnlyARunToCome`
+  which `Gate:` is refused for naming only a run still to come, and `oneGatesCommandAlone` which for naming OneGate's
+  own command alone. What asks GitHub and origin with the machine's keys (the
   workflow, the names and the plans), the keys in what a push would publish and
   the messages of the commits are looked at by the gate that starts a container before it does, and the one inside says
   so. A whole run of a gate that names Linux is then refused where `one-gate.Dockerfile` is missing, on macOS too. After

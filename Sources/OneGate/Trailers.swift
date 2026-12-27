@@ -87,6 +87,29 @@ private func isAPlaceholder(_ value: String, of trailer: String) -> Bool {
   )
 }
 
+/// Whether a text, lowercased, tells how something ended: by a word of an end, a number, or output it quotes between
+/// double quotes. A word more here lets a wrong message pass, a word less refuses a right one.
+private func tellsAnEnd(_ said: String) -> Bool {
+  said.contains(
+    /\b(?:pass(?:es|ed)?|ok|exit(?:s|ed)?|fail(?:s|ed)?|refuse(?:s|d)?|clean|nothing|meets|met|green|built|completed?|succeeded)\b|[0-9]|"[^"]+"|“[^”]+”/
+      .wordBoundaryKind(.simple))
+}
+
+/// Whether a text, lowercased and without its backticks, names a run as one that is to come.
+private func namesARunToCome(_ said: String) -> Bool {
+  said.contains(
+    /\b(?:follows|to follow|run next|runs? after|see the next|will run|(?:is|are|still) to (?:run|come)|left to (?:the|a|one-?gate|make)|runs (?:on|at) (?:this|the|that)|(?:next|last) (?:commit|merge)|(?:on|at) (?:[\w'’-]+ ){0,3}?tip)\b/
+      .wordBoundaryKind(.simple))
+}
+
+/// Whether a `Gate:` names a run to come and tells of nothing how it ended, as it was written before the run whose end
+/// it is to tell. One that begins with `none` answers that no run ended, and may name what is to come.
+private func namesOnlyARunToCome(_ value: String) -> Bool {
+  let said = String(value.unicodeScalars.filter { $0 != "`" }).lowercased()
+  if said.prefixMatch(of: /[\s*_(]*none\b/.wordBoundaryKind(.simple)) != nil { return false }
+  return namesARunToCome(said) && !tellsAnEnd(said)
+}
+
 /// The names of the program whose command a `Gate:` may give.
 private let programsOfAGate = ["one-gate", formerProgram, earliestProgram]
 /// The program before `formerProgram`, which users' histories write. What a run of it printed is not known here.
@@ -129,8 +152,8 @@ private func oneGatesCommandAlone(_ value: String) -> (
 
 /// What each refusal of a `Gate:` says of a commit no gate ran on.
 private let whereNoGateRan =
-  "where no gate ran on this commit, write none with the reason (Gate: none (documents only), or Gate: none (one-gate "
-  + "test runs on the last commit of this series))"
+  "where no gate ran on this commit, write none with the reason (Gate: none (documents only)), and name a run that is "
+  + "still to come under Untested:"
 
 private func refuseWithoutTheirTrailers(_ commits: [String], in repository: String) throws {
   var off: [String] = []
@@ -156,6 +179,14 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
             : "write what nothing ran, or none"))
     }
     for (key, value) in trailers where key == "Gate" {
+      // one that stands in place of an answer is told as that alone
+      if !isAPlaceholder(value, of: key), namesOnlyARunToCome(value) {
+        off.append(
+          "commit \(parts[0]): Gate: says \(value), which names a run still to come and tells how nothing ended: write "
+            + "Gate: none, and name that run under Untested: (Untested: one-gate test, which is still to run)"
+        )
+        continue
+      }
       guard let (command, endsWithTheLineQuoted) = oneGatesCommandAlone(value) else { continue }
       let line = "\"\(beginningOfTheLastLineOfAPassedRun(skipping: []))\""
       off.append(
