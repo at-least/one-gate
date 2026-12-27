@@ -218,7 +218,8 @@ below).
   address, and the version is
   written into the answer. One that is in no version yet is counted and not listed, and one of a library with no
   such tag is listed at once with its commit. `boundOfALookForVersions` in Sources/OneGate/VersionsOfLibraries.swift
-  is how long the list waits for all origins together: of the answers that are left then, it says how many they are.
+  is how long the list waits for all origins together: of the answers that are left then, it says how many they are. The
+  writing of the versions is inside that time too: what is not written by then the next list looks for again, which is said.
 - `one-gate review findings --raised` lists every point that the checkout's project ever raised, by library: open, or as it was
   closed, with the commit and the version, or with the reason, also where the project closed the answer before a version
   came. Its look for versions may take as long as `networkBound` in

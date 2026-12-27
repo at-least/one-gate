@@ -167,7 +167,7 @@ struct AnswersWithTheirVersions {
   private(set) var said: [String] = []
 
   /// `answers` are a project's, of the findings at `origin`: a closed one among them is given its version here alone. The origin of each library whose commit has no version yet
-  /// is asked, all of them within `bound`, and what is found is written into the findings, so that it is looked for once.
+  /// is asked, and what is found is written into the findings, so that it is looked for once: all of it within `bound`.
   init(
     _ answers: [Finding], at origin: String, home: String, within bound: Duration,
     say: @escaping @Sendable (Line) -> Void
@@ -233,8 +233,7 @@ struct AnswersWithTheirVersions {
     do {
       // nothing is written into an answer that is closed
       try keep(
-        written.filter(\.read.isOpen), at: origin, home: home, atMost: max(.zero, end - .now),
-        say: say)
+        written.filter(\.read.isOpen), at: origin, home: home, until: end, say: say)
     } catch {
       try refuseIfInterrupted()
       said.append(
@@ -243,13 +242,17 @@ struct AnswersWithTheirVersions {
     }
   }
 
+  /// Writes what was found into the findings where that is done by `end`: what is begun is stopped then, and refused.
   private func keep(
-    _ written: [VersionWritten], at origin: String, home: String, atMost bound: Duration,
-    say: (Line) -> Void
+    _ written: [VersionWritten], at origin: String, home: String,
+    until end: ContinuousClock.Instant, say: (Line) -> Void
   ) throws {
     guard !written.isEmpty else { return }
+    let left = end - .now
+    guard left > .zero else { throw Refused("the look took all the time there is") }
     _ = try changeFindings(
-      at: origin, home: home, nothing: "no version written", atMost: bound, say: say
+      at: origin, home: home, nothing: "no version written", atMost: left, until: end,
+      clock: .endingAt(end), say: say
     ) { standing in
       // one that was closed, answered anew or given its version meanwhile is left as it is now, and the version is added to
       // what stands, not to what was read before

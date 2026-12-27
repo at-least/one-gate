@@ -11,14 +11,21 @@ let boundOfAClosingsPushes: Duration = .seconds(2 * 60)
 struct ClockOfPushes: Sendable {
   var now: @Sendable () -> ContinuousClock.Instant = { .now }
   /// Waits before the next try, a while of random length, so that two that lost do not march together.
-  var pause: @Sendable () throws -> Void = {
-    let until = ContinuousClock.now + .milliseconds(Int.random(in: 200...2000))
-    while ContinuousClock.now < until {
-      try refuseIfInterrupted()
-      usleep(50_000)
-    }
-    try refuseIfInterrupted()
+  var pause: @Sendable () throws -> Void = { try pauseBeforeTheNextTry() }
+
+  /// The one of a change that is to be over at `end`, by which its pause is over too.
+  static func endingAt(_ end: ContinuousClock.Instant) -> ClockOfPushes {
+    ClockOfPushes(pause: { try pauseBeforeTheNextTry(until: end) })
   }
+}
+
+private func pauseBeforeTheNextTry(until end: ContinuousClock.Instant? = nil) throws {
+  let over = ContinuousClock.now + .milliseconds(Int.random(in: 200...2000))
+  while ContinuousClock.now < min(over, end ?? over) {
+    try refuseIfInterrupted()
+    usleep(50_000)
+  }
+  try refuseIfInterrupted()
 }
 
 /// The tries of one change that other pushes come before.

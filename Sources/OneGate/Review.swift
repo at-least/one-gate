@@ -418,18 +418,18 @@ func reviewTimeFormat() -> DateFormatter {
 func timestamp() -> String { reviewTimeFormat().string(from: Date()) }
 
 /// `work`'s answer, given OneGate's clone of the findings made main of `origin`, the machine's file's address, again, which no other process changes
-/// while it works.
+/// while it works. Where `end` is given, neither the wait for another that holds the clone nor a git on it lasts longer.
 func withFindings<Made>(
-  at origin: String, home: String, say: (Line) -> Void,
+  at origin: String, home: String, until end: ContinuousClock.Instant? = nil, say: (Line) -> Void,
   _ work: (FindingsClone) throws -> Made
 ) throws -> Made {
   let clone = "\(home)/\(findingsCloneInHome)"
   try FileManager.default.createDirectory(
     atPath: folderHolding(clone), withIntermediateDirectories: true)
   return try whileHolding(
-    "\(clone).lock", what: "OneGate's clone of the findings", say: say
+    "\(clone).lock", what: "OneGate's clone of the findings", until: end, say: say
   ) {
-    try work(FindingsClone(origin: origin, clone: clone))
+    try work(FindingsClone(origin: origin, clone: clone, until: end))
   }
 }
 
@@ -482,17 +482,18 @@ private enum TriedPush {
 /// pause between. The clone's lock is held for one push alone, so that the other writers of this machine are not held up
 /// meanwhile. `before` is asked before each try, outside that lock and before origin's findings are fetched, so that it
 /// takes nothing from the time between that fetch and the push. A push that is lost for the whole time is refused, saying that
-/// `nothing` was done, and what to do as `mend`.
+/// `nothing` was done, and what to do as `mend`. Where `end` is given, all of it is over by then: what is begun is stopped,
+/// the wait for the clone and a push too, which origin may have taken all the same, and that is refused.
 func changeFindings(
   at origin: String, home: String, nothing: String, mend: String = "run the same command again",
-  atMost bound: Duration = boundOfAReviewsPushes, clock: ClockOfPushes = ClockOfPushes(),
-  say: (Line) -> Void, before: () throws -> Bool = { true },
+  atMost bound: Duration = boundOfAReviewsPushes, until end: ContinuousClock.Instant? = nil,
+  clock: ClockOfPushes = ClockOfPushes(), say: (Line) -> Void, before: () throws -> Bool = { true },
   _ made: (_ standing: FindingsClone) throws -> ChangeOfFindings?
 ) throws -> String? {
   var tries = TriesOfAPush(atMost: bound, by: clock)
   while true {
     guard try before() else { return nil }
-    let tried = try withFindings(at: origin, home: home, say: say) { findings in
+    let tried = try withFindings(at: origin, home: home, until: end, say: say) { findings in
       try findings.tried(nothing: nothing, mend: mend, say: say, made)
     }
     switch tried {
@@ -513,20 +514,33 @@ func changeFindings(
   }
 }
 
+/// `most`, or the time that is left until `end`, where one is given and that is less; refused where none is left.
+private func timeLeft(until end: ContinuousClock.Instant?, atMost most: Duration = programTimeBound)
+  throws -> Duration
+{
+  guard let end else { return most }
+  let left = end - .now
+  guard left > .zero else { throw Refused("the time for it was over") }
+  return min(left, most)
+}
+
 /// OneGate's clone of the findings, made origin's main again.
 struct FindingsClone {
   let origin: String
   let clone: String
+  /// By when each git that changes the clone or asks origin is stopped, beside its own bound, where the caller has no more time.
+  private let end: ContinuousClock.Instant?
   /// Origin's main as it was taken, by its short hash.
   let tip: String
 
-  init(origin: String, clone: String) throws {
+  init(origin: String, clone: String, until end: ContinuousClock.Instant? = nil) throws {
     self.origin = origin
     self.clone = clone
+    self.end = end
     if !FileManager.default.fileExists(atPath: "\(clone)/.git") {
       let cloned = try attemptInOneLog(
         gitThatMakesARepository(.cloned, ["--no-checkout", origin, clone]),
-        stoppingAfter: .seconds(120))
+        stoppingAfter: timeLeft(until: end, atMost: networkBound))
       guard cloned.end == .exited(0) else {
         throw Refused(
           "git clone \(origin) ended with \(cloned.end.whatHappened): \(why(cloned.log)); look at the address `findings` in the "
@@ -541,11 +555,14 @@ struct FindingsClone {
     }
     _ = try answer(
       git(["-C", clone, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"]),
-      stoppingAfter: .seconds(120))
+      stoppingAfter: timeLeft(until: end, atMost: networkBound))
     // forced, so that a file a killed run wrote, which origin has changed since, does not stop the checkout
     _ = try answer(
-      git(["-C", clone, "checkout", "--quiet", "--force", "-B", "main", "origin/main"]))
-    _ = try answer(git(["-C", clone, "clean", "--quiet", "-d", "--force", "-x"]))
+      git(["-C", clone, "checkout", "--quiet", "--force", "-B", "main", "origin/main"]),
+      stoppingAfter: timeLeft(until: end))
+    _ = try answer(
+      git(["-C", clone, "clean", "--quiet", "-d", "--force", "-x"]),
+      stoppingAfter: timeLeft(until: end))
     tip = try answer(git(["-C", clone, "rev-parse", "--short", "HEAD"]))
   }
 
@@ -604,8 +621,14 @@ struct FindingsClone {
     guard let refused else { return .done(short) }
     try refuseIfInterrupted()
     let said = "\(nothing): git push to \(origin) \(refused)"
+    if let end, .now >= end {
+      // the clone is made origin's main again by whoever takes it next
+      throw PushOfNoKnownEnd(
+        description:
+          "\(said), as the time for it was over; whether origin took it all the same is not known")
+    }
     let standing: FindingsClone
-    do { standing = try FindingsClone(origin: origin, clone: clone) } catch {
+    do { standing = try FindingsClone(origin: origin, clone: clone, until: end) } catch {
       try refuseIfInterrupted()
       throw PushOfNoKnownEnd(
         description:
@@ -658,12 +681,15 @@ struct FindingsClone {
       try Data(message.utf8).write(to: URL(fileURLWithPath: words))
       // by force, as a proof may be a .gitignore that another of them matches
       _ = try answer(
-        git(own + ["add", "--force", "--pathspec-from-file=\(paths)", "--pathspec-file-nul"]))
-      _ = try answer(git(own + ["commit", "--quiet", "--file", words]))
+        git(own + ["add", "--force", "--pathspec-from-file=\(paths)", "--pathspec-file-nul"]),
+        stoppingAfter: timeLeft(until: end))
+      _ = try answer(
+        git(own + ["commit", "--quiet", "--file", words]),
+        stoppingAfter: timeLeft(until: end))
     }
     let pushed = try attemptInOneLog(
-      git(own + ["push", "--quiet", "origin", "HEAD:refs/heads/main"]), stoppingAfter: .seconds(120)
-    )
+      git(own + ["push", "--quiet", "origin", "HEAD:refs/heads/main"]),
+      stoppingAfter: timeLeft(until: end, atMost: networkBound))
     return pushed.end == .exited(0)
       ? nil : "ended with \(pushed.end.whatHappened): \(why(pushed.log))"
   }

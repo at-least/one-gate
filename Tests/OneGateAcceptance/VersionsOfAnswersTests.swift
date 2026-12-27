@@ -168,6 +168,48 @@ private func openAnswer(
   }
 }
 
+/// The bound is of the writing too: a push that is under way at its end is stopped, and none is begun after it, as where a
+/// library that never answers took all the time. The next list, made of origin's main again, writes what this one did not.
+@Test(arguments: [false, true])
+func theListWaitsForThePushOfItsVersionsNoLongerThanItsOneBound(aLibraryNeverAnswers: Bool) throws {
+  try withAMendedPoint { kite, heron, mend in
+    try heron.tag(mend, "0.30.0")
+    if aLibraryNeverAnswers {
+      let answer = openAnswer(of: "osprey", at: "git@example.com:owner/osprey.git")
+      try write(["osprey.md": answer], in: kite.home)
+      let change = kite.anotherClone(
+        "cp \"\(kite.home)/osprey.md\" kite/answer-osprey-1.md", as: "one more")
+      let (end, log) = try kite.started(["sh", "-c", "set -e\n\(change)"], by: "exit 9")
+      try #require(end == .exited(0), "\(log)")
+    }
+    try write(["bin/never-answers": "#!/bin/sh\nexec sleep 900\n"], in: kite.home)
+    let ssh = "\(kite.home)/bin/never-answers"
+    try makeExecutable(ssh)
+    let waiting = ReviewedRepository(
+      checkout: kite.checkout, home: kite.home,
+      environment: kite.environment.merging(["GIT_SSH_COMMAND": ssh]) { $1 })
+    try kite.others(before: .findings, ["exec sleep 60"])
+    let began = ContinuousClock.now
+    let (end, text) = try waiting.review("findings")
+    let took = ContinuousClock.now - began
+    #expect(end == .exited(0), "\(text)")
+    #expect(took < .seconds(40), "\(took)")
+    #expect(text.contains("[mended in 0.30.0, by "), "\(text)")
+    #expect(
+      text.contains(
+        "The versions found are not written into the answers, so the next list looks for them again: "
+      ),
+      "\(text)")
+    #expect(text.contains("no version written: git push to ") == !aLibraryNeverAnswers, "\(text)")
+    #expect(try kite.pushes(of: .findings) == (aLibraryNeverAnswers ? 0 : 1))
+    guard !aLibraryNeverAnswers else { return }
+    #expect(!(try kite.answer().contains("\nversion: ")))
+    let next = try waiting.review("findings").text
+    #expect(!next.contains("not written into the answers"), "\(next)")
+    #expect(try kite.answer().contains("\nversion: 0.30.0\n"))
+  }
+}
+
 /// Another machine's push came before the one that writes the version: that is written over it, but not where the other closed
 /// the answer.
 @Test(arguments: [false, true])

@@ -167,6 +167,108 @@ import Testing
   }
 }
 
+/// The words of the command, each of them wrong in one way, before anything else is looked at.
+@Test(
+  arguments: [
+    (["heron"], "a library and a title are wanted: write one-gate review raise <library> "),
+    (["--again", "It hangs"], "a library and a title are wanted: write one-gate review raise "),
+    (
+      ["owner/heron", "It hangs"],
+      "owner/heron is no repository's name, which is the last part of its origin's address, without .git: write "
+    ),
+    (["heron", "--after"], "the title is no line of words: say the fault in one line: write "),
+    (["heron", "It\nhangs"], "the title is no line of words: say the fault in one line: write "),
+    (["heron", "It hangs", "--after"], "--after takes an id: write "),
+    (["heron", "It hangs", "--same-as", ""], "--same-as takes an id: write "),
+    (["heron", "It hangs", "--again", "--after", "heron/a-1"], "--again takes an id: write "),
+    (
+      ["osprey", "It hangs", "--new-repository"],
+      "--new-repository takes the address of the library's origin: write "
+    ),
+    (
+      ["heron", "It hangs", "--same-as", "osprey/feedback-kite-1"],
+      "osprey/feedback-kite-1 is a finding of osprey, and the point is for heron: give one of heron"
+    ),
+    (
+      ["heron", "It hangs", "--same-as", "heron/a-1", "--after", "heron/a-2"],
+      "--after, --same-as and --again say how one point is raised, so one of them is given, once: write "
+    ),
+    (
+      ["heron", "It hangs", "--again", "heron/a-1", "--again", "heron/a-1"],
+      "--after, --same-as and --again say how one point is raised, so one of them is given, once: write "
+    ),
+  ] as [([String], String)])
+func wordsThatRaiseNoPointAreRefusedWithTheFix(words: [String], said: String) throws {
+  try besideALibrary { kite in
+    let (end, text) = try kite.raise(by: words, given: Data(raisedText().utf8))
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.contains("nothing raised: \(said)"), "\(text)")
+    #expect(try kite.commitsOfTheFindings() == "1")
+  }
+}
+
+/// All its parts are there, so it is not said to lack the one that stands too early.
+@Test func aTextWhosePartsStandInAnotherOrderIsRefusedWithTheOrder() throws {
+  try besideALibrary { kite in
+    let lines = raisedText().split(separator: "\n", omittingEmptySubsequences: false)
+    let text = ([lines[1], lines[0]] + lines[2...]).joined(separator: "\n")
+    try #require(text.hasPrefix("Where: ") && text.contains("\nVersion: "), "\(text)")
+    let (end, said) = try kite.raise("heron", "It hangs", text: text)
+    #expect(end == .exited(1), "\(said)")
+    #expect(
+      said.contains(
+        "the line Where: stands before one that it is to follow: the order is Version, Where, Did, Came, Wanted, Worked around"
+      ), "\(said)")
+    #expect(!said.contains("the text has no line that begins with"), "\(said)")
+    #expect(try kite.commitsOfTheFindings() == "1")
+  }
+}
+
+@Test func aTextThatIsNoUTF8IsRefused() throws {
+  try besideALibrary { kite in
+    let latin1 = Data(raisedText(["Did": "Read a caf"]).utf8) + [0xE9, 0x0A]
+    let (end, said) = try kite.raise(by: ["heron", "It hangs"], given: latin1)
+    #expect(end == .exited(1), "\(said)")
+    #expect(
+      said.contains("nothing raised: the text is no UTF-8: write it anew in UTF-8"), "\(said)")
+    #expect(try kite.commitsOfTheFindings() == "1")
+  }
+}
+
+/// The places are looked up at HEAD, which such a checkout has none of.
+@Test func aCheckoutWithNoCommitRaisesNothing() throws {
+  try besideALibrary { kite in
+    let checkout = "\(kite.folder)/osprey"
+    try write(filesOfARaiser, in: checkout)
+    try git(["init", "--quiet", "--initial-branch=main"], in: checkout)
+    try git(["remote", "add", "origin", "\(kite.folder)/osprey.git"], in: checkout)
+    let osprey = ReviewedRepository(
+      checkout: checkout, home: kite.home, environment: kite.environment)
+    let (end, said) = try osprey.raise("heron", "It hangs")
+    #expect(end == .exited(1), "\(said)")
+    #expect(
+      said.contains("osprey has no commit yet, by which the places are found: commit first"),
+      "\(said)")
+    #expect(try kite.commitsOfTheFindings() == "1")
+  }
+}
+
+/// Its library is done with it, so nobody would read what is added there.
+@Test func noRaiserIsAddedToAPointThatIsClosed() throws {
+  try besideALibrary { kite in
+    let id = try kite.raised("heron", "It hangs")
+    let (closed, log) = try kite.repository("heron").review("close", id, "no-fault", "It is read")
+    try #require(closed == .exited(0), "\(log)")
+    let before = try kite.written(id)
+    let (end, said) = try kite.repository("osprey").raise("heron", "It hangs", "--same-as", id)
+    #expect(end == .exited(1), "\(said)")
+    #expect(said.contains("nothing raised: \(id) was closed as no-fault at 2"), "\(said)")
+    #expect(
+      said.contains(": raise it as a point of its own, without --same-as"), "\(said)")
+    #expect(try kite.written(id) == before)
+  }
+}
+
 /// The first point of a repository that no review has reached: its origin is asked, by its address.
 @Test func aRepositoryThatTheFindingsDoNotKnowIsRaisedOfByItsAddress() throws {
   try besideALibrary { kite in
@@ -273,6 +375,72 @@ func aPointThatAnotherPushCameBeforeIsWorkedOutAnew(theOtherIsAPoint: Bool) thro
       #expect(try kite.ofTheFindings("show", "main:another.txt") == "x")
       #expect(try kite.pushes(of: .findings) == 2)
     }
+  }
+}
+
+/// Another machine's push came before a raiser was added to a point: this one is added to the point as it then stands, beside one
+/// that came meanwhile, and not where the point was closed.
+@Test(arguments: [false, true])
+func aRaiserIsAddedToThePointAsAnotherPushLeftIt(theOtherClosedIt: Bool) throws {
+  try besideALibrary { kite in
+    let id = try kite.raised("heron", "It hangs")
+    let osprey = try kite.repository("osprey")
+    let before = try kite.written(id)
+    let (field, more) =
+      theOtherClosedIt
+      ? ("state: open", "state: closed\noutcome: no-fault\nclosed: 2026-12-21T10:00:00+0800")
+      : (
+        "repository: heron",
+        "repository: heron\nraised-by: teal at 1234567\nraised-where: teal a.txt:1\nworked-around: teal nowhere"
+      )
+    let changed = before.replacing(field, with: more, maxReplacements: 1)
+    try #require(changed != before, "\(before)")
+    try write(["changed.md": changed + "\n"], in: kite.home)
+    try osprey.others(
+      before: .findings,
+      [osprey.anotherClone("cp \"\(kite.home)/changed.md\" \(id).md", as: "another")])
+    let (end, text) = try osprey.raise("heron", "A read hangs", "--same-as", id)
+    #expect(text.contains("came first, so what is written there is worked out anew"), "\(text)")
+    let file = try kite.written(id)
+    if theOtherClosedIt {
+      #expect(end == .exited(1), "\(text)")
+      #expect(
+        text.contains(
+          "\(id) was closed as no-fault at 2026-12-21T10:00:00+0800: raise it as a point"),
+        "\(text)")
+      #expect(file == changed)
+      #expect(try osprey.pushes(of: .findings) == 1)
+    } else {
+      #expect(end == .exited(0), "\(text)")
+      for raiser in ["kite at ", "teal at 1234567\n", "osprey at "] {
+        #expect(file.contains("\nraised-by: \(raiser)"), "\(raiser): \(file)")
+      }
+      #expect(try osprey.pushes(of: .findings) == 2)
+    }
+  }
+}
+
+/// Whoever saw every open point is shown the one that another machine pushed meanwhile, and nothing is written.
+@Test func aNewPointAfterTheLastOneSeenIsNotWrittenWhereANewerOneCameMeanwhile() throws {
+  try besideALibrary { kite in
+    let first = try kite.raised("heron", "It hangs")
+    let newer = findingOfAReview("It waits").replacing(
+      "kind: range", with: "kind: feedback\nraised-by: teal at 1234567")
+    try write(["newer.md": newer], in: kite.home)
+    try kite.others(
+      before: .findings,
+      [
+        kite.anotherClone(
+          "cp \"\(kite.home)/newer.md\" heron/feedback-teal-1.md", as: "another")
+      ])
+    let (end, text) = try kite.raise("heron", "It leaks", "--after", first)
+    #expect(end == .exited(1), "\(text)")
+    #expect(text.contains("came first, so what is written there is worked out anew"), "\(text)")
+    #expect(text.contains("1 point more since \(first) that is open"), "\(text)")
+    #expect(text.contains("- heron/feedback-teal-1 (feedback of teal, "), "\(text)")
+    #expect(text.contains("--after heron/feedback-teal-1 <"), "\(text)")
+    #expect(try kite.ids(of: "heron", "feedback") == [first, "heron/feedback-teal-1"])
+    #expect(try kite.pushes(of: .findings) == 1)
   }
 }
 

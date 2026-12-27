@@ -53,12 +53,13 @@ extension ReviewedRepository {
 
   /// `one-gate review raise` with `words` in the checkout, given `text`.
   func raise(_ words: String..., text: String = raisedText()) throws -> (end: End, text: String) {
-    try raising(words, text)
+    try raise(by: words, given: Data(text.utf8))
   }
 
-  private func raising(_ words: [String], _ text: String) throws -> (end: End, text: String) {
+  /// The same, by words that are a list and a text that is any bytes.
+  func raise(by words: [String], given text: Data) throws -> (end: End, text: String) {
     let input = "\(folder)/text-raised"
-    try Data(text.utf8).write(to: URL(fileURLWithPath: input))
+    try text.write(to: URL(fileURLWithPath: input))
     let (end, log) = try attemptInOneLog(
       ["env"] + onThisMachine(environment) + [try besideTheTests("one-gate"), "review", "raise"]
         + words, in: checkout, environment: .ofThisProcess(adding: environment), input: input,
@@ -68,7 +69,7 @@ extension ReviewedRepository {
 
   /// The point raised by such a call: its id.
   func raised(_ words: String..., text: String = raisedText()) throws -> String {
-    let (end, log) = try raising(words, text)
+    let (end, log) = try raise(by: words, given: Data(text.utf8))
     try #require(end == .exited(0), "\(log)")
     return String(
       try #require(log.firstMatch(of: #/raised ([^ ,]+), pushed to /#), "\(log)").output.1)
