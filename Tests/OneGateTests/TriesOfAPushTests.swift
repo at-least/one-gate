@@ -59,11 +59,10 @@ private func withAnOriginThatAlwaysWins(
       _ = try changeFindings(
         at: origin, home: home, nothing: "nothing closed", mend: "run it again",
         atMost: .seconds(300),
-        // the lock of the clone is let go between two tries, so that another of this machine gets its turn
+        // the lock of the clone is let go between two tries, so that another of this machine gets its turn: it is taken
+        // by a file opened anew, which is held off where the lock is held still, by this process too
         clock: ClockOfATest().clock(eachPauseTaking: .seconds(25)) {
-          let free = try attemptInOneLog(
-            ["flock", "--nonblock", "\(home)/\(findingsCloneInHome).lock", "true"])
-          #expect(free.end == .exited(0))
+          close(try takeTheLock("\(home)/\(findingsCloneInHome).lock"))
         },
         say: { line in
           if case .passed(let text) = line { said.append(text) }
