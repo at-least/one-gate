@@ -190,6 +190,39 @@ func aCaseWhoseArgumentQuotesARecordLeavesTheEventStreamWhole(signs: Int) throws
   }
 }
 
+/// The stream is then not taken for whole: a record is passed over only where it is whole and of a kind that is known.
+@Test func aLineThatIsNoWholeRecordOfAKnownKindIsUnread() throws {
+  let ofACase = event("testCaseStarted", "a()", "Test case")
+  let long = event("testCaseStarted", "a()", String(repeating: "a", count: 2_000_000))
+  for line in [
+    "the kite", "", String(ofACase.prefix(60)), String(ofACase.prefix(70)) + ofACase,
+    event("testOfAKindToCome", "a()", "Test a()"),
+    String(long.prefix(70)) + ofACase, String(long.prefix(1_500_000)) + ofACase,
+    String(ofACase.prefix(70)) + long, String(long.dropLast()),
+    event("a kind \(String(repeating: "a", count: 2_000_000))", "a()", "Test a()"),
+  ] {
+    try inAStream([begun, line, ended], of: three) {
+      #expect($0.amiss?.hasPrefix("has 1 records") == true, "\(line.prefix(200))")
+    }
+  }
+}
+
+/// Each kind that Swift Testing of Swift 6.4.3 writes and that nothing is read of, of any length where it says it in time.
+@Test func aWholeRecordOfAKindThatIsNotReadIsPassedOver() throws {
+  let records =
+    [
+      "testCaseStarted", "testCaseEnded", "testCaseCancelled", "testCancelled", "valueAttached",
+    ].map { event($0, "a()", "Test a()") } + [
+      #"{"kind":"test","payload":{"id":"KiteTests.Kites","kind":"suite","name":"Kites"},"version":"6.3.0"}"#,
+      event("testCaseStarted", "a()", String(repeating: "a", count: 3_000_000)),
+      event("testStarted", "Kites", "Suite Kites started.")
+        .replacing("\\/Kites.swift:3:4", with: ""),
+    ]
+  try inAStream(ofTwoTargets + [begun] + records + [ended], of: three) {
+    #expect($0.amiss == nil)
+  }
+}
+
 #if os(Linux)
   /// In a process of its own, as the tests beside it hold memory too.
   @Test func anEventStreamIsNotHeldInMemory() async {

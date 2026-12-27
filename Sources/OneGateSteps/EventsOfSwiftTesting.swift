@@ -58,16 +58,14 @@ struct EventStreamOfARun {
     var isLastUnread = false
     do {
       var bytes = try BytesRead(file: path, printedBy: ["swift", "test"])
-      while let line = try bytes.part(
-        endedBy: UInt8(ascii: "\n"), keepingTheFirst: Self.mostBytesOfARecord)
-      {
+      while let line = try LineOfTheStream(from: &bytes, keeping: Self.mostBytesOfARecord) {
         isLastUnread = false
-        let data = Data(line)
         // of the records of a long run most are of the cases of its tests' arguments, of any length, and nothing of one is read
-        let kinds = Self.kindsNamed(in: data)
-        let mayLackItsKind = kinds.isEmpty && line.count == Self.mostBytesOfARecord
-        guard mayLackItsKind || !kinds.isDisjoint(with: Self.kindsRead) else { continue }
-        guard let event = try? JSONDecoder().decode(EventRecord.self, from: data).payload else {
+        let kinds = Self.kindsNamed(in: line.beginning)
+        if line.isOneWholeRecord, !kinds.isEmpty, kinds.isSubset(of: Self.kindsNotRead) { continue }
+        guard !kinds.isDisjoint(with: Self.kindsRead),
+          let event = try? JSONDecoder().decode(EventRecord.self, from: line.beginning).payload
+        else {
           (unread, isLastUnread) = (unread + 1, true)
           continue
         }
@@ -117,7 +115,8 @@ struct EventStreamOfARun {
     if isLastUnread { unread -= 1 }
     isCut = begun == 0 || over < begun || isLastUnread
     if unread > 0 {
-      notRead = "has \(unread) records that are longer than is read, or are not as an event's"
+      notRead =
+        "has \(unread) records that are longer than is read, or are not whole, of an event's form and of a kind that is known"
     }
   }
 
@@ -126,6 +125,12 @@ struct EventStreamOfARun {
     "function", "runStarted", "runEnded", "issueRecorded", "testStarted", "testEnded",
     "testSkipped",
   ]
+  /// Of the other payloads that Swift Testing of Swift 6.4.3 writes, of which nothing is read: a record of one is passed over
+  /// where it is whole. One of a kind that is in neither set may say what is not known here.
+  private static let kindsNotRead: Set<String> = [
+    "suite", "testCaseStarted", "testCaseEnded", "testCaseCancelled", "testCancelled",
+    "valueAttached",
+  ]
   /// Of the records themselves, each of which has a payload with a kind of its own.
   private static let kindsOfRecords: Set<String> = ["event", "test"]
   private static let beginningOfAKind = Data(#""kind":""#.utf8)
@@ -133,14 +138,15 @@ struct EventStreamOfARun {
   /// The kinds of the payloads that begin in `line`, which may be the beginning of a record alone: Swift Testing writes the
   /// kind before the messages, whose length nothing bounds. It is more than one where a process ended within a record and
   /// another's follows on the same line. The words of a message are none, as each quote in a string of JSON is escaped.
+  /// One longer than every kind that is known, or cut before its end, is answered as the empty one, which is none of them.
   private static func kindsNamed(in line: Data) -> Set<String> {
+    let longest = kindsRead.union(kindsNotRead).union(kindsOfRecords).map(\.utf8.count).max() ?? 0
     var kinds: Set<String> = []
-    var rest = line[...]
-    while let key = rest.range(of: beginningOfAKind) {
-      rest = rest[key.upperBound...]
-      guard let end = rest.firstIndex(of: UInt8(ascii: "\"")) else { break }
-      kinds.insert(String(decoding: rest[..<end], as: UTF8.self))
-      rest = rest[end...]
+    var bytes = line[...]
+    while let key = bytes.range(of: beginningOfAKind) {
+      bytes = bytes[key.upperBound...]
+      let end = bytes.prefix(longest + 1).firstIndex(of: UInt8(ascii: "\""))
+      kinds.insert(end.map { String(decoding: bytes[..<$0], as: UTF8.self) } ?? "")
     }
     return kinds.subtracting(kindsOfRecords)
   }
@@ -186,6 +192,45 @@ struct EventStreamOfARun {
     // one that was left out never began, and one that cancelled itself did
     for test in skipped where begun[test.name, default: 0] == 0 { begun[test.name] = 1 }
     return lacking(begun, of: listed)
+  }
+}
+
+/// A line of the stream, of which the beginning is held, however long it is.
+private struct LineOfTheStream {
+  let beginning: Data
+  /// Whether it begins as a record does and ends as one does, and no other begins within it, as one does where a process
+  /// ended within a record and another's follows on the same line.
+  let isOneWholeRecord: Bool
+
+  private static let beginningOfARecord = Data(#"{"kind":""#.utf8)
+  private static let beginningsOfRecords = [#"{"kind":"event","#, #"{"kind":"test","#].map {
+    Data($0.utf8)
+  }
+  private static let endOfARecord = Data(#"},"version":"\#(versionOfTheEventStream).0"}"#.utf8)
+
+  /// Nil once all of `bytes` is taken.
+  init?(from bytes: inout BytesRead, keeping most: Int) throws {
+    let newline = UInt8(ascii: "\n")
+    guard let first = try bytes.piece(endedBy: newline, ofAtMost: most) else { return nil }
+    beginning = Data(first.bytes)
+    var (isOver, another) = (first.isTheLast, Self.holdsABeginning(beginning.dropFirst()))
+    var end = Self.endHeld(of: beginning)
+    while !isOver, let next = try bytes.piece(endedBy: newline) {
+      // one may begin in what is held of the piece before
+      let held = end + next.bytes
+      another = another || Self.holdsABeginning(held[...])
+      (isOver, end) = (next.isTheLast, Self.endHeld(of: held))
+    }
+    isOneWholeRecord =
+      !another && beginning.starts(with: Self.beginningOfARecord)
+      && end == Self.endOfARecord
+  }
+
+  /// As many of the last bytes as a record's end has.
+  private static func endHeld(of bytes: Data) -> Data { Data(bytes.suffix(endOfARecord.count)) }
+
+  private static func holdsABeginning(_ bytes: Data.SubSequence) -> Bool {
+    beginningsOfRecords.contains { bytes.range(of: $0) != nil }
   }
 }
 
