@@ -293,20 +293,28 @@ private func pointToRaise(
       around: read.around.isEmpty ? nowhere : joined(read.around)))
 }
 
-/// Refuses an address at which git finds no repository, or one whose findings would not be filed as `library`.
+/// Refuses an address at which git finds no repository, or one whose findings would not be filed as `library`. No refusal
+/// shows a password of the address.
 private func refuseUnlessThere(_ address: String, named library: String) throws {
+  let shown = withoutAPassword(address)
   guard nameOfARepository(at: address) == library else {
     throw Refused(
-      "nothing raised: the findings of \(address) are filed by the last part of it, which is not \(library): give the name "
+      "nothing raised: the findings of \(shown) are filed by the last part of it, which is not \(library): give the name "
         + "and the address of one repository")
   }
   let (end, log) = try attemptInOneLog(
     git(["ls-remote", "--heads", "--", address]), environment: askingNobody,
     stoppingAfter: networkBound)
   guard end == .exited(0) else {
+    // git, and the ssh it starts, may print the address or a part of it in any form
+    let said =
+      shown == address
+      ? why(log)
+      : "git's own words are left out, as they may hold the password of the address: run git ls-remote --heads with it to "
+        + "read them"
     throw Refused(
-      "nothing raised: whether there is a repository at \(address) is not known, as git ls-remote ended with "
-        + "\(end.whatHappened): \(why(log)); give the address that git clone takes")
+      "nothing raised: whether there is a repository at \(shown) is not known, as git ls-remote ended with "
+        + "\(end.whatHappened): \(said); give the address that git clone takes")
   }
 }
 

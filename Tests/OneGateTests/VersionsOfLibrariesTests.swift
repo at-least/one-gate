@@ -22,3 +22,19 @@ func theOldestVersionIsTheLowestByItsNumbers(tags: [String], oldest: String?) {
 func theCloneOfALibraryStandsByItsAddress(address: String, place: String) {
   #expect(placeOfALibrary(at: address) == place)
 }
+
+/// Whatever the scheme and however many `@` the address holds: ssh alone keeps a name, one that holds no password.
+@Test(arguments: [
+  ("https://user@corp.example:word@host/owner/heron.git", "https://host/owner/heron.git"),
+  ("HTTPS://user:word@host/heron.git", "HTTPS://host/heron.git"),
+  ("ssh://user:word@host/heron.git", "ssh://host/heron.git"),
+  ("git+SSH://user@corp.example:word@host:22/heron.git", "git+SSH://host:22/heron.git"),
+  ("ssh://git@host/heron.git", "ssh://git@host/heron.git"),
+  ("git://word@host/heron.git", "git://host/heron.git"),
+  ("kite::https://user:word@host/heron.git", "kite::https://host/heron.git"),
+  ("git@host:owner/heron.git", "git@host:owner/heron.git"),
+  ("https://host/a@b/heron.git", "https://host/a@b/heron.git"),
+])
+func anAddressIsSaidWithNoPassword(address: String, said: String) {
+  #expect(withoutAPassword(address) == said)
+}

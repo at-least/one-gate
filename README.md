@@ -201,7 +201,7 @@ below).
   While the library has open points of its users nothing is written at first: they are shown, with the two commands that go on,
   `--same-as <id>`, which adds this project with its own text to that point, and `--after <id>`, the last one shown, which raises a new one and is refused
   where another came since. A repository of which the findings hold nothing yet is given with
-  `--new-repository <address>`, which its origin is asked by.
+  `--new-repository <address>`, which its origin is asked by. No refusal and no answer shows a password of an address.
   The library's list has the points of its users before all others, counted apart, and `--newest <n>` leaves out none of them.
 - An answer comes to each project that raised a point in the commit that closes it: an open finding of the kind `answer` in that project's own
   list, before the points of its reviews, with the outcome, the commit or the reason, and the project's own places. The work

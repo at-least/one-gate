@@ -275,3 +275,26 @@ func aPointThatAnotherPushCameBeforeIsWorkedOutAnew(theOtherIsAPoint: Bool) thro
     }
   }
 }
+
+/// What the refusal prints of an address and of git's words holds no password.
+@Test(arguments: [
+  "https://user@corp.example:word-of-mine@127.0.0.1:1/owner/osprey.git",
+  "HTTPS://user:word-of-mine@127.0.0.1:1/owner/osprey.git",
+  "ssh://user:word-of-mine@127.0.0.1:1/owner/osprey.git",
+])
+func aRefusedAddressIsSaidWithNoPassword(address: String) throws {
+  try besideALibrary { kite in
+    // stands for ssh, and says what it was given, as ssh does
+    try write(["bin/says": "#!/bin/sh\necho \"$@\" >&2\nexit 1\n"], in: kite.home)
+    try makeExecutable("\(kite.home)/bin/says")
+    let asking = ReviewedRepository(
+      checkout: kite.checkout, home: kite.home,
+      environment: kite.environment.merging(["GIT_SSH_COMMAND": "\(kite.home)/bin/says"]) { $1 })
+    for name in ["osprey", "teal"] {
+      let (end, text) = try asking.raise(name, "It hangs", "--new-repository", address)
+      #expect(end == .exited(1), "\(text)")
+      #expect(!text.contains("word-of-mine"), "\(text)")
+      #expect(text.contains("127.0.0.1:1/owner/osprey.git"), "\(text)")
+    }
+  }
+}

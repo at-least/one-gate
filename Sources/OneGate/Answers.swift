@@ -117,9 +117,17 @@ private func closingCommandsOfAnAnswer(_ id: String) -> String {
     + "not-taken-up \"<why>\"` where the workaround stays"
 }
 
-/// The address with no name and password in it, as a clone may be made with a token there and the findings are pushed.
+/// The address with no name and password in it, as a clone may be made with a token there and the findings are pushed: of
+/// an address with a scheme, all before the last `@` of its host's part. An ssh one keeps a name that holds no password,
+/// by which git asks there. One with no scheme (`git@host:owner/heron.git`) has no place for a password.
 func withoutAPassword(_ address: String) -> String {
-  address.replacing(/^(?<scheme>https?:\/\/)[^\/@]*@/) { $0.output.scheme }
+  address.replacing(
+    /^(?<scheme>(?:[A-Za-z0-9+.\-]+::)?[A-Za-z][A-Za-z0-9+.\-]*:\/\/)(?<before>[^\/]*)@/
+  ) { match in
+    let (scheme, before) = (match.output.scheme, match.output.before)
+    let isSSH = scheme.lowercased().contains("ssh")
+    return isSSH && !before.contains(":") ? "\(scheme)\(before)@" : "\(scheme)"
+  }
 }
 
 extension FindingsClone {
