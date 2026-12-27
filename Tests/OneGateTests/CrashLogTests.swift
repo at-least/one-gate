@@ -213,6 +213,19 @@ func anAnswerOfTheLogThatIsNotWholeOrPastItsBoundsIsRefused(text: String, why: S
   #expect(numbers([1, 2], crash(1, 0)) == [1, nil])
 }
 
+/// The folder's names come in an order of the system's.
+@Test func ofSeveralFoldersOfNoKnownBundleTheFirstByNameIsNamed() throws {
+  let worker =
+    "2126-12-24 14:01:00 +0000: Worker <XCTHTestRunner: 0x7b4fa3c000, PID: 411, device: My Mac (4100)> finished bootstrapping\n"
+  try inFolder { folder in
+    for at in 10..<50 { try write(["a/x\(at)/scheduling.log": worker], in: folder) }
+    let refused = try #require(throws: Refused.self) {
+      try numbersOfTheTestsProcesses(of: ["KiteTests"], toldIn: folder)
+    }
+    #expect("\(refused)".contains("; whose a/x10/scheduling.log is, is not known"), "\(refused)")
+  }
+}
+
 /// What `xcresulttool` puts behind a bundle's name for each run of it.
 private let run =
   "409EFDAB-6CEB-4B2E-8C4D-0A1B2C3D4E5F-Configuration-Test Scheme Action-Iteration-1"

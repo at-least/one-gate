@@ -1055,6 +1055,23 @@ func theAttributesThatACloneLacksAndDoesNotGetAreRefused(kind: KindOfAClone) thr
   }
 }
 
+/// Of several that are not read the refusal names the first by its id, the same in each run.
+@Test func theAttributesThatARefusalNamesAreTheFirstByTheirIds() throws {
+  let files = Dictionary(
+    uniqueKeysWithValues: (0..<20).map { ("sub\($0)/.gitattributes", "*.\($0) diff\n") })
+  try inRepository(files) { folder in
+    let ids = try files.keys.map { try gitAnswer(["rev-parse", "HEAD:\($0)"], in: folder) }
+    for id in ids { try loseTheObject(id, in: folder) }
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    var look = LookAtWhatIsPublished(repository: folder, names: [], tellsLinesOfAMessage: true)
+    let refused = #expect(throws: Refused.self) { try look.read(commits: [tip]) }
+    let first = try #require(ids.min())
+    #expect(
+      refused?.description.contains("git cat-file answered \(first) missing\n") == true,
+      "\(String(describing: refused))")
+  }
+}
+
 /// A sparse checkout's index holds the tree of a folder that it leaves out, by which git writes the tree of what is not
 /// committed and looks at no file of that folder: one that the clone lost is refused before the patch is read.
 @Test func theAttributesThatASparseCheckoutLostAreRefusedInWhatIsNotCommitted() throws {

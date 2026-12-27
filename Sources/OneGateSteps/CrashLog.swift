@@ -263,7 +263,7 @@ func numbersOfTheTestsProcesses(of bundles: Set<String>, toldIn folder: String) 
   let name = "scheduling.log"
   var numbers: Set<Int32> = []
   var left = bundles
-  /// The first file whose folder is named otherwise.
+  /// Of the files whose folder is named otherwise, the first by name, as the folder's names come in no order.
   var ofNoBundle: String?
   let files = FileManager.default.enumerator(atPath: folder)
   while let file = files?.nextObject() as? String {
@@ -295,7 +295,7 @@ func numbersOfTheTestsProcesses(of bundles: Set<String>, toldIn folder: String) 
     if let bundle = bundle(ofTheFolderOfARun: (folderHolding(file) as NSString).lastPathComponent) {
       left.remove(bundle)
     } else {
-      ofNoBundle = ofNoBundle ?? file
+      ofNoBundle = min(ofNoBundle ?? file, file)
     }
   }
   guard left.isEmpty else {

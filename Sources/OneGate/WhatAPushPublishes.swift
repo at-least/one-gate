@@ -282,7 +282,8 @@ struct LookAtWhatIsPublished {
   private func requireEach(
     of attributes: [String: AttributesHeld], knowing objects: String? = nil
   ) throws {
-    let ids = idsOfAttributes(heldBy: attributes)
+    // in one order in each run, so that of several that are not read the same one is named
+    let ids = idsOfAttributes(heldBy: attributes).sorted()
     if ids.isEmpty { return }
     try inFolder { scratch in
       let given = "\(scratch)/ids"
