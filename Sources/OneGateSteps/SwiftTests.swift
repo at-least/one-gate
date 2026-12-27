@@ -122,7 +122,8 @@ func testsStartedAndNotEnded(_ output: String) -> [String] {
   for line in output.split(separator: "\n") {
     switch testLine(line) {
     case .started(let name): started.append(name)
-    case .ended(let name, _), .skipped(let name, _): ended[name, default: 0] += 1
+    case .ended(let name, _), .skipped(let name, _), .skippedByXCTest(let name):
+      ended[name, default: 0] += 1
     case .warned, nil: continue
     }
   }
@@ -265,6 +266,9 @@ enum TestLine {
   case ended(String, seconds: Double)
   /// `quoted` is what follows the opening quote of the reason Swift Testing gives on this line, nil where it gives none.
   case skipped(String, quoted: Substring?)
+  /// Its own case, as no run of `swift test` has a test of XCTest's: a line of one there is what a test printed, and only an
+  /// `xcodebuild-test` tells by it that its test has ended.
+  case skippedByXCTest(String)
   /// A test, or a suite with that word before its name, that recorded a warning, `said` being the rest of the line.
   case warned(String, said: Substring)
 }
@@ -280,7 +284,7 @@ func testLine(_ line: Substring) -> TestLine? {
     let name = String(line[mark.upperBound..<close.lowerBound])
     let rest = line[close.upperBound...]
     if rest.hasPrefix("started") { return .started(name) }
-    if rest.hasPrefix("skipped") { return .skipped(name, quoted: nil) }
+    if rest.hasPrefix("skipped") { return .skippedByXCTest(name) }
     guard let end = rest.prefixMatch(of: /(?:passed|failed)\ \(([0-9]+\.[0-9]+)\ seconds\)/),
       let seconds = Double(end.1)
     else { return nil }

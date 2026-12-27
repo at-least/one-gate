@@ -102,3 +102,15 @@ private func saidOfTheSkipped(in output: String) -> String {
     ])
   #expect(testsStartedAndNotEnded(output) == [])
 }
+
+/// Such a line is one that a test printed, as a package that has a test of XCTest's is refused before it runs; an
+/// `xcodebuild-test` tells by one that its test has ended.
+@Test func aLineOfXCTestsThatLeftATestOutEndsItAndIsNoSkipOfSwiftTests() {
+  let output = """
+    Test Case '-[App.Tests testA]' started.
+    Test Case '-[App.Tests testA]' skipped (0.001 seconds).
+    Test Case '-[App.Tests testB]' started.
+    """
+  #expect(testsStartedAndNotEnded(output) == ["-[App.Tests testB]"])
+  #expect(swiftTestsSkipped(output) == [])
+}
