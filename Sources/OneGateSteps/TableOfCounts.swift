@@ -35,10 +35,10 @@ package let countsOfSteps = CountsOfSteps(
     switch $0 {
     case .run:
       StepCount(
-        2,
-        "an xcodebuild of its words that is given SWIFT_WARNINGS_AS_WARNINGS_GROUPS, by which a group of warnings is kept "
-          + "from being errors, is refused as it starts",
-        sha256: "cbe0b12c")
+        3,
+        "an xcodebuild of its words that runs tests and is not given -test-timeouts-enabled YES is refused as the file "
+          + "is read",
+        sha256: "f58e7c41")
     case .swiftTest:
       StepCount(
         3,
@@ -62,13 +62,15 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "2cf863ba2b46722066b9bb5a48958177a261eb0785f55b0af2098140036d9a5f"
+package let hashOfWhatRunsAStep = "466474ac66411a267c850742163b6c9f8058258139834c29f671ebad7f1cc115"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "2cf863ba: "
+  "466474ac: "
+  + "a \"run\" whose xcodebuild tests with no bound of a test is refused, for which its count is raised; and since the "
+  + "hash before that, "
   + "one-gate simulator ends a program that falls silent, for which everyStep is raised; the bounds of a step's program "
   + "count as they did, by one type that both now use; a step on a simulator is waited for in looks, by which those in "
   + "line are told of its silence, and it is ended and judged as before, which no release had without the raise above; "

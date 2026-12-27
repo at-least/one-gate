@@ -541,7 +541,10 @@ is `true` is left out where it is not so.
     any such end.
 - A check or a step runs one thing. `"run"` is a program and its words, in the folder `"in"`: a step names in its
   `"reads"` the file that pins the version of a tool it starts, as nobody else knows which that is ("The two runs",
-  below). The others know a tool's tests, and refuse a run that passed with fewer than there are:
+  below). An xcodebuild of a `"run"`'s words that tests is given `-test-timeouts-enabled YES`, or the file is refused:
+  without it a test that waits for ever is run for as long as the program is. It bounds no hang outside a test's body,
+  and a script's own xcodebuild is not seen. The others know a tool's tests, and refuse a run that passed with fewer
+  than there are:
   - `"swift-test"` runs the built tests of a package, of the `"targets"` and `"suites"` named; a check before it builds
     them, by `swift build --build-tests`. OneGate lists the package's tests once (the check `test-list`), and refuses a
     test target that holds no test, a target or a suite no entry names, a name that names none, and a run that did not

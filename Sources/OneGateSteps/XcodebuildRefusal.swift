@@ -67,3 +67,29 @@ func xcodebuildRefusal(_ words: [String], environment: [String: String]) -> Stri
   }
   return nil
 }
+
+/// The words of xcodebuild's that take the next one as their value, which is then no action whatever it reads.
+private let optionsOfXcodebuildWithAName: Set = [
+  "-configuration", "-derivedDataPath", "-project", "-scheme", "-target", "-testPlan", "-workspace",
+]
+
+/// The action by which an xcodebuild that the words start, or that their one-gate simulator does, runs tests with no
+/// bound of one's time, nil where none does. -test-timeouts-enabled bounds a test that hangs in its own body, and no hang
+/// outside one.
+func testWithNoTimeouts(_ words: [String]) -> String? {
+  for case .program(let name, let rest, _) in started(words) {
+    if name == "one-gate", rest.first == "simulator", let dashes = rest.firstIndex(of: "--") {
+      if let verb = testWithNoTimeouts(Array(rest[(dashes + 1)...])) { return verb }
+    }
+    guard name == "xcodebuild", !rest.contains("-enumerate-tests") else { continue }
+    let verb = rest.indices.first { at in
+      ["test", "test-without-building"].contains(rest[at])
+        && !(at > 0 && optionsOfXcodebuildWithAName.contains(rest[at - 1]))
+    }
+    let isBounded = zip(rest, rest.dropFirst()).contains {
+      $0 == "-test-timeouts-enabled" && $1.uppercased() == "YES"
+    }
+    if let verb, !isBounded { return rest[verb] }
+  }
+  return nil
+}

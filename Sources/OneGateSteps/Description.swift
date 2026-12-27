@@ -421,6 +421,12 @@ struct DescriptionReader {
     refuseWhatCannotStayUnchanged(entry, fields)
     refuseAProgramOfTheProject(entry.run, .run, in: entry.folder, of: entry, fields)
     refuseAProgramOfTheProject(entry.under, .under, in: entry.startsIn, of: entry, fields)
+    if let verb = testWithNoTimeouts(entry.run) {
+      refuse(
+        fields.line(of: .run),
+        "\(fields.what) runs xcodebuild \(verb) with no bound of a test, so a test that waits for ever runs on: add "
+          + "\"-test-timeouts-enabled\", \"YES\" to the words of xcodebuild in its \"run\"")
+    }
     refuseTestsNoCheckBuilds(entry, fields, in: part)
     refuseAKindOfAnotherSystem(entry, fields, in: part, systems: systems)
     refuseWhatIsNotRead(by: entry, fields)

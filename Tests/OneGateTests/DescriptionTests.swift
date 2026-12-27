@@ -1111,3 +1111,31 @@ func theKeyOfAProgramsFixIsToldToBeDeletedAloneWhereTheKindDoesNotTakeIt(value: 
         steps: #"{"step": "unit", "run": ["a"], "always-runs": true, "prints-its-fix": false}"#)))
   #expect(ofARun.contains("write it as \"prints-its-fix\": true"), "\(ofARun)")
 }
+
+/// xcodebuild bounds no test's time unless it is told to, so a test that waits for ever is run for as long as the step is.
+@Test(
+  arguments: [
+    (#"["xcodebuild", "test", "-scheme", "App"]"#, "test"),
+    (
+      #"["env", "A=b", "xcrun", "xcodebuild", "-scheme", "App", "test-without-building"]"#,
+      "test-without-building"
+    ),
+    (#"["xcodebuild", "test", "-test-timeouts-enabled", "NO"]"#, "test"),
+    (
+      #"["one-gate", "simulator", "iPhone 17", "newest", "--", "xcodebuild", "test", "-scheme", "App"]"#,
+      "test"
+    ),
+    (#"["xcodebuild", "test", "-scheme", "App", "-test-timeouts-enabled", "YES"]"#, nil),
+    (#"["xcodebuild", "build-for-testing", "-scheme", "test"]"#, nil),
+    (#"["xcodebuild", "test-without-building", "-enumerate-tests"]"#, nil),
+    (#"["npm", "test"]"#, nil),
+  ] as [(String, String?)])
+func anXcodebuildTestOfARunWithNoBoundOfATestsTimeIsRefused(words: String, verb: String?) {
+  let said = refusal(
+    file(checks: "{\"check\": \"c\", \"run\": \(words), \"fix\": \"m\"}", systems: #"["macOS"]"#))
+  let wanted = verb.map {
+    "one-gate.json:2: the check server/c runs xcodebuild \($0) with no bound of a test, so a test that waits for ever runs "
+      + "on: add \"-test-timeouts-enabled\", \"YES\" to the words of xcodebuild in its \"run\""
+  }
+  #expect(said == wanted)
+}
