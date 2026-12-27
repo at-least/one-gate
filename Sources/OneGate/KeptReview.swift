@@ -159,8 +159,10 @@ struct KeptReview {
   }
 
   /// What is to be written where `standing` holds the repository's findings by now: nil where all of it is there. A finding
-  /// that stands there is not written again, nor over what has become of it since, but for one that this review closes and
-  /// that is still open. A point whose id another review has taken meanwhile gets the next free number.
+  /// that stands there is not written again, nor over what has become of it since. A failed review that this one closed is closed
+  /// as it stands by now, where it is still open. A failure is written over an earlier one, a closed one too, as a run that
+  /// fails now writes it (`findingsOfARange`), and over no finding of another kind. A point whose id another review has taken
+  /// meanwhile gets the next free number.
   func change(over standing: FindingsClone) throws -> ChangeOfFindings? {
     let findings = "\(folder)/\(findingsName)"
     let there = try standing.of(manifest.repository)
@@ -182,17 +184,25 @@ struct KeptReview {
     var renamed: [String: String] = [:]
     var written: [Finding] = []
     for finding in mine {
+      let standingNow = there.first { $0.id == finding.id }
       if !finding.isOpen {
         // the closing of a failed review, which this review read
-        if there.contains(where: { $0.id == finding.id && $0.isOpen }) { written.append(finding) }
+        if let (closing, time) = finding.closingByAReview, let standingNow, standingNow.isOpen,
+          standingNow["kind"] == "failed"
+        {
+          written.append(standingNow.closed(closing, at: time))
+        }
         continue
       }
       if isThere(finding) { continue }
-      let standingNow = there.first { $0.id == finding.id }
       if finding["kind"] == "failed" {
         // one for each tip and reviewer, which a later failure writes over
         let count = { (one: Finding) in one["failures"].flatMap { Int($0) } ?? 0 }
-        if let standingNow, count(standingNow) >= count(finding) { continue }
+        if let standingNow,
+          standingNow["kind"] != "failed" || count(standingNow) >= count(finding)
+        {
+          continue
+        }
       } else if taken.contains(finding.id) {
         let prefix = String(finding.id.reversed().drop(while: \.isNumber).reversed())
         let last = taken.compactMap {
@@ -222,6 +232,8 @@ struct KeptReview {
     let ids = Set(written.map(\.id))
     return ChangeOfFindings(
       try written.map { finding in
+        // the text of one that stands there names no point of this review
+        guard finding.isOpen else { return finding }
         guard
           let one = Finding(id: renamed[finding.id] ?? finding.id, file: renaming(finding.file))
         else { throw Refused("\(finding.id) of \(folder) is no finding once its id is changed") }
@@ -256,6 +268,17 @@ struct KeptReview {
         "one-gate review: what this review has to write is kept in \(folder) on \(shortHostName()): once origin can be "
           + "written, run one-gate review send \(folder) in a checkout of \(repository) there, which starts no reviewer"
       ))
+  }
+}
+
+extension Finding {
+  /// How and when a review closed this one, a failed review's, nil of any other.
+  fileprivate var closingByAReview: (closing: Closing, time: String)? {
+    guard self["kind"] == "failed", let outcome = self["outcome"], outcome.hasPrefix("reviewed "),
+      let range = NamedRange(words: String(outcome.dropFirst("reviewed ".count))),
+      let time = self["closed"], rangeLineTime(time) != nil
+    else { return nil }
+    return (.reviewed(range: range.words), time)
   }
 }
 

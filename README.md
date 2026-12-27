@@ -2038,7 +2038,7 @@ and deletes the folder. It starts no reviewer. Where origin has the end of that 
 deletes the folder. Where that end is the very line of the folder of a plan, whose points no session is known to have, it
 tells them first; points that the session did not take stay in the folder, and the next `review send` tells them. A folder
 with no findings asks for no repository of them. A point whose number another review has taken meanwhile gets the next free
-one. A folder is sent by any version of OneGate that
+one, and a failed review that this one closes is closed as it stands by then. A folder is sent by any version of OneGate that
 reads the number of its form, which its `review.json` says. One of another form, or that is not as one was written, is refused
 with its path. Nothing sends by itself what was
 kept: no later run looks for such folders, and the daily reviews treat the review as one whose end is not on origin.

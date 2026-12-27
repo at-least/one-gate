@@ -249,6 +249,56 @@ private func asReviewSendNames(_ kept: String) -> String {
   }
 }
 
+/// What a finished review closed is closed as it stands by now: a later failure keeps its own words.
+@Test func aKeptClosingClosesWhatStandsThereAndWritesNoOlderTextOverIt() throws {
+  let later = failedFinding(3, "The third, which says more.")
+  try withAKeptReview(
+    standing: ["\(failedIdOfATest).md": later],
+    failed: try closed(failedFinding(1, "The first."))
+  ) { checkout, home, origin, kept in
+    _ = try send(kept, in: checkout, home: home)
+    #expect(try written(failedIdOfATest, on: origin) == closed(later))
+  }
+}
+
+/// A later failure is written over one that was closed, as a run that fails now does.
+@Test func aKeptFailureOpensAClosedOneAgainAsARunThatFailsDoes() throws {
+  let failed = failedFinding(2, "The second.")
+  try withAKeptReview(
+    standing: ["\(failedIdOfATest).md": try closed(failedFinding(1, "The first."))],
+    failed: failed
+  ) { checkout, home, origin, kept in
+    _ = try send(kept, in: checkout, home: home)
+    #expect(try written(failedIdOfATest, on: origin) == failed)
+  }
+}
+
+/// A finding of another kind that has the id of a failed review's is neither closed nor written over.
+@Test(arguments: [false, true])
+func aKeptFailureTouchesNoFindingOfAnotherKind(isClosed: Bool) throws {
+  let other = failedFinding(0, "Another's.", kind: "range")
+  let failed = failedFinding(2, "The second.")
+  try withAKeptReview(
+    standing: ["\(failedIdOfATest).md": other], failed: isClosed ? try closed(failed) : failed
+  ) { checkout, home, origin, kept in
+    _ = try send(kept, in: checkout, home: home)
+    #expect(try written(failedIdOfATest, on: origin) == other)
+    #expect(try written("kite/a-1", on: origin).contains("# A\n"))
+  }
+}
+
+/// Nor does a kept finding of another kind that is closed close a failed review's.
+@Test func aKeptClosingOfAnotherKindClosesNoFailedReview() throws {
+  let failed = failedFinding(1, "The first.")
+  try withAKeptReview(
+    standing: ["\(failedIdOfATest).md": failed],
+    failed: try closed(failedFinding(1, "The first.", kind: "range"))
+  ) { checkout, home, origin, kept in
+    _ = try send(kept, in: checkout, home: home)
+    #expect(try written(failedIdOfATest, on: origin) == failed)
+  }
+}
+
 private let lineOfAPlan = "fake m plan TIP^..TIP 1"
 
 /// Has the first push to `ref` of the bare repository `origin` lost to another, which makes it the commit of `prepared` and does
