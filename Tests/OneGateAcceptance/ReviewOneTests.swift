@@ -332,6 +332,29 @@ import Testing
     }
   }
 
+  /// Which words of a refused file are variables is not known, so each that may be one is withheld, a capital that stands
+  /// alone too, and one behind an escape of JSON's; a capital that is a part of another word is none.
+  @Test func aRefusedFileWithholdsItsWordsThatMayBeVariablesAndNoPartOfAnother() throws {
+    try withAReviewedRepository { reviewed in
+      let withheld = "<a variable of \"environment\">"
+      let file = try String(contentsOfFile: "\(reviewed.home)/\(machineFile)", encoding: .utf8)
+      for (memory, says) in [
+        ("0G", "has the memory 0G, which is none: "),
+        ("0G", "a whole number and K, M, G or T, as 24G"),
+        ("24 G", "has the memory 24 \(withheld), which is none: "),
+        (#"a\nFAKE_KEY"#, "\(withheld), which is none: "),
+        (#"a\u000aFAKE_KEY"#, "\(withheld), which is none: "),
+      ] {
+        try reviewed.change(theMachinesFile: "\"memory\": \"24G\"", to: "\"memory\": \"\(memory)\"")
+        let ran = try reviewed.one(["--reviewer", "fake", "plan", "none"])
+        #expect(ran.ended(1), "\(ran.text)")
+        #expect(ran.text.contains(says), "\(ran.text)")
+        #expect(!ran.text.contains("FAKE_KEY"), "\(ran.text)")
+        try write([machineFile: file], in: reviewed.home)
+      }
+    }
+  }
+
   /// A variable that a reviewer is given stands in no line, by its name or its value, where the reviewer printed it either.
   @Test(arguments: KindOfReview.allCases)
   func aVariableOfAReviewersIsNotPrinted(kind: KindOfReview) throws {
