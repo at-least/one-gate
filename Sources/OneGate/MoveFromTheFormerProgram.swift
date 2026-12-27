@@ -204,7 +204,7 @@ func frozenByTheFormerDescription(in root: String) throws -> [String: Int] {
   let text = try bytes(ofFile: "\(root)/\(formerDescriptionFile)")
   let whole: JSONWithLines
   do throws(JSONRefused) {
-    whole = try jsonWithLines(text)
+    whole = try descriptionWithLines(text)
   } catch {
     throw Refused("\(formerDescriptionFile):\(error.line): \(error.why)")
   }

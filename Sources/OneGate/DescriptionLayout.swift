@@ -95,7 +95,7 @@ private func textOfTheDescription(repository: String) throws(NotRead) -> Data? {
 private func descriptionsLayout(repository: String) throws -> (text: Data, wanted: Data)? {
   guard let text = try textOfTheDescription(repository: repository) else { return nil }
   do {
-    return (text, Data(laidOut(try jsonWithLines(text)).utf8))
+    return (text, Data(laidOut(try descriptionWithLines(text)).utf8))
   } catch {
     throw Refused("\(descriptionFile):\(error.line): \(error.why)")
   }

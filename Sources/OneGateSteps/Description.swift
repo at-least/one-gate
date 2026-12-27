@@ -73,7 +73,7 @@ extension GateSystem {
 package func description(reading text: Data, files: [String]) throws(Refused) -> Description {
   let whole: JSONWithLines
   do {
-    whole = try jsonWithLines(text)
+    whole = try descriptionWithLines(text)
   } catch {
     throw Refused("\(descriptionFile):\(error.line): \(error.why)")
   }

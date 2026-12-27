@@ -15,7 +15,7 @@ private let bytesOfAHostAtMost = 2000
 /// no such key.
 package func hostsClosedToReviews(ofTheDescription text: Data) throws(Refused) -> [String] {
   let whole: JSONWithLines
-  do { whole = try jsonWithLines(text) } catch {
+  do { whole = try descriptionWithLines(text) } catch {
     throw Refused("\(descriptionFile):\(error.line): \(error.why)")
   }
   guard case .object(let members) = whole.value else {

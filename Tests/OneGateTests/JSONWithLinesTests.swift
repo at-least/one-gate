@@ -59,8 +59,7 @@ private let textsThatAreNoJSON: [NoJSON] = [
   NoJSON("{}\n{}", 2, "{ stands after the end of the file's one value: delete it"),
   NoJSON(
     "{\n  // why\n}", 2,
-    "a comment stands here, which JSON has none of: write the reason as the \"why\" of the part, check or step it is "
-      + "about, and delete the comment"),
+    "a comment stands here, which JSON has none of: delete it"),
   NoJSON(
     "{\"a\": 1,\n\n \"a\": 2}", 3,
     "the key \"a\" is given twice in one object, first on line 1: keep one of the two"),
@@ -130,4 +129,21 @@ private func aTextThatIsNoJSONIsRefusedWithItsLineAndTheFix(_ given: NoJSON) {
     throws: JSONRefused(
       line: 1, why: "lists and objects stand 65 deep here, and 64 is the most that is read")
   ) { try read(String(repeating: "[", count: 100_000)) }
+}
+
+/// Where the reason of a comment goes is said of a description alone, which has a key for it.
+@Test func theRefusalOfACommentSaysWhereItsReasonGoesInADescriptionAlone() throws {
+  let text = Data("{\n  // why\n}".utf8)
+  let comment = "a comment stands here, which JSON has none of: "
+  let error = #expect(throws: JSONRefused.self) { try descriptionWithLines(text) }
+  #expect(
+    error?.why == comment
+      + "write the reason as the \"why\" of the part, check or step it is about, and delete the comment"
+  )
+  let refused = #expect(throws: Refused.self) {
+    try ReviewMachineFile(text, at: "/home/a/review.json")
+  }
+  #expect(
+    refused?.description == "/home/a/review.json:2: \(comment)delete it",
+    "\(refused?.description ?? "")")
 }

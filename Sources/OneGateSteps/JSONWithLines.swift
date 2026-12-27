@@ -41,6 +41,21 @@ package struct JSONRefused: Error, Equatable {
   package let why: String
 }
 
+private let whyACommentIsRefused = "a comment stands here, which JSON has none of: delete it"
+
+/// `jsonWithLines` of the text of a `one-gate.json`, or of the former program's description: its refusal of a comment says
+/// where the reason of one goes there.
+package func descriptionWithLines(_ text: Data) throws(JSONRefused) -> JSONWithLines {
+  do { return try jsonWithLines(text) } catch {
+    guard error.why == whyACommentIsRefused else { throw error }
+    throw JSONRefused(
+      line: error.line,
+      why:
+        "a comment stands here, which JSON has none of: write the reason as the \"why\" of the part, check or step "
+        + "it is about, and delete the comment")
+  }
+}
+
 /// Reads `text` as RFC 8259 writes JSON and nothing beside it: no comment, no comma after the last value, and no key
 /// twice in one object, which the RFC leaves open and each reader takes another way.
 package func jsonWithLines(_ text: Data) throws(JSONRefused) -> JSONWithLines {
@@ -116,9 +131,7 @@ private struct JSONReader {
         at += 1
       case UInt8(ascii: " "), UInt8(ascii: "\t"), UInt8(ascii: "\r"): at += 1
       case UInt8(ascii: "/"), UInt8(ascii: "#"):
-        throw refused(
-          "a comment stands here, which JSON has none of: write the reason as the \"why\" of the part, check or step "
-            + "it is about, and delete the comment")
+        throw refused(whyACommentIsRefused)
       default: return
       }
     }
