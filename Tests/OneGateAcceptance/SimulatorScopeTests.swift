@@ -209,7 +209,7 @@ private func onTheStandIn(
 }
 
 /// It prints once and then nothing, as a test that waits for ever does under xcodebuild. The clock is the test's, which
-/// passes the silence it may fall in once that line was looked at.
+/// passes the silence it may fall in at each look, so also after the one that reads that line.
 @Test func aProgramThatFallsSilentIsEndedWithItsCommandAndItsSimulatorDeleted() throws {
   let ran = try onTheStandIn(
     ["sh", "-c", "echo began $NSUnbufferedIO; : >printed; exec sleep 900", "{udid}"],

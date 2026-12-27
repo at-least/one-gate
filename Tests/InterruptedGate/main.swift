@@ -280,19 +280,21 @@ if place == "simulator" {
     })
 }
 if place == "simulator-that-falls-silent" {
-  // as "simulator", with the folder holding the file "printed" after it: once that is there and has been looked at, the
-  // clock of the bounds stands past the silence a program may fall in
+  // as "simulator", with the folder holding the file "printed" after it. The clock of the bounds is first asked as the
+  // program begins, and waits until that is there, so what was printed is always read at a later time than the first; and
+  // each asking after it stands one silence that a program is ended for past the one before
   let words = Array(CommandLine.arguments.dropFirst(2))
   let start = ContinuousClock.now
   let clock: ClockOfBounds = {
-    let files = FileManager.default
-    guard files.fileExists(atPath: "\(words[0])/../../printed") else { return start }
-    // the first look after it was made reads what was printed before, at the start's time
-    if !files.fileExists(atPath: "\(words[0])/../../looked") {
-      files.createFile(atPath: "\(words[0])/../../looked", contents: nil)
-      return start
+    let folder = "\(words[0])/../.."
+    while !FileManager.default.fileExists(atPath: "\(folder)/printed") {
+      Thread.sleep(forTimeInterval: 0.01)
     }
-    return start + .seconds(secondsOfSilenceOnASimulator + 1)
+    return exitOnError {
+      let asked = try textIfThere(ofFile: "\(folder)/asked") ?? ""
+      try "\(asked).".write(toFile: "\(folder)/asked", atomically: true, encoding: .utf8)
+      return start + .seconds(asked.count * (secondsOfSilenceOnASimulator + 1))
+    }
   }
   exit(
     exitOnError {
