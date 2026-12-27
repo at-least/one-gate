@@ -254,4 +254,43 @@ private func withFindings(
       #expect(try reviewed.ofTheFindings("show", "main:kite/one.md").contains("mended \(mend)"))
     }
   }
+  /// A finding of two branches on one commit is of a branch that origin has while either is there. Once both are gone and the
+  /// clone lacks the default branch's last commit, whether what was reviewed landed is not known.
+  @Test func aBranchThatIsGoneIsNotJudgedWithoutTheDefaultBranchsLastCommit() throws {
+    try withAReviewedRepository(files) { reviewed in
+      let start = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+      let tip = try reviewed.pushed(["a.txt": "x\n"], onTheBranch: "one")
+      try git(["push", "--quiet", "origin", "one:two"], in: reviewed.checkout)
+      let findings = "\(reviewed.folder)/findings"
+      try write(
+        [
+          "kite/of-two.md": finding("Where: app/c.txt.")
+            .replacing(
+              "reviewer: fake",
+              with: "reviewer: fake\nreviewed: \(start)..\(tip)\nbranch: one two")
+        ], in: findings)
+      try commit("of two branches", in: findings)
+      try git(["push", "--quiet", "origin", "main"], in: findings)
+      func line() throws -> String {
+        let (end, text) = try reviewed.review("findings")
+        #expect(end == .exited(0), "\(text)")
+        let begins = "- of the branches one and two: kite/of-two ("
+        return String(
+          try #require(text.split(separator: "\n").first { $0.hasPrefix(begins) }, "\(text)"))
+      }
+      try git(["push", "--quiet", "origin", ":one"], in: reviewed.checkout)
+      #expect(try line().hasSuffix(": A title"))
+      // main moves on elsewhere, so this clone does not hold its last commit
+      let elsewhere = "\(reviewed.folder)/elsewhere"
+      try git(
+        ["clone", "--quiet", "\(reviewed.folder)/kite.git", elsewhere], in: reviewed.folder)
+      try write(["more.txt": "more\n"], in: elsewhere)
+      try commit("more", in: elsewhere)
+      try git(["push", "--quiet", "origin", "main", ":two"], in: elsewhere)
+      #expect(
+        try line().hasSuffix(
+          "[the branch is gone from origin, and whether its default branch holds what was reviewed is not known here: git "
+            + "fetch origin, then ask again]"))
+    }
+  }
 #endif

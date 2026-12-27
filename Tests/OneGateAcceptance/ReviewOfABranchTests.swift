@@ -484,11 +484,18 @@ import Testing
       #expect(try branch.noted() == [])
       #expect(try reviewed.noted(on: branch.tip, by: "other").count == (hasQuota ? 1 : 0))
       if !hasQuota {
+        // the last lines say what each said, as it may name when its quota is back
+        let last = text.split(separator: "\n").suffix(3)
         #expect(
-          text.contains(
-            "back at 17:00 for other, and no other reviewer is left to ask: run the command again once it is back"
-          ),
+          last.first?.contains(
+            "fake's quota is spent, of which it said: QUOTA SPENT, back at 17:00 for fake") == true,
           "\(text)")
+        #expect(
+          last.dropFirst().first?.contains(
+            "back at 17:00 for other, and no other reviewer is left to ask: run the command again once it is back"
+          ) == true,
+          "\(text)")
+        #expect(last.last?.hasSuffix("(exit status 80)") == true, "\(text)")
       }
     }
   }
@@ -573,6 +580,113 @@ import Testing
       #expect(end == .exited(0), "\(text)")
       #expect(text.contains("is reviewed, by the line on origin"), "\(text)")
       #expect(try branch.reviewed.lines(of: "given").count == 1, "\(text)")
+    }
+  }
+
+  /// A command says that origin has the end, and origin cannot be asked: nobody knows that it is there, so it is not told
+  /// as noted.
+  @Test func anEndThatOriginWasNotAskedForIsNotToldAsNoted() throws {
+    try withABranch { branch in
+      try branch.reviewed.give(to: "git remote set-url origin \"$home/gone\"\nexit 0")
+      let (end, text) = try branch.review()
+      #expect(end == .exited(75), "\(text)")
+      #expect(text.contains("a review was made, and its end is not on origin"), "\(text)")
+    }
+  }
+
+  /// A command whose review noted its end and could not read its findings there: they are read here.
+  @Test func theFindingsThatTheCommandCouldNotReadAreReadHere() throws {
+    try withABranch { branch in
+      try branch.reviewed.give(to: "\(branchsLine(branch)) || exit 1\nexit 82")
+      let (end, text) = try branch.review()
+      #expect(end == .exited(0), "\(text)")
+      #expect(text.contains("raised no point, so there is no finding"), "\(text)")
+    }
+  }
+
+  /// A finding that is closed is named as closed, and nobody is asked to weigh it.
+  @Test func aClosedFindingOfABranchIsNamedAsClosed() throws {
+    try withABranch { branch in
+      try #require(try branch.review(by: keepsTheTask).end == .exited(0))
+      let id = "kite/range-\(branch.tip.prefix(12))-fake-1"
+      try #require(
+        try branch.reviewed.review("close", id, "no-fault", "It holds.").end == .exited(0))
+      let (end, text) = try branch.review()
+      #expect(end == .exited(0), "\(text)")
+      #expect(text.contains("one-gate review: closed: \(id): It breaks"), "\(text)")
+      #expect(!text.contains("weigh each and close it"), "\(text)")
+    }
+  }
+
+  /// The end is on origin and its findings are not to be had here: the repository of findings is not there, or holds fewer
+  /// than the line counts.
+  @Test(arguments: [true, false])
+  func findingsThatCannotBeReadHereAreSaid(isGone: Bool) throws {
+    try withABranch { branch in
+      let reviewed = branch.reviewed
+      let line = "fake a-model range \(branch.words) \(isGone ? 0 : 2)"
+      try reviewed.note(line, on: branch.tip)
+      if isGone {
+        try FileManager.default.moveItem(
+          atPath: "\(reviewed.folder)/findings.git", toPath: "\(reviewed.folder)/gone.git")
+      }
+      let (end, text) = try branch.review()
+      #expect(end == .exited(82), "\(text)")
+      #expect(
+        text.contains(
+          isGone
+            ? "the findings of the branch kites are not known here: "
+            : "the line of fake counts 2 points, and "), "\(text)")
+      #expect(try reviewed.lines(of: "read") == [], "\(text)")
+    }
+  }
+
+  /// A branch whose every commit changes only paths that are not reviewed asks nobody, and is noted as finished.
+  @Test func aBranchOfPathsThatAreNotReviewedAsksNobody() throws {
+    try withRangesBegun(notReviewing: [("port/", "ported")]) { reviewed, start in
+      let tip = try reviewed.pushed(["port/kite.txt": "a kite\n"], onTheBranch: "kites")
+      let branch = BranchToBeReviewed(reviewed: reviewed, start: start, tip: tip)
+      let (end, text) = try branch.review(by: "exit 9")
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        text.contains(
+          "no reviewer was started, as each commit of the branch changes only paths that are not reviewed"
+        ), "\(text)")
+      #expect(try branch.noted().contains(branch.line), "\(text)")
+    }
+  }
+
+  @Test(arguments: [
+    ([String](), "it was given nothing"),
+    ([""], "it was given"),
+    (["kites", "--reviewer"], "it was given kites --reviewer"),
+    (["kites", "fake"], "it was given kites fake"),
+    (["kites", "--by", "fake"], "it was given kites --by fake"),
+  ])
+  func argumentsThatAskForNoBranchAreRefused(words: [String], says: String) throws {
+    try withABranch { branch in
+      let (end, text) = try branch.reviewed.started(
+        [try besideTheTests("one-gate"), "review", "branch"] + words, by: "exit 9")
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("is how it is called, and \(says)"), "\(text)")
+    }
+  }
+
+  /// Where the range is above each reviewer's most of commits, the one that has it first is told apart from those after it.
+  @Test func theFirstOfReviewersThatAllHoldLessIsSaidToHaveTheMost() throws {
+    try withABranch { branch in
+      let reviewed = branch.reviewed
+      let tip = try reviewed.pushed(["kite.txt": "two kites\n"], onTheBranch: "kites")
+      try reviewed.cutRanges(at: 1)
+      try reviewed.add(reviewer: "other", atOnce: 1)
+      let (end, text) = try branch.review(by: "echo 'QUOTA SPENT'; exit 1")
+      #expect(end == .exited(80), "\(text)")
+      let whole = text.split(separator: "\n").filter {
+        $0.contains("and the branch is given to it whole, with 2")
+      }
+      #expect(whole.count == 2, "\(tip)\n\(text)")
+      #expect(
+        whole.map { $0.hasSuffix(", as no reviewer has more") } == [true, false], "\(text)")
     }
   }
 

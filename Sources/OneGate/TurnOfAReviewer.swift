@@ -98,8 +98,10 @@ func turnHad(
           case nil: break
           }
         } else {
-          reaches(.noted)
+          // until origin has said it, the end is not known to be there
+          reaches(.writing(isOfAReviewer: true))
           guard try asked.isStillDue(named, in: clone, by: reviewer, since: before) else {
+            reaches(.noted)
             return had
           }
         }

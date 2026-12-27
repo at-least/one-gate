@@ -240,7 +240,8 @@ private struct ReviewOfABranch {
       }
       let end = try turn(of: reviewer, reaches: reaches, say: say)
       switch end {
-      case nil, .done:
+      // of the last, the command could not read the findings of an end that origin has, which are read here
+      case nil, .done, .failedOnceNoted:
         return try endOnOrigin(afterAFetch: true, say: say) ?? .notOnOrigin
       case .noEndCame:
         return try endOnOrigin(afterAFetch: true, say: say) ?? .noEndCame
@@ -250,18 +251,29 @@ private struct ReviewOfABranch {
       case .quotaSpent: break
       case let end?: return EndOfABranchsReview(end)
       }
-      let its =
-        "\(reviewer.name)'s quota is spent"
-        + (saidOfQuotas[reviewer.name].map { ", of which it said: \($0)" }
-          ?? ", and when it is back is not known")
-      let next = index + 1 < reviewers.count ? reviewers[index + 1].name : nil
+      if index + 1 < reviewers.count {
+        say(
+          .passed(
+            "one-gate review: \(thatTheQuotaIsSpent(of: reviewer)), so the branch goes on to \(reviewers[index + 1].name)"
+          ))
+      }
+    }
+    // none is left: what each said stands together in the last lines, as it may name when its quota is back
+    for (index, reviewer) in reviewers.enumerated() {
       say(
         .passed(
-          "one-gate review: \(its)"
-            + (next.map { ", so the branch goes on to \($0)" }
-              ?? ", and no other reviewer is left to ask: run the command again once it is back")))
+          "one-gate review: \(thatTheQuotaIsSpent(of: reviewer))"
+            + (index + 1 < reviewers.count
+              ? ""
+              : ", and no other reviewer is left to ask: run the command again once it is back")))
     }
     return .quotasSpent
+  }
+
+  private func thatTheQuotaIsSpent(of reviewer: Reviewer) -> String {
+    "\(reviewer.name)'s quota is spent"
+      + (saidOfQuotas[reviewer.name].map { ", of which it said: \($0)" }
+        ?? ", and when it is back is not known")
   }
 
   /// How the turn of `reviewer` ended, once its command, where it has one, started something: nil where nothing was left to
