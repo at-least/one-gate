@@ -13,6 +13,22 @@ private let findingsName = "findings"
 /// new version within hours, and what was kept before has to be sent all the same. Raised where the folder's form changes.
 private let formOfAKeptReview = 1
 
+/// The most findings that a kept folder may name, its points and the failed reviews that it closes: of the points
+/// `pointsOfFoundBound` holds too, and a review closes one for each reviewer and commit of its range at the most.
+let findingsOfAKeptReviewBound = 1000
+
+/// The most bytes of the file of one kept finding: `proofsBound` of its point's own file, `pathsOfProofsBound` of the proofs
+/// that it names and again of what was left out, and a quarter for its header, its range's commits and the words around them.
+private let bytesOfAKeptFindingBound = 4 << 20
+
+/// The most bytes of the files of all of them, which are held at once: `textsOfPointsBound`, and what each point's finding
+/// says beside the point, which each says anew.
+private let bytesOfKeptFindingsBound = 64 << 20
+
+/// The most bytes of a folder's `review.json`: the paths of the proofs, `pathsOfProofsBound` at the most, of which JSON may
+/// write six bytes for one, and the ids, the lines and the message beside them.
+private let bytesOfAManifestBound = 16 << 20
+
 /// What a review has to write on origin, kept on this machine until origin has it, so that one whose pushes did not get
 /// through is sent by `one-gate review send` and not made anew. It is a folder beside the reviews' answers, written whole and
 /// then named.
@@ -39,6 +55,14 @@ struct KeptReview {
     var message: String
     /// What the repository's session is told once the note is there: nil where nothing is.
     var tell: String?
+
+    /// Each text of it that is written on origin or told, or that a refusal names, by what it is.
+    var texts: [(what: String, text: String)] {
+      [("the name of the repository", repository), ("the name of the reviewer", reviewer)]
+        + lines.map { ("a line of the note", $0) } + findings.map { ("the id of a finding", $0) }
+        + proofs.map { ("the path of a proof", $0) } + [("the message of the commit", message)]
+        + (tell.map { [("what the session is told", $0)] } ?? [])
+    }
   }
 
   let folder: String
@@ -101,6 +125,11 @@ struct KeptReview {
     }
     guard !folder.hasSuffix(beingWritten) else { throw wrong("it was never written whole") }
     let path = "\(folder)/\(manifestName)"
+    try Self.refuseWhatIsNot(.typeDirectory, at: folder, called: wrong)
+    let size = try Self.refuseWhatIsNot(.typeRegular, at: path, called: wrong)
+    guard size <= bytesOfAManifestBound else {
+      throw wrong("\(path) holds more than the \(bytesOfAManifestBound) bytes that are read of one")
+    }
     func decoded<Read: Decodable>(_ type: Read.Type, from data: Data) throws -> Read {
       do { return try JSONDecoder().decode(type, from: data) } catch {
         throw wrong("\(path) cannot be read as one: \(error)")
@@ -118,6 +147,22 @@ struct KeptReview {
           + "and its files can be read there, under \(findingsName)/")
     }
     let manifest = try decoded(Manifest.self, from: data)
+    // before what names one of them
+    for (what, text) in manifest.texts {
+      if let key = keysOfServices(in: text.utf8).first {
+        throw wrong("\(what) in \(path) holds \(key.kind)")
+      }
+    }
+    guard manifest.findings.count <= findingsOfAKeptReviewBound else {
+      throw wrong(
+        "it names \(manifest.findings.count) findings, and a review has \(findingsOfAKeptReviewBound) at the most"
+      )
+    }
+    guard manifest.proofs.count <= namesOfProofsBound else {
+      throw wrong(
+        "it names \(manifest.proofs.count) proofs, and a review has \(namesOfProofsBound) at the most"
+      )
+    }
     guard isAName(manifest.repository) else { throw wrong("its repository is no name") }
     guard manifest.commit.map(isAWholeHash) ?? manifest.lines.isEmpty else {
       throw wrong("its commit is no whole hash")
@@ -135,27 +180,105 @@ struct KeptReview {
     }
     self.folder = folder
     self.manifest = manifest
+    var ofProofs: [String: Int] = [:]
     for proof in manifest.proofs {
       let parts = proof.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-      guard parts.count > 2, manifest.findings.contains("\(parts[0])/\(parts[1])"),
+      let id = parts.prefix(2).joined(separator: "/")
+      guard parts.count > 2, manifest.findings.contains(id),
         parts.allSatisfy({ !["", ".", ".."].contains($0) && $0.lowercased() != ".git" })
       else { throw wrong("\(proof) is no path of a proof of one of its findings") }
-      try refuseWhatIsNoFile(proof, called: wrong)
+      ofProofs[id, default: 0] += try sizeOfAFile(proof, called: wrong)
+      guard ofProofs[id, default: 0] <= proofsBound else {
+        throw wrong(
+          "with \(folder)/\(findingsName)/\(proof) the proofs of \(id) hold more than the \(proofsBound) bytes that a "
+            + "point's may")
+      }
     }
-    for id in manifest.findings { try refuseWhatIsNoFile("\(id).md", called: wrong) }
+    var ofFindings = 0
+    for id in manifest.findings {
+      let size = try sizeOfAFile("\(id).md", called: wrong)
+      let file = "\(folder)/\(findingsName)/\(id).md"
+      guard size <= bytesOfAKeptFindingBound else {
+        throw wrong(
+          "\(file) holds more than the \(bytesOfAKeptFindingBound) bytes that a finding may")
+      }
+      ofFindings += size
+      guard ofFindings <= bytesOfKeptFindingsBound else {
+        throw wrong(
+          "with \(file) its findings hold more than the \(bytesOfKeptFindingsBound) bytes that all of a review may"
+        )
+      }
+    }
+    // each is read once the sizes of all are known, one at a time
+    try refuseTheFindings(called: wrong)
+    for proof in manifest.proofs {
+      let id = proof.split(separator: "/").prefix(2).joined(separator: "/")
+      let its = "\(folder)/\(findingsName)/\(id)"
+      switch try keyOfAProof(String(proof.dropFirst(id.count + 1)), in: its) {
+      case .inItsPath(let kind): throw wrong("the path of a proof of \(id) holds \(kind)")
+      case .inItsBytes(let kind):
+        throw wrong("\(folder)/\(findingsName)/\(proof) holds \(kind)")
+      case nil: break
+      }
+    }
   }
 
-  /// Refuses a `path` under the findings' folder that is no regular file, or leads through anything but folders.
-  private func refuseWhatIsNoFile(_ path: String, called wrong: (String) -> Refused) throws {
+  /// Refuses a finding that is none, holds a key or is closed otherwise than a review closes one, and more points than one has.
+  /// In a closed one no key is looked for: nothing of its text is written (`change(over:)`), and that is what stood on origin,
+  /// where an older OneGate may have left a key that this one knows.
+  private func refuseTheFindings(called wrong: (String) -> Refused) throws {
+    var points = 0
+    for id in manifest.findings {
+      let path = "\(folder)/\(findingsName)/\(id).md"
+      let text = try textOfAll(ofFile: path)
+      guard let finding = Finding(id: id, file: text) else { throw wrong("\(path) is no finding") }
+      guard finding.isOpen else {
+        guard finding["kind"] != "failed" || finding.closingByAReview != nil else {
+          throw wrong(
+            "\(path) is closed, and not as reviewed in a range at a time, as a review closes one")
+        }
+        continue
+      }
+      if let key = keysOfServices(in: text.utf8).first {
+        throw wrong("\(path) holds \(key.kind)")
+      }
+      if finding["kind"] != "failed" { points += 1 }
+      guard points <= pointsOfFoundBound else {
+        throw wrong("it holds more than the \(pointsOfFoundBound) points that one review has")
+      }
+    }
+  }
+
+  /// The size of what stands at `path`, refused where that is not of the type `wanted`: a link is not followed.
+  @discardableResult
+  private static func refuseWhatIsNot(
+    _ wanted: FileAttributeType, at path: String, called wrong: (String) -> Refused
+  ) throws -> Int {
+    guard let given = try attributesIfThere(at: path) else {
+      throw wrong("nothing stands at \(path)")
+    }
+    let type = given[.type] as? FileAttributeType
+    guard type == wanted else {
+      let what = wanted == .typeRegular ? "file" : "folder"
+      throw wrong(
+        type == .typeSymbolicLink
+          ? "\(path) is a link, and not the \(what) itself" : "\(path) is not the \(what) it names")
+    }
+    return (given[.size] as? NSNumber)?.intValue ?? 0
+  }
+
+  /// The size of the file `path` under the findings' folder, refused where it is no regular file, or leads through anything but
+  /// folders.
+  private func sizeOfAFile(_ path: String, called wrong: (String) -> Refused) throws -> Int {
     var here = folder
+    var size = 0
     let parts = [findingsName] + path.split(separator: "/").map(String.init)
     for (index, part) in parts.enumerated() {
       here += "/\(part)"
-      let type = try attributesIfThere(at: here)?[.type] as? FileAttributeType
-      guard type == (index == parts.count - 1 ? .typeRegular : .typeDirectory) else {
-        throw wrong("\(here) is not the \(index == parts.count - 1 ? "file" : "folder") it names")
-      }
+      size = try Self.refuseWhatIsNot(
+        index == parts.count - 1 ? .typeRegular : .typeDirectory, at: here, called: wrong)
     }
+    return size
   }
 
   /// What is to be written where `standing` holds the repository's findings by now: nil where all of it is there. A finding

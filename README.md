@@ -2040,7 +2040,8 @@ tells them first; points that the session did not take stay in the folder, and t
 with no findings asks for no repository of them. A point whose number another review has taken meanwhile gets the next free
 one, and a failed review that this one closes is closed as it stands by then. A folder is sent by any version of OneGate that
 reads the number of its form, which its `review.json` says. One of another form, or that is not as one was written, is refused
-with its path. Nothing sends by itself what was
+with its path before anything is pushed: a link in it, a key of a service, or more than a review may have
+(`Sources/OneGate/KeptReview.swift` names the bounds). Nothing sends by itself what was
 kept: no later run looks for such folders, and the daily reviews treat the review as one whose end is not on origin.
 
 ### A branch reviewed before it lands

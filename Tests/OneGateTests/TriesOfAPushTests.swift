@@ -249,12 +249,13 @@ private func asReviewSendNames(_ kept: String) -> String {
   }
 }
 
-/// What a finished review closed is closed as it stands by now: a later failure keeps its own words.
+/// What a finished review closed is closed as it stands by now: a later failure keeps its own words, and the kept ones, which an
+/// older OneGate may have written with a key, go nowhere.
 @Test func aKeptClosingClosesWhatStandsThereAndWritesNoOlderTextOverIt() throws {
   let later = failedFinding(3, "The third, which says more.")
   try withAKeptReview(
     standing: ["\(failedIdOfATest).md": later],
-    failed: try closed(failedFinding(1, "The first."))
+    failed: try closed(failedFinding(1, "The first, \(madeUpToken)."))
   ) { checkout, home, origin, kept in
     _ = try send(kept, in: checkout, home: home)
     #expect(try written(failedIdOfATest, on: origin) == closed(later))
@@ -479,5 +480,141 @@ func aKeptReviewThatIsWrittenWrongIsRefused(old: String, new: String, why: Strin
     try FileManager.default.removeItem(atPath: file)
     try FileManager.default.createSymbolicLink(atPath: file, withDestinationPath: "/etc/hostname")
     #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+  }
+}
+
+/// Where a kept folder may hold a key, written there by hand.
+enum PlaceOfAKey: CaseIterable {
+  case finding, nameOfAProof, proof, line, message, tell
+}
+
+/// A key goes to origin from no place of a folder: it is refused before anything is pushed, by its kind and where it stands, and
+/// is not told.
+@Test(arguments: PlaceOfAKey.allCases)
+func aKeptReviewThatHoldsAKeyIsRefused(at place: PlaceOfAKey) throws {
+  try withAKeptReview(tell: "the points", proofs: ["proof": "a proof\n"]) {
+    checkout, home, origin, kept in
+    let findings = "\(kept)/findings/kite"
+    func replace(_ old: String, with new: String, in path: String) throws {
+      let text = try String(contentsOfFile: "\(kept)/\(path)", encoding: .utf8)
+      try #require(text.contains(old), "\(text)")
+      try write([path: text.replacing(old, with: new)], in: kept)
+    }
+    let holding: String
+    switch place {
+    case .finding:
+      try replace("Words.", with: "Words, \(madeUpToken).", in: "findings/kite/a-1.md")
+      holding = "findings/kite/a-1.md"
+    case .nameOfAProof:
+      try FileManager.default.moveItem(
+        atPath: "\(findings)/a-1/proof", toPath: "\(findings)/a-1/\(madeUpToken)")
+      try replace("a-1\\/proof", with: "a-1\\/\(madeUpToken)", in: "review.json")
+      holding = "review.json"
+    case .proof:
+      try replace("a proof", with: madeUpToken, in: "findings/kite/a-1/proof")
+      holding = "findings/kite/a-1/proof"
+    case .line:
+      try replace("\"fake m ", with: "\"fake \(madeUpToken) ", in: "review.json")
+      holding = "review.json"
+    case .message:
+      try replace("\"message\" : \"a", with: "\"message\" : \"\(madeUpToken)", in: "review.json")
+      holding = "review.json"
+    case .tell:
+      try replace("the points", with: madeUpToken, in: "review.json")
+      holding = "review.json"
+    }
+    let before = try gitAnswer(["rev-parse", "main"], in: origin)
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(said.contains("a GitHub token"), "\(place)")
+    #expect(said.contains("\(asReviewSendNames(kept))/\(holding)"), "\(place)")
+    #expect(!showsAnyOfTheToken(said), "\(place)")
+    #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
+    #expect(
+      try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
+    #expect(try told(by: home) == nil)
+  }
+}
+
+/// A folder that is a link, or whose review.json is one, is none that OneGate wrote.
+@Test(arguments: [false, true])
+func aKeptReviewThatIsALinkIsRefused(isTheFolder: Bool) throws {
+  try withAKeptReview { checkout, home, _, kept in
+    let link = isTheFolder ? "\(home)/link.unsent" : "\(kept)/review.json"
+    let file = isTheFolder ? kept : "\(home)/elsewhere.json"
+    if !isTheFolder { try FileManager.default.moveItem(atPath: link, toPath: file) }
+    try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: file)
+    let error = #expect(throws: Refused.self) {
+      try send(isTheFolder ? link : kept, in: checkout, home: home)
+    }
+    #expect(
+      error?.description.contains("\(asReviewSendNames(link)) is a link") == true,
+      "\(error?.description ?? "")")
+  }
+}
+
+/// More than this process could hold.
+private let farPastTheMemory: UInt64 = 1 << 40
+
+/// A file of a folder that is far larger than the memory should be is refused by its size, and is not read.
+@Test(arguments: ["review.json", "findings/kite/a-1.md", "findings/kite/a-1/proof"])
+func aFileOfAKeptReviewPastItsBoundIsRefusedUnread(path: String) throws {
+  try withAKeptReview(proofs: ["proof": "a proof\n"]) { checkout, home, _, kept in
+    let file = try FileHandle(forUpdating: URL(fileURLWithPath: "\(kept)/\(path)"))
+    try file.truncate(atOffset: farPastTheMemory)
+    try file.close()
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(said.contains("\(asReviewSendNames(kept))/\(path)"))
+    #expect(said.contains(" bytes"), "\(said)")
+  }
+}
+
+/// More findings, points or proofs than a review has are refused, the number of names before any file is looked at.
+@Test(
+  arguments: [
+    (1, 0, findingsOfAKeptReviewBound, "names \(findingsOfAKeptReviewBound + 1) findings"),
+    (1, namesOfProofsBound + 1, 0, "names \(namesOfProofsBound + 1) proofs"),
+    (pointsOfFoundBound + 1, 0, 0, "holds more than the \(pointsOfFoundBound) points"),
+  ])
+func aKeptReviewOfMoreThanAReviewHasIsRefused(
+  points: Int, proofs: Int, moreFindings: Int, why: String
+) throws {
+  try withAKeptReview(points: Array(repeating: findingFileOfATest, count: points)) {
+    checkout, home, _, kept in
+    func list(_ paths: [String]) -> String {
+      paths.map { "\"\($0)\", " }.joined()
+    }
+    let text = try String(contentsOfFile: "\(kept)/review.json", encoding: .utf8)
+    let more = text.replacing(
+      "\"findings\" : [", with: "\"findings\" : [" + list((0..<moreFindings).map { "kite/b-\($0)" })
+    ).replacing(
+      /"proofs" : \[\s*\]/,
+      with: "\"proofs\" : [" + list((0..<proofs).map { "kite/a-1/\($0)" }).dropLast(2) + "]")
+    try write(["review.json": more], in: kept)
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    #expect(error?.description.contains(why) == true, "\(error?.description ?? "")")
+  }
+}
+
+/// As much as a review may have is sent: a point of the most bytes that its file may hold and what its finding says beside it, as
+/// many points as are read, a closing, and proofs of the most bytes.
+@Test func aKeptReviewOfAllThatAReviewMayHaveIsSent() throws {
+  let line = "A line of the point's text.\n"
+  func point(_ bytes: Int) -> String {
+    findingFileOfATest + String(repeating: line, count: bytes / line.utf8.count)
+  }
+  let least = (textsOfPointsBound - proofsBound) / pointsOfFoundBound
+  let points =
+    [point(proofsBound + (64 << 10))]
+    + Array(repeating: point(least), count: pointsOfFoundBound - 1)
+  try withAKeptReview(
+    points: points, failed: try closed(failedFinding(1, "The first.")),
+    proofs: ["proof": String(repeating: "a", count: proofsBound)]
+  ) { checkout, home, origin, kept in
+    _ = try send(kept, in: checkout, home: home)
+    #expect(try written("kite/a-1", on: origin) == points[0])
+    #expect(try written("kite/a-\(pointsOfFoundBound)", on: origin) == points[1])
+    #expect(!FileManager.default.fileExists(atPath: kept))
   }
 }
