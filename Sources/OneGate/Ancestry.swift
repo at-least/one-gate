@@ -1,7 +1,8 @@
 import Foundation
 
 /// Which of some commits a branch reaches and which of those reach which others, by three starts of git however many they are
-/// (one more for each `commitsAskedOfOneGit`): the lines of the notes stand for good, and each look at a clone asks this of the commits of every one.
+/// (one more for each `commitsAskedOfOneGit`, and one for each that the branch does not reach): the lines of the notes stand
+/// for good, and each look at a clone asks this of the commits of every one.
 struct Ancestry {
   /// Each commit asked about that the clone holds, whole, by the name it was asked by.
   private var named: [String: String] = [:]
@@ -88,32 +89,33 @@ struct Ancestry {
 /// The most commits that one git is given in its words, which a system starts no program with more than a megabyte of.
 private let commitsAskedOfOneGit = 10_000
 
-/// Those of `commits`, whole and in `clone`, that `tip` does not reach, as of a branch that never landed as it was, by a walk
-/// that ends where they and the branch part. A line of the notes names such a one for good, and the walk of an `Ancestry` that
-/// waited for it would be read to the first commit of all at each look.
+/// Those of `commits`, whole and in `clone`, that `tip` does not reach, as of a branch that never landed as it was. A line of
+/// the notes names such a one for good, and the walk of an `Ancestry` that waited for it would be read to the first commit of
+/// all at each look. One walk that ends where they and the branch part names them, but it stops by the commits' dates, so that
+/// it names one too whose date is later than those of its descendants, though `tip` reaches it. So each that it names is asked
+/// of by itself, by a walk that ends by what each commit reaches and not by a date; they are few.
 ///
-/// It saves that and decides nothing: git takes no notice here of a commit of the tip's history that it cannot read, and the walk
-/// does. So one that git takes for apart by a wrong date, though the tip reaches it, has its place
-/// all the same where the walk meets it, and where git cannot tell, as of a commit whose parents are gone, none is given and
-/// each is waited for.
+/// Where git cannot tell, as of a commit whose parents are gone, none is given and each is waited for.
 private func commitsApart(from tip: String, among commits: Set<String>, in clone: String) throws
   -> Set<String>
 {
   let all = commits.sorted()
   var apart: Set<String> = []
-  for start in stride(from: 0, to: all.count, by: commitsAskedOfOneGit) {
-    let some = all[start..<min(start + commitsAskedOfOneGit, all.count)]
-    do {
+  do {
+    for start in stride(from: 0, to: all.count, by: commitsAskedOfOneGit) {
+      let some = all[start..<min(start + commitsAskedOfOneGit, all.count)]
       try eachLine(printedBy: git(["rev-list"] + some + ["^\(tip)"]), in: clone) { commit in
         if commits.contains(commit) { apart.insert(commit) }
         return false
       }
-    } catch is Refused {
-      try refuseIfInterrupted()
-      return []
     }
+    return try apart.filter {
+      try !isReached($0, by: tip, called: String(tip.prefix(12)), in: clone)
+    }
+  } catch is Refused {
+    try refuseIfInterrupted()
+    return []
   }
-  return apart
 }
 
 /// Each of `names` that names a commit that `clone` holds, with that commit, whole. One start of git tells it of all; where that

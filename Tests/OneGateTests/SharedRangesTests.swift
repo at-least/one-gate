@@ -199,6 +199,30 @@ private func setTheBranch(to commit: String, in clone: String) throws {
   }
 }
 
+/// A commit that a machine committed by a clock that runs ahead is later than its descendants by its date, and git's walk
+/// from the two, which stops by dates, takes it for one that the branch does not reach. No date decides that.
+@Test func aStartThatIsDatedAfterItsDescendantsCounts() throws {
+  try inRepository(["README.md": "a\n"]) { clone in
+    func committed(_ name: String, at date: String) throws -> String {
+      try write(["\(name).txt": "\(name)\n"], in: clone)
+      try git(["add", "--all"], in: clone)
+      try git(
+        ["commit", "--quiet", "--message", name], in: clone,
+        given: ["GIT_COMMITTER_DATE": date])
+      return try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    }
+    let start = try committed("start", at: "2030-01-01T00:00:00 +0000")
+    let after = try (1...10).map {
+      try committed("c\($0)", at: "2026-01-\(10 + $0)T00:00:00 +0000")
+    }
+    try originOfTheClone(clone)
+    try noted("fake m start \(start)", on: start, in: clone)
+    let range = try theRange(foundIn: clone)
+    #expect(range.excluded == [start])
+    #expect(range.commits == after)
+  }
+}
+
 /// An old range of a side branch that was merged after the first start says nothing of the commits before it, whatever reviewer
 /// starts after the merge: that one's start reaches the range's end, and the first does not.
 @Test func theStartOfALaterReviewerHidesNothingOfASideBranch() throws {

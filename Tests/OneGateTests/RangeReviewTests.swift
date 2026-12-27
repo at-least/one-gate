@@ -217,13 +217,18 @@ func cloneWithCommits(
       try commit(message, in: folder)
       commits.append(try gitAnswer(["rev-parse", "HEAD"], in: folder))
     }
-    let origin = "\(folder)/../origin.git"
-    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
-    try git(["remote", "add", "origin", origin], in: folder)
-    try git(["fetch", "--quiet", "origin"], in: folder)
-    try git(["remote", "set-head", "origin", "main"], in: folder)
+    try originOfTheClone(folder)
     try work(folder, commits)
   }
+}
+
+/// Gives `folder` an origin of what it holds now.
+func originOfTheClone(_ folder: String) throws {
+  let origin = "\(folder)/../origin.git"
+  try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
+  try git(["remote", "add", "origin", origin], in: folder)
+  try git(["fetch", "--quiet", "origin"], in: folder)
+  try git(["remote", "set-head", "origin", "main"], in: folder)
 }
 
 /// Notes `line` on `commit` in the ref of the reviewer that it names, as `one-gate test` fetches it from origin.
