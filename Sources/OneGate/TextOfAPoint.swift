@@ -138,10 +138,13 @@ struct PlaceInAFile: Equatable, CustomStringConvertible {
     default:
       throw Refused("git diff of \(file) in \(root) ended with \(end.whatHappened): \(why(errors))")
     }
-    var lines = 0
-    try eachLine(printedBy: git(["cat-file", "blob", object]), in: root) { _ in
-      lines += 1
-      return lines == line
+    // in pieces, as nothing bounds a line of a file
+    let lines = try reading(whatIsPrintedBy: git(["cat-file", "blob", object]), in: root) { bytes in
+      var lines = 0
+      while lines < line, let piece = try bytes.piece(endedBy: UInt8(ascii: "\n")) {
+        if piece.isTheLast { lines += 1 }
+      }
+      return lines
     }
     return lines == line
       ? nil : "\(self): \(file) has \(lines) line\(lines == 1 ? "" : "s") at HEAD: give one of them"

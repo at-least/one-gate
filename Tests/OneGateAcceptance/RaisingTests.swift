@@ -336,3 +336,30 @@ func aPartOfPlacesThatNamesNoneIsRefused(part: String, words: String) throws {
     #expect(try kite.commitsOfTheFindings() == "1")
   }
 }
+
+/// Nothing bounds a line of a file that a place names: of two files of one line, the one of 40 MB more is to cost less than a
+/// quarter of that.
+@Test func theMemoryOfALookAtAPlaceDoesNotFollowTheLengthOfItsLine() throws {
+  func held(megabytes: Int) throws -> Int {
+    var held = 0
+    try besideALibrary { kite in
+      try write(
+        ["long.txt": String(repeating: "a", count: megabytes << 20) + "\n"], in: kite.checkout)
+      try commit("A long line", in: kite.checkout)
+      let input = "\(kite.folder)/text-raised"
+      try Data(raisedText(["Where": "long.txt:1"]).utf8).write(to: URL(fileURLWithPath: input))
+      let ran = try attemptInOneLog(
+        ["env"] + onThisMachine(kite.environment) + [
+          try besideTheTests("interrupted-gate"), "memory-of-one-gate", "review", "raise", "heron",
+          "It hangs",
+        ], in: kite.checkout, environment: .ofThisProcess(adding: kite.environment), input: input,
+        stoppingAfter: .seconds(secondsUntilATestGivesUp))
+      try #require(ran.end == .exited(0), "\(ran.log)")
+      let said = try #require(ran.log.components(separatedBy: "held at most ").last)
+      held = try #require(Int(said.trimmingCharacters(in: .newlines)), "\(ran.log)")
+    }
+    return held
+  }
+  let (short, long) = (try held(megabytes: 1), try held(megabytes: 41))
+  #expect(long - short < 10_000_000, "\(short) bytes, then \(long)")
+}
