@@ -321,6 +321,36 @@ func aKeptFailureTouchesNoFindingOfAnotherKind(isClosed: Bool) throws {
   }
 }
 
+/// What the header of a kept failure says that is not open and that no review closed so.
+private let closingsThatAreNoReviews = [
+  (state: "closed", outcome: "outcome: no-fault"),
+  (state: "closed", outcome: "outcome: mended aaaaaaa"),
+  (state: "closed", outcome: "outcome: not-taken-up"),
+  (state: "closed", outcome: nil),
+  (state: "elsewhere", outcome: nil),
+]
+
+/// What a folder closes otherwise than a review closes a failed one is refused, with nothing pushed and the folder left.
+@Test(arguments: closingsThatAreNoReviews)
+func aKeptClosingThatIsNoReviewsIsRefused(state: String, outcome: String?) throws {
+  let failed = failedFinding(1, "The first.")
+  let header = ["state: \(state)", outcome, "closed: \(closedAt)"].compactMap { $0 }
+  try withAKeptReview(
+    standing: ["\(failedIdOfATest).md": failed],
+    failed: failed.replacing("state: open", with: header.joined(separator: "\n"))
+  ) { checkout, home, origin, kept in
+    let before = try gitAnswer(["rev-parse", "main"], in: origin)
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    #expect(
+      error?.description.contains("\(asReviewSendNames(kept))/findings/\(failedIdOfATest).md is ")
+        == true, "\(error?.description ?? "")")
+    #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
+    #expect(
+      try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
+    #expect(FileManager.default.fileExists(atPath: kept))
+  }
+}
+
 private let lineOfAPlan = "fake m plan TIP^..TIP 1"
 
 /// Has the first push to `ref` of the bare repository `origin` lost to another, which makes it the commit of `prepared` and does
@@ -408,6 +438,30 @@ private func noteOnOrigin(_ line: String, by reviewer: String = "fake", in check
   }
 }
 
+/// Nor are they where that end comes to the reviewer's own notes between the look at them and the push of the note, which
+/// then holds that end alone.
+@Test func thePointsOfAPlanThatAnotherEndsMeanwhileAreNeitherToldNorNoted() throws {
+  try withAKeptReview(points: [], line: lineOfAPlan, tell: "the points") {
+    checkout, home, _, kept in
+    let kite = "\((checkout as NSString).deletingLastPathComponent)/kite.git"
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+    let (ref, prepared) = ("\(reviewNotesOnOrigin)fake", "refs/heads/prepared")
+    let another = "fake m plan TIP^..TIP 4"
+    try noteOnOrigin(another, in: checkout)
+    try git(["update-ref", prepared, ref], in: kite)
+    try git(["update-ref", "-d", ref], in: kite)
+    try loseTheFirstPush(to: ref, of: kite, toOneThatBrings: prepared)
+    let said = try send(kept, in: checkout, home: home)
+    try #require(FileManager.default.fileExists(atPath: "\(kite)/lost"), "\(said)")
+    #expect(try told(by: home) == nil, "\(said)")
+    #expect(said.contains { $0.contains("as another machine noted it meanwhile") }, "\(said)")
+    #expect(!FileManager.default.fileExists(atPath: kept))
+    #expect(
+      try gitAnswer(["notes", "--ref", ref, "show", tip], in: kite)
+        == another.replacing("TIP", with: tip))
+  }
+}
+
 /// Points that did not reach the session stay in their folder, whichever sending noted them, and are told by the next one.
 @Test func pointsThatWereNotTakenStayAndAreToldByTheNextSending() throws {
   try withAKeptReview(points: [], line: lineOfAPlan, tell: "the points") {
@@ -425,6 +479,36 @@ private func noteOnOrigin(_ line: String, by reviewer: String = "fake", in check
     #expect(try told(by: home) == "the points")
     #expect(!FileManager.default.fileExists(atPath: kept))
   }
+}
+
+/// A machine's file may give the reviewer no command that tells a session by then: the review is noted, and its points stay in the
+/// folder, which is named.
+@Test func pointsStayWhereTheMachineGivesNoCommandThatTellsASession() throws {
+  try withAKeptReview(points: [], line: lineOfAPlan, tell: "the points") {
+    checkout, home, origin, kept in
+    try write([".config/one-gate/review.json": machineFileThatGivesReviewsAway(origin)], in: home)
+    let error = #expect(throws: PointsNotTold.self) { try send(kept, in: checkout, home: home) }
+    #expect(
+      error?.description.contains("\(asReviewSendNames(kept))/review.json") == true,
+      "\(error?.description ?? "")")
+    #expect(try told(by: home) == nil)
+    #expect(FileManager.default.fileExists(atPath: kept))
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+    try git(
+      ["fetch", "--quiet", "origin", "\(reviewNotesOnOrigin)fake:refs/notes/seen"], in: checkout)
+    #expect(
+      try gitAnswer(["notes", "--ref", "seen", "show", tip], in: checkout)
+        == lineOfAPlan.replacing("TIP", with: tip))
+  }
+}
+
+/// A machine's file whose one reviewer has its reviews made by a command, and so gives none that tells a session.
+private func machineFileThatGivesReviewsAway(_ findings: String) -> String {
+  """
+  {"findings": "\(findings)", "shown": [], "memory": "1G", "reviewers": [{"name": "fake", "model": "m", "at-once": 1,
+   "given-to": ["/x", "{repository}"]}]}
+
+  """
 }
 
 /// A folder with no findings is sent where the machine's file names no repository of them and origin's default branch is not
@@ -633,6 +717,29 @@ func aFileOfAKeptReviewPastItsBoundIsRefusedUnread(path: String) throws {
     let said = error?.description ?? ""
     #expect(said.contains("\(asReviewSendNames(kept))/\(path)"))
     #expect(said.contains(" bytes"), "\(said)")
+  }
+}
+
+/// Findings of which each is as large as one may be are refused by their sizes together, at the first that is past what all may
+/// hold, and none of them is read.
+@Test func theFindingsOfAKeptReviewPastTheirBoundTogetherAreRefusedUnread() throws {
+  let (ofOne, ofAll) = (4 << 20, 64 << 20)
+  let first = ofAll / ofOne + 1
+  try withAKeptReview(points: Array(repeating: findingFileOfATest, count: first + 1)) {
+    checkout, home, _, kept in
+    for number in 1...(first + 1) {
+      let path = "\(kept)/findings/kite/a-\(number).md"
+      let file = try FileHandle(forUpdating: URL(fileURLWithPath: path))
+      try file.truncate(atOffset: UInt64(ofOne))
+      try file.close()
+    }
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(
+      said.contains(
+        "with \(asReviewSendNames(kept))/findings/kite/a-\(first).md its findings hold more than the \(ofAll) bytes"
+      ),
+      "\(said)")
   }
 }
 
