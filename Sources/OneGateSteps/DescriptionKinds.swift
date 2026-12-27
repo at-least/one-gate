@@ -288,12 +288,15 @@ extension DescriptionReader {
         .detekt, of: fields, in: .detekt, needed: [.sourceSets, .jars, .jvmTarget, .plant])
     else { return nil }
     // one that is refused is refused with the rest of the file
-    var made = DescribedDetekt(jvmTarget: jvmTarget(of: own))
+    let jvmTarget = jvmTarget(of: own)
+    var sourceSets: [[String]] = []
+    var jars: [DescribedJar] = []
+    var androidPlatform: DescribedAndroidPlatform?
     for value in list(.sourceSets, of: own) ?? [] {
       guard let set = texts(.sourceSets, in: value, of: own) else { continue }
       refuseUnlessInTheRepository(set, .sourceSets, of: own)
       refuseASetDetektCannotRead(set, of: own)
-      made.sourceSets.append(set)
+      sourceSets.append(set)
     }
     for value in list(.jars, of: own) ?? [] {
       guard let jar = self.fields(of: value, what: "a jar of \(own.what)", in: .jar) else {
@@ -303,7 +306,7 @@ extension DescriptionReader {
       guard let url = text(.url, of: jar), let sha256 = text(.sha256, of: jar),
         let choice = chosen(by: jar)
       else { continue }
-      made.jars.append(DescribedJar(url: url, sha256: sha256, chosenBy: choice))
+      jars.append(DescribedJar(url: url, sha256: sha256, chosenBy: choice))
     }
     if let value = own.members[.androidPlatform],
       let platform = self.fields(
@@ -311,18 +314,19 @@ extension DescriptionReader {
     {
       refuseWithout([.name, .file, .holds], platform)
       if let name = text(.name, of: platform), let choice = chosen(by: platform) {
-        made.androidPlatform = DescribedAndroidPlatform(name: name, chosenBy: choice)
+        androidPlatform = DescribedAndroidPlatform(name: name, chosenBy: choice)
       }
     }
     guard let plant = plant(of: own) else { return nil }
-    made.plant = plant
-    if !made.sourceSets.contains(where: { $0.contains { isInside(plant.folder, folder: $0) } }) {
+    if !sourceSets.contains(where: { $0.contains { isInside(plant.folder, folder: $0) } }) {
       refuse(
         own.line(of: .plant),
         "\(own.what) plants in \"\(plant.folder)\", which stands in none of its \"source-sets\", so no run would read it: name "
-          + "a folder in one of \(quoted(made.sourceSets.flatMap(\.self)))")
+          + "a folder in one of \(quoted(sourceSets.flatMap(\.self)))")
     }
-    return made
+    return DescribedDetekt(
+      sourceSets: sourceSets, jars: jars, androidPlatform: androidPlatform, jvmTarget: jvmTarget,
+      plant: plant)
   }
 
   private mutating func refuseASetDetektCannotRead(_ set: [String], of own: Fields) {
@@ -380,7 +384,7 @@ extension DescriptionReader {
       case .nodeTest(let tests): tests.among
       case .gradleTest(let tests): builtFrom(gradle: tests.project) + tests.sources
       case .gradleDetekt(let detekt):
-        builtFrom(gradle: detekt.project) + [detekt.plant?.folder].compactMap(\.self)
+        builtFrom(gradle: detekt.project) + [detekt.plant.folder]
       case .detekt(let detekt):
         detekt.sourceSets.flatMap(\.self) + detekt.jars.map(\.chosenBy.file)
           + [detekt.androidPlatform?.chosenBy.file, detekt.jvmTarget?.chosenBy.file].compactMap(

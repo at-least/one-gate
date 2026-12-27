@@ -78,7 +78,7 @@ package struct DescribedDetekt: Equatable, Sendable {
   var jars: [DescribedJar] = []
   var androidPlatform: DescribedAndroidPlatform?
   let jvmTarget: DescribedJvmTarget?
-  var plant: DescribedPlant?
+  let plant: DescribedPlant
 
   /// `folder` is the run's own: the set that takes the plant is read in a copy there, so that a run that ends early
   /// leaves none among the sources.
@@ -92,7 +92,7 @@ package struct DescribedDetekt: Equatable, Sendable {
     let classpath = try self.classpath(in: root)
     let jdk = URL(fileURLWithPath: try programOnPath("java")).resolvingSymlinksInPath()
       .deletingLastPathComponent().deletingLastPathComponent().path
-    guard let plant,
+    guard
       let planted = sourceSets.firstIndex(where: { set in
         set.contains { isInside(plant.folder, folder: $0) }
       })
@@ -166,10 +166,9 @@ package struct DescribedDetekt: Equatable, Sendable {
 package struct DescribedGradleDetekt: Equatable, Sendable {
   let project: String
   let task: String
-  var plant: DescribedPlant?
+  let plant: DescribedPlant
 
   func refuseFindings(in root: String) throws {
-    guard let plant else { throw Refused("no plant is named") }
     try refuseADetektThatMissesThePlant(
       package: plant.package, in: "\(root)/\(plant.folder)",
       linesByHand:

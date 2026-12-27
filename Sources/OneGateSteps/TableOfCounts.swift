@@ -63,13 +63,15 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "051ed6c2d7a5b06b3a48ffc32b1c850f5b6a7b72f7b1f557d548b113cd61043b"
+package let hashOfWhatRunsAStep = "656dcd6b63557a0d6c7ff287f4b5a6943d50d9dbbe06d028cc017ea36de74b7a"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "051ed6c2: "
+  "656dcd6b: "
+  + "the plant of a \"detekt\" and of a \"gradle-detekt\" is in the type of each, as the reader of one-gate.json asks "
+  + "for it, so no file is read or refused otherwise; and since the hash before that, "
   + "what \"leaves-unchanged\" names is told apart by the SHA-256 of each file, where its bytes were held, and a "
   + "\"refuse-lines\" keeps the lines it prints and counts the others, so each passes and refuses what it did; and "
   + "since the hash before that, "
