@@ -157,11 +157,17 @@ private let whereNoGateRan =
 
 private func refuseWithoutTheirTrailers(_ commits: [String], in repository: String) throws {
   var off: [String] = []
+  var toldByWhom: [String] = []
   for commit in commits {
     let read = try answer(
-      git(["log", "-1", "--format=%h %s%x00%(trailers:only,unfold)", commit]), in: repository)
-    let parts = read.split(separator: "\0", maxSplits: 1, omittingEmptySubsequences: false)
-    let trailers = (parts.count == 2 ? parts[1] : "").split(separator: "\n").map { line in
+      git(["log", "-1", "--format=%h %s%x00%(trailers:only,unfold)%x00%B", commit]), in: repository)
+    let parts = read.split(separator: "\0", maxSplits: 2, omittingEmptySubsequences: false)
+    var decisions = try DecisionsToldByWhoMadeThem()
+    decisions.read(String(parts.count == 3 ? parts[2] : ""), isTheLast: true)
+    toldByWhom += decisions.found.map {
+      "commit \(parts[0]): line \($0.line) of its message says \($0.says)"
+    }
+    let trailers = (parts.count > 1 ? parts[1] : "").split(separator: "\n").map { line in
       let said = line.split(separator: ":", maxSplits: 1).map {
         $0.trimmingCharacters(in: .whitespaces)
       }
@@ -203,13 +209,23 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
           + "message")
     }
   }
-  guard off.isEmpty else {
-    throw Refused(
+  var refusals: [String] = []
+  if !off.isEmpty {
+    refusals.append(
       "\(off.joined(separator: "\n"))\neach commit's message ends with "
         + "\(trailersOfACommit.map { "\($0):" }.joined(separator: ", ")) and the attribution lines (Co-Authored-By:) as "
         + "git trailers: one last paragraph after a blank line, with no blank line between them and each trailer on "
         + "one line (a line that goes on with no space first ends the trailers); git log -1 --format=%B <commit> | "
-        + "git interpret-trailers --parse --no-divider shows what git reads. Reword each before the push: git "
+        + "git interpret-trailers --parse --no-divider shows what git reads")
+  }
+  if !toldByWhom.isEmpty {
+    refusals.append(
+      "\(toldByWhom.joined(separator: "\n"))\neach place above gives who decided and when as the authority: delete "
+        + "who and when, and keep the reason")
+  }
+  guard refusals.isEmpty else {
+    throw Refused(
+      "\(refusals.joined(separator: "\n")). Reword each before the push: git "
         + "commit --amend for the last commit, a rebase that rewords for an earlier one; a merge or a revert git "
         + "writes has no trailers, so give it its message: git merge -m or -F, or git revert --no-commit, then git "
         + "commit -F")

@@ -687,7 +687,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
 - A `"refuse-lines"` of `one-gate.json`, of either system, that reads a file which is no text in UTF-8, or a link that
   leads nowhere, as whether it holds such a line cannot be told.
 - A text of any kind that tells a decision by who made it and when, the word user, audit or 使用者 and a date (`user
-  <date>`, `使用者決策 <date>`; a log of what was done puts the date first): it states the design, and the reason beside it.
+  <date>`, `user's word of <date>`, `使用者決策 <date>`; a log of what was done puts the date first): it states the design,
+  and the reason beside it. A commit a push would publish is held to it in its message too.
 - Swift that swift-format, every finding an error, reports by the configuration OneGate holds: swift-format's layout and
   every rule on but the two that ask a doc comment for a human reader's shape. `one-gate format` rewrites the layout; a
   finding it leaves (a `.forEach`, an `x!`) is mended by hand. A `swift-format-ignore` comment is refused, as an

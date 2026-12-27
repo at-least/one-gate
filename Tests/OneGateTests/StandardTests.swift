@@ -864,6 +864,25 @@ func whatAGateMayGiveIsWhatTheWorkflowTakes(key: String, taken: [String]) throws
     ))
 }
 
+@Test func whatAUserSaidOnADayIsADecisionToldByWhoMadeIt() throws {
+  // written apart, as this file is held to the rule too
+  let day = "2026-11-28"
+  let told = [
+    "user's word of \(day)", "user's decision on \(day)", "user\u{2019}s report of \(day)",
+    "User's answer on \(day)",
+  ]
+  let refused = try inRepository([
+    "a.md": told.map { "Kept by the \($0).\n" }.joined(),
+    "b.md": "The user's decision stands; the user's word of thanks on \(day).\n",
+  ]) { folder in
+    #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
+  }
+  let places = told.enumerated().map { "a.md:\($0.offset + 1): \($0.element)" }
+  #expect(
+    "\(try #require(refused))".hasPrefix(
+      "\(places.joined(separator: "\n"))\neach place above gives who decided"))
+}
+
 /// The files of any length are read piece by piece, and a word and its date may stand in two.
 @Test func aDecisionToldByWhoMadeItIsFoundWhereverAPieceOfItsFileEnds() throws {
   let day = "2026-11-28"

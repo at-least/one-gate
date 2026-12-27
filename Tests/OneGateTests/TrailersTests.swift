@@ -6,6 +6,7 @@ import Testing
 @testable import OneGateSteps
 
 private let attribution = "Co-Authored-By: Claude <noreply@anthropic.com>"
+private let day = "2026-11-28"
 
 /// A repository whose origin holds its first commit, then a commit of its own for each message, not pushed.
 private func withUnpushed(_ messages: [String], _ work: (String) throws -> Void) throws {
@@ -427,6 +428,51 @@ func aGateThatNamesOnlyARunToComeIsNoTrailer(gate: String) throws {
 ])
 func aRunToComeBesideAnEndIsATrailer(gate: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: the whole gate"]) { folder in
+    #expect(refusal(folder) == nil)
+  }
+}
+
+/// A message states what was decided and why, as every text of the tree does: who said it and when is no reason. Read
+/// wherever it stands in the message, and said by its line. A date is written apart here, as this file is held to the
+/// rule too.
+@Test(arguments: [
+  ("Kept (user \(day): faster)\n\nGate: swift test\nUntested: none", 1, "user \(day)"),
+  (
+    "Title\n\nAs of the\nuser decision\n\(day).\n\nGate: swift test\nUntested: none", 4,
+    "user decision \(day)"
+  ),
+  (
+    "Title\n\nGate: swift test\nUntested: none, by the user's word of \(day)", 4,
+    "user's word of \(day)"
+  ),
+  (
+    "Title\n\nThe user\u{2019}s answer on \(day).\n\nGate: swift test\nUntested: none", 3,
+    "user\u{2019}s answer on \(day)"
+  ),
+])
+func aMessageThatGivesWhoDecidedAndWhenIsRefused(message: String, line: Int, says: String) throws {
+  try withUnpushed([message]) { folder in
+    let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    for said in [refusal(folder), asked(["HEAD"], in: folder).refused] {
+      let refused = try #require(said)
+      let first = try #require(refused.split(separator: "\n").first)
+      #expect(first.hasPrefix("commit \(short) "), "\(refused)")
+      #expect(first.hasSuffix(": line \(line) of its message says \(says)"), "\(refused)")
+      #expect(
+        refused.contains(
+          "gives who decided and when as the authority: delete who and when, and keep the reason"),
+        "\(refused)")
+      // its trailers are sound, so nothing is said of their form
+      #expect(!refused.contains("git interpret-trailers"), "\(refused)")
+    }
+  }
+}
+
+/// With no date it is a sentence about a program's users.
+@Test func aUsersDecisionWithNoDateIsAMessage() throws {
+  try withUnpushed([
+    "Keep the user's decision\n\nThe user chose a folder on \(day); his word stands.\n\nGate: swift test\nUntested: none"
+  ]) { folder in
     #expect(refusal(folder) == nil)
   }
 }
