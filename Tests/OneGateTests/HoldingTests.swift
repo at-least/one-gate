@@ -303,7 +303,10 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
   #expect(!without.contains("printed nothing"), "\(without)")
   holder.printedAt = at + 10
   #expect(holder.said(at: at + 100) == "\(without); what it runs has printed nothing for 90s")
-  let words = String(decoding: try JSONEncoder().encode(holder), as: UTF8.self)
+  // sorted, so that another key always stands before the one taken out, with the comma that goes with it
+  let encoder = JSONEncoder()
+  encoder.outputFormatting = .sortedKeys
+  let words = String(decoding: try encoder.encode(holder), as: UTF8.self)
   let older = words.replacing(/,?"printedAt":[0-9.e+-]+/, with: "")
   #expect(older != words, "\(words)")
   #expect(try JSONDecoder().decode(HolderOfALock.self, from: Data(older.utf8)).printedAt == nil)
