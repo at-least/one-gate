@@ -775,8 +775,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     crash that says other words, and an `async let`, whose error is thrown where it is awaited. Not seen: an error that no `catch` of its `do` takes
     (`catch let error as KiteError`), as the syntax does not tell which errors there are; a `main()` that throws in
     another file than the `@main`; and a script of another name with no `#!` whose top level is declarations alone.
-  - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv` or `unsetenv` outside
-    `main.swift`, the file of the `@main` type, a script (as above), a `Package.swift`, a test and a file
+  - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv`, `unsetenv` or `putenv`
+    outside `main.swift`, the file of the `@main` type, a script (as above), a `Package.swift`, a test and a file
     named `Environment.swift`, which a target that starts programs has.
   - `arguments-at-entry`, which is coming, as `one-owner` is (below): `CommandLine.arguments`,
     `ProcessInfo.processInfo.arguments`, `FileManager.default.currentDirectoryPath` and `URL.currentDirectory()` outside
