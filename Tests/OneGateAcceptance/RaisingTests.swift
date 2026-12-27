@@ -212,7 +212,8 @@ func wordsThatRaiseNoPointAreRefusedWithTheFix(words: [String], said: String) th
   try besideALibrary { kite in
     let lines = raisedText().split(separator: "\n", omittingEmptySubsequences: false)
     let text = ([lines[1], lines[0]] + lines[2...]).joined(separator: "\n")
-    try #require(text.hasPrefix("Where: ") && text.contains("\nVersion: "), "\(text)")
+    try #require(text.hasPrefix("Where: "), "\(text)")
+    try #require(text.contains("\nVersion: "), "\(text)")
     let (end, said) = try kite.raise("heron", "It hangs", text: text)
     #expect(end == .exited(1), "\(said)")
     #expect(
