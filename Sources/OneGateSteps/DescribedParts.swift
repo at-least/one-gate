@@ -935,17 +935,18 @@ private let xcodeMarks =
 private let startedAgain = "Restarting after unexpected exit"
 
 /// What this Mac's own xcodebuild prints as it waits for another project's tests, which is no silence of these.
-private let waitsForTheScreen = "waiting for another project's macOS UI tests"
+let waitsForTheScreen = "waiting for another project's macOS UI tests"
 
 /// The stacks of each app the run started, as its build folder or its simulator holds its program, said to be read where
 /// they are kept: a test that hangs waits for one of them, and its own process is the app's, which no one started here.
-private func stacksOfTheApps(builtIn derivedData: String, on udid: String?, folder: String)
+func stacksOfTheApps(builtIn derivedData: String?, on udid: String?, folder: String)
   -> String
 {
   do {
-    let built = URL(fileURLWithPath: derivedData).resolvingSymlinksInPath().path
+    let built = derivedData.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
     let places =
-      ["\(built)/Build/Products/"] + (udid.map { ["/\($0)/data/Containers/Bundle/"] } ?? [])
+      (built.map { ["\($0)/Build/Products/"] } ?? [])
+      + (udid.map { ["/\($0)/data/Containers/Bundle/"] } ?? [])
     let apps = try askingTheMachine {
       try answer(["ps", "-axww", "-o", "pid=,comm="], stoppingAfter: .seconds(secondsForAQuestion))
     }
@@ -973,7 +974,7 @@ private func stacksOfTheApps(builtIn derivedData: String, on udid: String?, fold
 }
 
 /// Compared by the caller and never told: what is told of a text goes through `cutWithoutKeys`.
-private func lastLine(of file: FileHandle) throws -> String {
+func lastLine(of file: FileHandle) throws -> String {
   let end = try file.seekToEnd()
   try file.seek(toOffset: end - min(end, 4096))
   let text = String(decoding: try file.readToEnd() ?? Data(), as: UTF8.self)
@@ -1022,8 +1023,8 @@ func attemptInOneLog(
     // printed is what tells why
     let output = try fileHandle(toRead: file)
     defer { try? output.close() }
-    var began = clock()
-    var (size, grew, looked) = (UInt64(0), began, began)
+    var quiet = QuietOfAProgram(at: clock())
+    var size = UInt64(0)
     while true {
       switch try program.wait(
         upTo: silence.map { min(.seconds(1), .seconds($0) / 4) } ?? .seconds(1))
@@ -1036,19 +1037,19 @@ func attemptInOneLog(
       }
       let now = clock()
       let printed = try output.seekToEnd()
-      if printed != size {
-        (size, grew) = (printed, now)
-      } else if try lastLine(of: output).contains(waitsForTheScreen) {
-        // neither bound counts the time another project's tests take
-        (began, grew) = (began + (now - looked), now)
-        TimeOfAStep.current?.waited(now - looked, for: "the machine's screen")
+      // neither bound counts the time another project's tests take
+      if let waited = try quiet.look(
+        at: now, printed: printed != size,
+        waits: { try lastLine(of: output).contains(waitsForTheScreen) })
+      {
+        TimeOfAStep.current?.waited(waited, for: "the machine's screen")
       }
-      looked = now
-      if now - began > bound {
+      size = printed
+      if quiet.ran > bound {
         let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
         return (stop.past(bound), text + seen)
       }
-      guard let silence, now - grew > .seconds(silence) else { continue }
+      guard let silence, quiet.silent > .seconds(silence) else { continue }
       let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
       let mayStillRun = stop.mayStillRun.map { "\n\($0)" } ?? ""
       throw Refused(

@@ -27,11 +27,10 @@
 
 package let countsOfSteps = CountsOfSteps(
   everyStep: StepCount(
-    5,
-    "a package-lock.json that stands above no script and no stylesheet which the standard checks has its "
-      + "packages installed by no run, where one whose tree had met the standard already installed them: a step "
-      + "that needs them may fail now, as it did in a run that looked at the standard",
-    sha256: "7b042ac4"),
+    6,
+    "a program that one-gate simulator runs, as a step's own or one that its words start, is ended where it prints "
+      + "nothing for secondsOfSilenceOnASimulator, where it had the hour of any program: a step that ran it may fail now",
+    sha256: "4cbf0e26"),
   ofItsKind: {
     switch $0 {
     case .run:
@@ -63,13 +62,15 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "36974eef0af11e8beed6c0131cabe5de7e8dd1c8c807f4886060591fb8ef8cb5"
+package let hashOfWhatRunsAStep = "ec229a8bbbc4a7ecf06d833b0afa009e26c0048c4beae50c70e9a33f17f6fafe"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "36974eef: "
+  "ec229a8b: "
+  + "one-gate simulator ends a program that falls silent, for which everyStep is raised; the bounds of a step's program "
+  + "count as they did, by one type that both now use; and since the hash before that, "
   + "the refusal of a comment in a JSON file is in other words, a description's as before, so no text is read or refused "
   + "that was not; and since the hash before that, "
   + "the lines of a \"swift-test\"'s event stream that are unread are what its count is raised for; the words held of that "

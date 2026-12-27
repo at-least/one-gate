@@ -127,7 +127,10 @@ below).
   words with none are refused, as is a program that does not run, before one is made. The program starts in the
   repository's root, with no input, for `programTimeBound` in the library ProcessRunner at most. Its output is the
   command's, OneGate's lines go to the errors, and the command ends with its status, or 128 and the number of the signal
-  that ended it.
+  that ended it. What it prints goes into files that are passed on as they grow, so it writes to no terminal, and it is
+  given `NSUnbufferedIO=YES`, by which xcodebuild writes each line as it has it. One that prints nothing for
+  `secondsOfSilenceOnASimulator` in Sources/OneGateSteps/SilentProgram.swift is ended as hung, with the stacks of the
+  apps in its simulator, and the command is refused.
 - `one-gate format`, in a repository that has not moved from `onegate`, moves it first ("Install `one-gate`", below). It
   lays out `one-gate.json` and the Swift, the Kotlin, the TypeScript, the JavaScript, the CSS, the Python and the shell
   the standard checks, as the standard has them. Beyond the layout it writes one thing: a Swift

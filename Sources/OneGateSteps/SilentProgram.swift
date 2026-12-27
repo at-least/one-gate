@@ -1,0 +1,131 @@
+import Foundation
+
+/// The seconds for which the program of `one-gate simulator` may print nothing before it is ended as hung. xcodebuild
+/// prints no line while one file compiles or one test runs, and nothing at all of a build it is given -quiet, so this is
+/// longer than a whole build and far shorter than `programTimeBound`, which alone would end one that waits for ever.
+package let secondsOfSilenceOnASimulator = 600
+
+/// How long a program that is looked at has run, and printed nothing.
+struct QuietOfAProgram {
+  private var began: ContinuousClock.Instant
+  private var grew: ContinuousClock.Instant
+  private var looked: ContinuousClock.Instant
+
+  init(at start: ContinuousClock.Instant) { (began, grew, looked) = (start, start, start) }
+
+  var ran: Duration { looked - began }
+  var silent: Duration { looked - grew }
+
+  /// A look at `now`, `printed` where it printed since the one before. Where it did not, and `waits` says that it waits
+  /// for another's work, the time since that look counts for neither, and is answered.
+  mutating func look(
+    at now: ContinuousClock.Instant, printed: Bool, waits: () throws -> Bool
+  ) rethrows -> Duration? {
+    let since = now - looked
+    looked = now
+    if printed {
+      grew = now
+    } else if try waits() {
+      (began, grew) = (began + since, now)
+      return since
+    }
+    return nil
+  }
+}
+
+/// A file that a program writes, passed on as it grows to a stream of this process's, in pieces.
+private struct PassedOnAsItGrows {
+  let file: FileHandle
+  let stream: Int32
+  private var passed: UInt64 = 0
+
+  init(_ path: String, to stream: Int32) throws {
+    file = try fileHandle(toRead: path)
+    self.stream = stream
+  }
+
+  /// Whether it had grown.
+  mutating func passOn() throws -> Bool {
+    let before = passed
+    try file.seek(toOffset: passed)
+    while let piece = try file.read(upToCount: bytesReadAtOnce), !piece.isEmpty {
+      // a reader that is gone ends the run by its SIGPIPE
+      if let error = errorOfWriting(Array(piece), to: stream), error != EPIPE {
+        throw Refused(
+          "what the program printed could not be written on: \(systemsWords(of: error)): mend what "
+            + "holds this command's output (df says whether its disk is full) and run it again")
+      }
+      passed += UInt64(piece.count)
+    }
+    return passed != before
+  }
+}
+
+private func isOneFile(_ one: Int32, _ other: Int32) -> Bool {
+  var first = stat()
+  var second = stat()
+  return unsafe fstat(one, &first) == 0 && fstat(other, &second) == 0
+    && first.st_dev == second.st_dev && first.st_ino == second.st_ino
+}
+
+/// How the program ended whose output is this command's, waited for in looks: one that has printed nothing for
+/// `secondsOfSilenceOnASimulator` is ended as hung, with the stacks of the apps in the simulator `udid`, and refused. So it
+/// writes into files, which are passed on as they grow. Both bounds go by `clock`.
+func endOfWatched(
+  _ words: [String], environment: [String: String], on udid: String,
+  stoppingAfter bound: Duration = programTimeBound, clock: ClockOfBounds
+) throws -> End {
+  try inFolder { folder in
+    let output = "\(folder)/output"
+    // one file where both streams are one here, by which their lines keep their order
+    let errors = isOneFile(STDOUT_FILENO, STDERR_FILENO) ? output : "\(folder)/errors"
+    var program = try Running(
+      words, environment: .ofThisProcess(adding: environment), output: .file(output),
+      errors: .file(errors))
+    var streams = [try PassedOnAsItGrows(output, to: STDOUT_FILENO)]
+    if errors != output { streams.append(try PassedOnAsItGrows(errors, to: STDERR_FILENO)) }
+    defer { for stream in streams { try? stream.file.close() } }
+    func passOn() throws -> Bool {
+      var grew = false
+      for at in streams.indices { grew = try streams[at].passOn() || grew }
+      return grew
+    }
+    var quiet = QuietOfAProgram(at: clock())
+    do {
+      while true {
+        switch try program.wait(upTo: .milliseconds(100)) {
+        case .ended(let end):
+          _ = try passOn()
+          return end
+        case .running(let still): program = still
+        }
+        let now = clock()
+        let printed = try passOn()
+        _ = try quiet.look(at: now, printed: printed) {
+          try streams.contains { try lastLine(of: $0.file).contains(waitsForTheScreen) }
+        }
+        if quiet.ran > bound {
+          let stop = try program.stop()
+          _ = try passOn()
+          return stop.past(bound)
+        }
+        guard quiet.silent > .seconds(secondsOfSilenceOnASimulator) else { continue }
+        // while it runs, as nothing is left to ask afterwards
+        let stacks = stacksOfTheApps(builtIn: nil, on: udid, folder: folder)
+        let stop = try program.stop()
+        _ = try passOn()
+        let mayStillRun = stop.mayStillRun.map { "\n\($0)" } ?? ""
+        throw Refused(
+          "\(stacks)\n\(named(words)) printed nothing for \(secondsOfSilenceOnASimulator) s, so one-gate simulator ended "
+            + "it as hung: mend what it waited for (xcodebuild ends a test that waits for ever where it is given "
+            + "-test-timeouts-enabled YES). One that prints nothing by design (xcodebuild -quiet, output sent into a file) "
+            + "is to print what it does, or to be a step of \(descriptionFile) with \"\(DescriptionKey.simulator.rawValue)\", "
+            + "which has its own bounds\(mayStillRun)")
+      }
+    } catch {
+      // what it printed before a signal came is passed on too
+      _ = try? passOn()
+      throw error
+    }
+  }
+}

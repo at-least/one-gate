@@ -279,6 +279,28 @@ if place == "simulator" {
         say: say)
     })
 }
+if place == "simulator-that-falls-silent" {
+  // as "simulator", with the folder holding the file "printed" after it: once that is there and has been looked at, the
+  // clock of the bounds stands past the silence a program may fall in
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  let start = ContinuousClock.now
+  let clock: ClockOfBounds = {
+    let files = FileManager.default
+    guard files.fileExists(atPath: "\(words[0])/../../printed") else { return start }
+    // the first look after it was made reads what was printed before, at the start's time
+    if !files.fileExists(atPath: "\(words[0])/../../looked") {
+      files.createFile(atPath: "\(words[0])/../../looked", contents: nil)
+      return start
+    }
+    return start + .seconds(secondsOfSilenceOnASimulator + 1)
+  }
+  exit(
+    exitOnError {
+      try runOnASimulator(
+        "iPhone 17 Pro", iOS: .newest, Array(words.dropFirst()), in: simulators(heldIn: words[0]),
+        clock: clock, say: say)
+    })
+}
 if place == "two-simulators-of-one-turn" {
   // the second's work fails; says whether the turn is held once the first is deleted
   struct Planted: Error {}

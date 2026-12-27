@@ -208,6 +208,23 @@ private func onTheStandIn(
   #expect(try onTheStandIn(["sh", "-c", "kill -KILL $$", "{udid}"]).end == .exited(128 + SIGKILL))
 }
 
+/// It prints once and then nothing, as a test that waits for ever does under xcodebuild. The clock is the test's, which
+/// passes the silence it may fall in once that line was looked at.
+@Test func aProgramThatFallsSilentIsEndedWithItsCommandAndItsSimulatorDeleted() throws {
+  let ran = try onTheStandIn(
+    ["sh", "-c", "echo began $NSUnbufferedIO; : >printed; exec sleep 900", "{udid}"],
+    place: "simulator-that-falls-silent")
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.text.split(separator: "\n").contains("began YES"), "\(ran.text)")
+  #expect(ran.text.contains("sh -c echo began"), "\(ran.text)")
+  #expect(
+    ran.text.contains(
+      "printed nothing for \(secondsOfSilenceOnASimulator) s, so one-gate simulator ended it as hung"
+    ),
+    "\(ran.text)")
+  #expect(ran.left.isEmpty, "\(ran.text)")
+}
+
 /// A signal at each act on the simulator, and in the work: the work does not go on, and none is left.
 @Test(arguments: ["list", "create", "rename", "clone", "delete", "work", "abandoned"])
 func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {

@@ -36,7 +36,7 @@ extension Line {
 
 /// Writes all of `bytes`, waiting for the room of a descriptor that does not block, or answers the error that kept the
 /// rest from it.
-private func errorOfWriting(_ bytes: [UInt8], to descriptor: Int32) -> Int32? {
+func errorOfWriting(_ bytes: [UInt8], to descriptor: Int32) -> Int32? {
   var left = bytes[...]
   while !left.isEmpty {
     let count = left.withUnsafeBytes { unsafe write(descriptor, $0.baseAddress, $0.count) }

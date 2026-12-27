@@ -16,7 +16,7 @@ package func runOnASimulator(
 
 package func runOnASimulator(
   _ device: String, iOS: SimulatorIOS, _ program: [String], in places: SimulatorPlaces,
-  say: (Line) -> Void
+  clock: ClockOfBounds = { .now }, say: (Line) -> Void
 ) throws -> Int32 {
   // kept beside what is returned, as the deletion that follows may fail
   var ended: End?
@@ -25,10 +25,11 @@ package func runOnASimulator(
     end = try withSimulator(device, iOS: iOS, in: places, say: say) { simulator in
       let words = program.map { $0.replacingOccurrences(of: udidWord, with: simulator.udid) }
       let end = try during("the program \(named(words))") {
-        try Running(
-          words, environment: .ofThisProcess(adding: simulator.environment),
-          output: .ofThisProcess, errors: .ofThisProcess
-        ).wait()
+        try endOfWatched(
+          words,
+          // by which xcodebuild writes each line as it has it, where it would hold them back from a file
+          environment: simulator.environment.merging(["NSUnbufferedIO": "YES"]) { $1 },
+          on: simulator.udid, clock: clock)
       }
       ended = end
       return end
