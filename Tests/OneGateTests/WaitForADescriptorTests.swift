@@ -65,3 +65,17 @@ func aWaitForRoomEndsAsItComesAndAsTheReaderIsGone(withAName: Bool) throws {
 @Test func aDescriptorThatIsNoneIsRefusedAndNotWaitedFor() {
   #expect(wait(for: .bytes, at: -1, upTo: limit) == .refused(EBADF))
 }
+
+/// As what is left of a time that has passed may be: select takes no such time.
+@Test func aWaitForATimeThatIsBelowNoneIsOverAndNotRefused() throws {
+  try inFolder { folder in
+    let (reader, writer) = try pipe(withAName: false, in: folder)
+    defer {
+      close(reader)
+      close(writer)
+    }
+    #expect(wait(for: .bytes, at: reader, upTo: .milliseconds(-1)) == .notYet)
+    try #require(unsafe write(writer, "a", 1) == 1)
+    #expect(wait(for: .bytes, at: reader, upTo: .seconds(-1)) == .ready)
+  }
+}

@@ -21,7 +21,9 @@ package func wait(
   for awaited: WaitedFor, at descriptor: Int32, upTo limit: Duration? = nil
 ) -> Readiness {
   guard descriptor >= 0 else { return .refused(EBADF) }
-  // a bit for each descriptor, as fd_set has them, and as many as this one needs where that is more: Swift has no FD_SET
+  // a bit for each descriptor, as fd_set has them, and as many as this one needs where that is more: Swift has no FD_SET.
+  // macOS's select may refuse one of FD_SETSIZE (1024) or more however large the set is, and none is waited for here: what
+  // is given is a standard stream, 0, 1 or 2
   let bits = UInt64.bitWidth
   let place = Int(descriptor)
   var set = [UInt64](
@@ -31,7 +33,8 @@ package func wait(
     let these = unsafe bytes.baseAddress?.assumingMemoryBound(to: fd_set.self)
     let (read, write) = unsafe awaited == .bytes ? (these, nil) : (nil, these)
     guard let limit else { return unsafe select(descriptor + 1, read, write, nil, nil) }
-    let (seconds, rest) = limit.components
+    // a time below none is over
+    let (seconds, rest) = max(limit, .zero).components
     var time = timeval()
     time.tv_sec = .init(seconds)
     time.tv_usec = .init(rest / 1_000_000_000_000)
