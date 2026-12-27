@@ -80,9 +80,13 @@ struct RaisedText: Equatable {
     }
     func placesSaid(of part: PartOfARaisedText) -> [PlaceInAFile] {
       guard let words = said[part], !words.isEmpty else { return [] }
-      return words.split(whereSeparator: { $0 == "," || $0.isNewline }).compactMap { word in
-        let word = word.trimmingCharacters(in: .whitespaces)
-        guard !word.isEmpty else { return nil }
+      let named = words.split(whereSeparator: { $0 == "," || $0.isNewline })
+        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+      if named.isEmpty {
+        wrong.append(
+          "no place stands after \(part.rawValue): — write \(part.rawValue): \(part.wanted)")
+      }
+      return named.compactMap { word in
         guard let place = PlaceInAFile(word) else {
           wrong.append(
             "\(part.rawValue): \(word) is no <file>:<line>: write \(part.rawValue): \(part.wanted)")

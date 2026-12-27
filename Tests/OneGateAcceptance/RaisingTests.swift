@@ -322,3 +322,17 @@ extension ReviewedRepository {
     }
   }
 }
+
+/// Commas alone name no place, so nothing would be looked up at HEAD.
+@Test(arguments: [
+  ("Where", ","), ("Where", " , ,"), ("Worked around", ","), ("Worked around", ",\n,"),
+])
+func aPartOfPlacesThatNamesNoneIsRefused(part: String, words: String) throws {
+  try besideALibrary { kite in
+    let (end, text) = try kite.raise("heron", "It hangs", text: raisedText([part: words]))
+    #expect(end == .exited(1), "\(text)")
+    #expect(
+      text.contains("no place stands after \(part): — write \(part): <file>:<line>"), "\(text)")
+    #expect(try kite.commitsOfTheFindings() == "1")
+  }
+}
