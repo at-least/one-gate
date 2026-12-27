@@ -108,7 +108,8 @@ private func notReviewed(among open: [Finding], in clone: String) throws -> (
 /// of them whatever `--newest` says, then the answers to what this one raised of which there is something to do
 /// (`AnswersWithTheirVersions`), and those of branches apart (`linesOfTheBranches`).
 func listFindings(
-  _ words: [String], of checkout: ReviewedCheckout, home: String, say: (Line) -> Void
+  _ words: [String], of checkout: ReviewedCheckout, home: String,
+  say: @escaping @Sendable (Line) -> Void
 ) throws {
   let began = ContinuousClock.now
   let asked = try FindingsAsked(by: words)

@@ -77,7 +77,8 @@ extension Finding {
 
 /// What the library at `address` has for each of `commits`, by its origin as it is now, asked until `end`.
 private func versions(
-  at address: String, for commits: [String], in home: String, until end: ContinuousClock.Instant
+  at address: String, for commits: [String], in home: String, until end: ContinuousClock.Instant,
+  say: (Line) -> Void
 ) throws -> [String: VersionOfAMend] {
   // of a clone that holds no files git would else fetch, one by one, what it finds lacking
   let environment = ProgramEnvironment.ofThisProcess(
@@ -98,6 +99,22 @@ private func versions(
     throw Refused("the answer names no address of the library's origin")
   }
   let clone = "\(home)/\(librariesFolderInHome)/\(try placeOfALibrary(at: address))"
+  try FileManager.default.createDirectory(
+    atPath: folderHolding(clone), withIntermediateDirectories: true)
+  return try whileHolding(
+    "\(clone).lock", what: "OneGate's clone of \(withoutAPassword(address))", until: end, say: say
+  ) {
+    try versions(inTheCloneAt: clone, of: address, for: commits, asking: asked, answered: answered)
+  }
+}
+
+/// The same, of the clone of the library at `clone`, which no other process changes meanwhile; `asked` and `answered`
+/// ask a git, within the look's time.
+private func versions(
+  inTheCloneAt clone: String, of address: String, for commits: [String],
+  asking asked: ([String]) throws -> (end: End, output: String, errors: String),
+  answered: ([String]) throws -> [String]
+) throws -> [String: VersionOfAMend] {
   if FileManager.default.fileExists(atPath: clone) {
     let configured = try configuredOrigin(of: clone) ?? "no origin"
     guard configured == address else {
@@ -111,17 +128,14 @@ private func versions(
         "+refs/tags/*:refs/tags/*",
       ]))
   } else {
-    // beside its place, and moved there whole, so that another look that runs meanwhile finds a clone or none
-    let made = "\(clone).\(getpid())"
-    try FileManager.default.createDirectory(
-      atPath: folderHolding(clone), withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(atPath: made) }
+    // beside its place, and moved there whole, so that a killed look leaves no part of a clone in it
+    let made = "\(clone).new"
+    if FileManager.default.fileExists(atPath: made) {
+      try FileManager.default.removeItem(atPath: made)
+    }
     _ = try answered(
       gitThatMakesARepository(.cloned, ["--bare", "--filter=tree:0", "--", address, made]))
-    // one that another look made first is as good
-    if !FileManager.default.fileExists(atPath: clone) {
-      try FileManager.default.moveItem(atPath: made, toPath: clone)
-    }
+    try FileManager.default.moveItem(atPath: made, toPath: clone)
   }
   let hasVersions = oldestVersion(among: try answered(git(["-C", clone, "tag", "--list"]))) != nil
   var found: [String: VersionOfAMend] = [:]
@@ -156,7 +170,7 @@ struct AnswersWithTheirVersions {
   /// is asked, all of them within `bound`, and what is found is written into the findings, so that it is looked for once.
   init(
     _ answers: [Finding], at origin: String, home: String, within bound: Duration,
-    say: (Line) -> Void
+    say: @escaping @Sendable (Line) -> Void
   )
     throws
   {
@@ -170,7 +184,7 @@ struct AnswersWithTheirVersions {
     }
     let given = eachOnAThread(asked, atMost: librariesAtOnce) { library in
       Result {
-        try versions(at: library.address, for: library.commits, in: home, until: end)
+        try versions(at: library.address, for: library.commits, in: home, until: end, say: say)
       }
     }
     try refuseIfInterrupted()

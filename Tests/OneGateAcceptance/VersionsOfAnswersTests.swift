@@ -32,7 +32,7 @@ extension ReviewedRepository {
   fileprivate func cloneOfALibrary() throws -> String {
     let libraries = "\(home)/.cache/one-gate/libraries"
     let clones = try FileManager.default.contentsOfDirectory(atPath: libraries)
-      .filter { !$0.contains(".lock") && !$0.hasSuffix(".new") }
+      .filter { FileManager.default.fileExists(atPath: "\(libraries)/\($0)/HEAD") }
     try #require(clones.count == 1, "\(clones)")
     return "\(libraries)/\(clones[0])"
   }
@@ -259,5 +259,77 @@ func aVersionThatAnotherPushCameBeforeIsWrittenByWhatThenStands(theOtherClosedIt
     let text = try kite.review("findings").text
     #expect(text.contains("is a clone of \(kite.folder)/kite.git"), "\(text)")
     #expect(text.contains("delete it, and one-gate makes it again"), "\(text)")
+  }
+}
+
+/// Stands for git: a fetch into a library's clone fails while another is under way there, as git's own locks of its refs
+/// have it fail. The first such fetch goes on only once the home's file `second` holds what `until` matches.
+private func gitThatFetchesOnce(until: String) -> String {
+  """
+  #!/bin/sh
+  home=${0%/bin/*}
+  PATH=$(printf %s "$PATH" | sed "s#$home/bin:##g")
+  export PATH
+  case " $* " in *"/libraries/"*" fetch "*)
+    mkdir "$home/fetching" 2>/dev/null || { echo "fatal: cannot lock ref: another git fetches here" >&2; exit 128; }
+    until grep -qsE '\(until)' "$home/second"; do sleep 0.1; done
+    git "$@"; status=$?
+    rmdir "$home/fetching"
+    exit $status ;;
+  esac
+  exec git "$@"
+
+  """
+}
+
+/// What two lists say, the second run while the first fetches from the library.
+private func twoListsAtOnce(_ kite: ReviewedRepository, theFirstWaitsUntil until: String) throws
+  -> (first: String, second: String)
+{
+  try write(["bin/git": gitThatFetchesOnce(until: until)], in: kite.home)
+  try makeExecutable("\(kite.home)/bin/git")
+  let list = "'\(try besideTheTests("one-gate"))' review findings"
+  let (end, text) = try kite.started(
+    [
+      "sh", "-c",
+      """
+      \(list) >"\(kite.home)/first" 2>&1 &
+      until [ -d "\(kite.home)/fetching" ]; do sleep 0.1; done
+      \(list) >"\(kite.home)/second" 2>&1
+      echo done >>"\(kite.home)/second"
+      wait
+      """,
+    ], by: "exit 9")
+  try #require(end == .exited(0), "\(text)")
+  func said(_ file: String) throws -> String {
+    try String(contentsOfFile: "\(kite.home)/\(file)", encoding: .utf8)
+  }
+  return (try said("first"), try said("second"))
+}
+
+/// One fetches into a library's clone at a time, and the other waits for its turn.
+@Test func twoListsAtOnceBothFindTheVersion() throws {
+  try withAMendedPoint { kite, heron, mend in
+    try heron.tag("\(mend)~1", "0.29.0")
+    _ = try kite.review("findings")
+    try heron.tag(mend, "0.30.0")
+    let (first, second) = try twoListsAtOnce(kite, theFirstWaitsUntil: "waiting for|^done")
+    #expect(second.contains("waiting for OneGate's clone of "), "\(second)")
+    for text in [first, second] {
+      #expect(!text.contains("is not known"), "\(text)")
+      #expect(text.contains("mended in 0.30.0, by "), "\(text)")
+    }
+  }
+}
+
+/// The wait for another's look ends with the time of this one, and it is said why the version is not known.
+@Test func aListWaitsForAnothersLookNoLongerThanItsOwnBound() throws {
+  try withAMendedPoint { kite, heron, mend in
+    try heron.tag("\(mend)~1", "0.29.0")
+    _ = try kite.review("findings")
+    let (_, second) = try twoListsAtOnce(kite, theFirstWaitsUntil: "^done")
+    #expect(second.contains("Of 1 mended answer it is not known"), "\(second)")
+    #expect(second.contains("waited for OneGate's clone of "), "\(second)")
+    #expect(second.contains("no longer than the look has time"), "\(second)")
   }
 }

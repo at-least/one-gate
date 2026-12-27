@@ -6,7 +6,9 @@ let listsRaised = "--raised"
 /// `one-gate review findings --raised`: every point that the checkout's project raised, by library, the last one first, each
 /// open or as it was closed, with the commit and the version or with the reason. Nobody waits for it at a session's start, so the look for
 /// versions has the time of any question to an origin.
-func listRaised(of checkout: ReviewedCheckout, home: String, say: (Line) -> Void) throws {
+func listRaised(
+  of checkout: ReviewedCheckout, home: String, say: @escaping @Sendable (Line) -> Void
+) throws {
   let began = ContinuousClock.now
   let origin = try ReviewMachineFile(home: home).findingsOrigin()
   let (points, answers, from, clone) = try withFindings(at: origin, home: home, say: say) {
