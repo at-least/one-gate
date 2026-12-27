@@ -17,6 +17,13 @@ extension XcodeTestsRan {
 /// was printed, so all are. Each is laid out as Swift Testing prints an issue, so that `why` shows as many lines of it as of
 /// one that was printed.
 func failuresNotPrinted(_ recorded: [(test: String, text: String)], in output: String) -> String {
+  issuesNotPrinted(recorded, in: output).map(\.line).joined(separator: "\n")
+}
+
+/// Each of `recorded` that is not in `output`, with the line that tells of it, one for each line that is told.
+func issuesNotPrinted(
+  _ recorded: [(test: String, text: String)], in output: String
+) -> [(test: String, line: String)] {
   let recorded = recorded.map { (test: $0.test, text: $0.text, pieces: pieces(of: $0.text)) }
   var left = TextsNotPrinted(recorded.map(\.pieces))
   var issue: Set<Substring> = []
@@ -31,8 +38,8 @@ func failuresNotPrinted(_ recorded: [(test: String, text: String)], in output: S
   left.take(issue)
   var told: Set<String> = []
   return recorded.filter { left.holds($0.pieces) }
-    .map { "✘ Test \($0.test) recorded an issue: \($0.text)" }
-    .filter { told.insert($0).inserted }.joined(separator: "\n")
+    .map { (test: $0.test, line: "✘ Test \($0.test) recorded an issue: \($0.text)") }
+    .filter { told.insert($0.line).inserted }
 }
 
 /// `A.swift:6:24` of the line an issue begins with, where a record that names the place has it as a piece of its own.

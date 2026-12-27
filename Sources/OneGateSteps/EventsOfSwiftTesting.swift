@@ -395,26 +395,35 @@ func saidOfFailuresNotPrinted(
   in output: String, events stream: EventStreamOfARun, step: String
 ) -> String {
   var said: [String] = []
-  let told = failuresNotPrinted(stream.issues, in: output)
+  let told = issuesNotPrinted(stream.issues, in: output)
   if !told.isEmpty {
     said.append(
       "the tests below failed for what the run's event stream says, as swift test did not print all of these words:\n"
-        + why(told, of: "lines of the event stream"))
+        + why(told.map(\.line).joined(separator: "\n"), of: "lines of the event stream"))
   }
   let leftOut = stream.issuesLeftOut
   guard
     let amiss = stream.amiss
       ?? (leftOut > 0 ? "has \(leftOut) issues more than are held of one" : nil)
   else { return said.joined(separator: "\n") }
-  for test in testsWithIssuesNotPrinted(output)
-  where !stream.issues.contains(where: { stream.isPrinted($0.test, as: test.name) }) {
+  for test in testsWithIssuesNotPrinted(output) {
+    // those told above are words that swift test did not print and that are not lacking
+    let held = told.count { stream.isPrinted($0.test, as: test.name) }
+    let lacking = test.issues - test.printed - held
+    guard lacking > 0 else { continue }
     let alone =
       test.name.hasPrefix("\"")
       ? "\(filterOfARunByHand) and a part of its function's name, which stands below this one in its file"
       : "\(filterOfARunByHand) \(quotedForTheShell(test.name))"
+    let ofTheStream =
+      held == 0 ? "" : " and the lines of the event stream above hold those of \(held) more"
+    let what =
+      test.printed + held == 0
+      ? "swift test printed the words of 0: why it failed is not known"
+      : "the words of \(lacking) of them are lacking: swift test printed those of \(test.printed)\(ofTheStream)"
     said.append(
-      "the test \(test.name) failed with \(test.issues) \(test.issues == 1 ? "issue" : "issues"), and swift test printed the "
-        + "words of \(test.printed): why it failed is not known, as the run's event stream \(amiss): run it alone, by "
+      "the test \(test.name) failed with \(test.issues) \(test.issues == 1 ? "issue" : "issues"), and \(what)"
+        + "\(test.printed + held == 0 ? ", as" : ", and") the run's event stream \(amiss): run it alone, by "
         + "one-gate test --step \(quotedForTheShell(step)) \(alone)")
   }
   return said.joined(separator: "\n")

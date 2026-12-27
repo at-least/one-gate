@@ -270,6 +270,31 @@ func aCaseWhoseArgumentQuotesARecordLeavesTheEventStreamWhole(signs: Int) throws
   }
 }
 
+/// `swift test` printed one of its two, and the stream holds that one alone, or the other too.
+@Test func theIssuesOfATestWhoseWordsAreLackingAreCounted() throws {
+  let output = """
+    ✘ Test a() recorded an issue at Kites.swift:5:4: Issue recorded
+    ↳ one
+    ✘ Test a() failed after 0.001 seconds with 2 issues.
+    """
+  let one = try issue("a()", at: 5, ["Issue recorded", "one"])
+  let told = try said(output, [begun, one])
+  #expect(
+    told
+      == "the test a() failed with 2 issues, and the words of 1 of them are lacking: swift test printed those of 1, and "
+      + "the run's event stream ends before the run did: run it alone, by one-gate test --step 'server/unit' --filter 'a()'"
+  )
+  let both = try said(output, [begun, one, try issue("a()", at: 7, ["two"])])
+  #expect(both.hasSuffix("Kites.swift:7:4: two"), "\(both)")
+  // of three, with one more in the stream than was printed
+  let three = try said(
+    output.replacing("2 issues", with: "3 issues"), [begun, one, try issue("a()", at: 7, ["two"])])
+  #expect(
+    three.contains(
+      "the words of 1 of them are lacking: swift test printed those of 1 and the lines of the event stream above hold "
+        + "those of 1 more, and"), "\(three)")
+}
+
 #if os(Linux)
   /// In a process of its own, as the tests beside it hold memory too.
   @Test func anEventStreamIsNotHeldInMemory() async {
