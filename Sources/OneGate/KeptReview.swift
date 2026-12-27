@@ -9,11 +9,23 @@ private let beingWritten = ".writing"
 private let manifestName = "review.json"
 private let findingsName = "findings"
 
+/// The number of the form of a kept folder that is written and read, whatever version of OneGate does it: a machine gets a
+/// new version within hours, and what was kept before has to be sent all the same. Raised where the folder's form changes.
+private let formOfAKeptReview = 1
+
 /// What a review has to write on origin, kept on this machine until origin has it, so that one whose pushes did not get
 /// through is sent by `one-gate review send` and not made anew. It is a folder beside the reviews' answers, written whole and
 /// then named.
 struct KeptReview {
+  /// What of a manifest is read whatever its form.
+  private struct Header: Decodable {
+    var form: Int
+    /// The one that wrote it, for the words of a refusal alone.
+    var version: String
+  }
+
   private struct Manifest: Codable {
+    var form: Int
     var version: String
     var repository: String
     var reviewer: String
@@ -51,7 +63,8 @@ struct KeptReview {
     change: ChangeOfFindings, tell: String? = nil
   ) throws -> KeptReview {
     let manifest = Manifest(
-      version: oneGateVersion, repository: repository, reviewer: reviewer, commit: commit,
+      form: formOfAKeptReview, version: oneGateVersion, repository: repository, reviewer: reviewer,
+      commit: commit,
       lines: lines, findings: change.findings.map(\.id), proofs: change.proofs.map(\.to),
       message: change.message, tell: tell)
     let writing = folder + beingWritten
@@ -79,7 +92,7 @@ struct KeptReview {
     (self.folder, self.manifest) = (folder, manifest)
   }
 
-  /// The review kept in `folder`, refused where it is not one that this version of one-gate wrote: nothing of it is a
+  /// The review kept in `folder`, refused where its form is not the one that is read or it is not written as that is: nothing of it is a
   /// command, and no path of it leads outside the names of its findings.
   init(at folder: String) throws {
     func wrong(_ why: String) -> Refused {
@@ -87,15 +100,23 @@ struct KeptReview {
     }
     guard !folder.hasSuffix(beingWritten) else { throw wrong("it was never written whole") }
     let path = "\(folder)/\(manifestName)"
-    let manifest: Manifest
-    do {
-      manifest = try JSONDecoder().decode(Manifest.self, from: try bytes(ofFile: path))
-    } catch { throw wrong("\(path) cannot be read as one: \(error)") }
-    guard manifest.version == oneGateVersion else {
-      throw wrong(
-        "OneGate \(manifest.version) wrote it, and this is \(oneGateVersion): its files can be read there, under "
-          + "\(findingsName)/")
+    func decoded<Read: Decodable>(_ type: Read.Type, from data: Data) throws -> Read {
+      do { return try JSONDecoder().decode(type, from: data) } catch {
+        throw wrong("\(path) cannot be read as one: \(error)")
+      }
     }
+    let data: Data
+    do { data = try bytes(ofFile: path) } catch {
+      throw wrong("\(path) cannot be read as one: \(error)")
+    }
+    // before the rest, which another form may write otherwise
+    let header = try decoded(Header.self, from: data)
+    guard header.form == formOfAKeptReview else {
+      throw wrong(
+        "it is of the form \(header.form), and the form \(formOfAKeptReview) is read; OneGate \(header.version) wrote it, "
+          + "and its files can be read there, under \(findingsName)/")
+    }
+    let manifest = try decoded(Manifest.self, from: data)
     guard isAName(manifest.repository) else { throw wrong("its repository is no name") }
     guard manifest.commit.map(isAWholeHash) ?? manifest.lines.isEmpty else {
       throw wrong("its commit is no whole hash")

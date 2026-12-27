@@ -219,11 +219,27 @@ private func send(
       != KeptReview.folder(ofTheReviewAnsweredIn: answer))
 }
 
-/// A folder that another version wrote, that was not written as it is read, or that would lead outside its findings is
+/// What a machine kept is sent by the version that is installed there by then, as the folder's form is the same.
+@Test func aFolderThatAnotherVersionWroteInTheSameFormIsSent() throws {
+  try withAKeptReview { checkout, home, origin, kept in
+    let manifest = "\(kept)/review.json"
+    let text = try String(contentsOfFile: manifest, encoding: .utf8)
+    let older = text.replacing(/"version" : "[^"]*"/, with: "\"version\" : \"0.0.0\"")
+    try #require(older != text, "\(text)")
+    try #require(older.contains("\"form\" : 1,"), "\(text)")
+    try write(["review.json": older], in: kept)
+    _ = try send(kept, in: checkout, home: home)
+    let sent = try gitAnswer(["--git-dir", origin, "show", "main:kite/a-1.md"], in: checkout)
+    #expect(sent.contains("# A"))
+    #expect(!FileManager.default.fileExists(atPath: kept))
+  }
+}
+
+/// A folder of another form, that was not written as it is read, or that would lead outside its findings is
 /// refused, and nothing is written.
 @Test(
   arguments: [
-    ("\"version\" : \"", "\"version\" : \"0.0.0-", "wrote it, and this is "),
+    ("\"form\" : 1,", "\"form\" : 2,", "it is of the form 2, and the form 1 is read; OneGate "),
     ("\"kite\\/a-1\"", "\"kite\\/..\"", "is no finding's id of kite"),
     ("\"proofs\" : [", "\"proofs\" : [\"kite\\/a-1\\/..\\/x\"", "is no path of a proof"),
     ("\"commit\" : \"", "\"commit\" : \"--", "its commit is no whole hash"),
