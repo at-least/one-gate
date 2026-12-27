@@ -62,7 +62,12 @@ private func ran(
 }
 
 /// A log that cannot be deleted is an error, and no log kept unseen.
-@Test func anOldLogThatCannotBeDeletedIsAnError() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ))
+func anOldLogThatCannotBeDeletedIsAnError() throws {
   try inFolder { folder in
     let logs = "\(folder)/logs"
     try write(["old.txt": "1", "new.txt": "1"], in: logs)

@@ -1001,7 +1001,12 @@ func aFoldersNameHoldsNoSlashAndIsNeverEmpty(path: String, word: String) {
   }
 }
 
-@Test func aPartsFolderThatCannotBeRemovedFailsTheGateNamingIt() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ))
+func aPartsFolderThatCannotBeRemovedFailsTheGateNamingIt() throws {
   try inRepository(["a/x": "1"]) { folder in
     let asked = Asked()
     let part = Part("p") { (steps) throws(PartStopped) in

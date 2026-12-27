@@ -448,7 +448,12 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
 /// What is kept and cannot be deleted is said with the command that deletes it, which a shell reads as that one folder in a
 /// clone whose path has a space, and not as the folder named by the words before the space: one a killed gate left half
 /// made, and an older tree's.
-@Test func theCommandToDeleteWhatWasKeptNamesThatFolderAlone() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ))
+func theCommandToDeleteWhatWasKeptNamesThatFolderAlone() throws {
   try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
     let files = FileManager.default
     let beside = "\(folder)/../my"

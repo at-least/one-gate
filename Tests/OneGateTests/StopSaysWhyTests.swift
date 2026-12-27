@@ -545,7 +545,12 @@ private let swiftFormatsLinterIsNotAsked = Line.passed(
     + "linter: run one-gate format again once that is mended")
 
 /// The files before and after it are written and named, and it is whole and as it was.
-@Test func aFileThatCannotBeWrittenLeavesNoStopWrittenAndNotNamed() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ))
+func aFileThatCannotBeWrittenLeavesNoStopWrittenAndNotNamed() throws {
   let source = "precondition(a, \"x\")\n"
   try inRepository(["a/a.swift": source, "b/b.swift": source, "c/c.swift": source]) { folder in
     let files = FileManager.default

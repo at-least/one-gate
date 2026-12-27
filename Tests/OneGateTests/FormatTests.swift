@@ -171,6 +171,9 @@ struct FormatterStoodInFor: CustomTestStringConvertible, Sendable {
 /// read: what stands there stays, whether the copy was changed or not, and the run says which it was. The file beside it
 /// is laid out.
 @Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user"),
   arguments: FormatterStoodInFor.all,
   [
     ("echo late >>b.", "was changed while TOOL ran, and is left so: run one-gate format again"),
@@ -1073,10 +1076,14 @@ func aFormatterThatWouldChangeItsOwnLayoutIsTold(
 
 /// A Swift file that is gone, or that may not be read, as the run comes to read it. git, which is asked of its attributes
 /// once it is listed, takes it away then.
-@Test(arguments: [
-  ("rm -f", "b.swift was taken away before swift-format read it, so swift-format read none"),
-  ("chmod 0", "/b.swift was not read, as the system answered Permission denied: "),
-])
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user"),
+  arguments: [
+    ("rm -f", "b.swift was taken away before swift-format read it, so swift-format read none"),
+    ("chmod 0", "/b.swift was not read, as the system answered Permission denied: "),
+  ])
 func aSwiftFileThatIsNotReadLeavesTheOtherLanguagesLaidOut(command: String, says: String) throws {
   let git = """
     PATH=${PATH#*:} git "$@" || exit
@@ -1098,7 +1105,11 @@ func aSwiftFileThatIsNotReadLeavesTheOtherLanguagesLaidOut(command: String, says
 
 /// Its first line may name a shell or Python, and one that is not asked for its layout is told once the others have theirs. The
 /// lists of the shell scripts and of the Python files both ask it.
-@Test func aScriptWhoseFirstLineIsNotReadIsToldOnceAndTheOthersAreLaidOut() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user"))
+func aScriptWhoseFirstLineIsNotReadIsToldOnceAndTheOthersAreLaidOut() throws {
   let git = """
     PATH=${PATH#*:} git "$@" || exit
     case "$*" in *check-attr*) chmod 0 "$repository/run" ;; esac

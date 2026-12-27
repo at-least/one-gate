@@ -100,7 +100,12 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   }
 }
 
-@Test func aFolderThatCannotBeRemovedIsRefused() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ))
+func aFolderThatCannotBeRemovedIsRefused() throws {
   var kept = ""
   #expect {
     try inFolder { folder in

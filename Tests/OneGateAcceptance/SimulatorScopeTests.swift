@@ -839,7 +839,11 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   #expect(ran.left == ["one-gate-a-b-5\n"])
 }
 
-@Test func aFolderOfHoldsThatCannotBeReadIsSaidAndHindersNoRun() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user"))
+func aFolderOfHoldsThatCannotBeReadIsSaidAndHindersNoRun() throws {
   let ran = try onTheStandIn([
     "sh", "-c", "chmod 0700 \"${PATH%%:*}/holds\"; echo worked", "{udid}",
   ]) { state in

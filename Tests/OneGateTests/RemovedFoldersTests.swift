@@ -149,7 +149,12 @@ func aFolderWithNoRightsIsNamedWhereTheyAreNotGivenBack() throws {
 
 /// More that stays than one reading takes, each of it by its mark and so of no refusal, stands among what may go and what
 /// may not: all of the one goes, and all of the other is told of.
-@Test func whatStaysInAFolderKeepsNothingBesideItFromBeingLookedAt() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ))
+func whatStaysInAFolderKeepsNothingBesideItFromBeingLookedAt() throws {
   try inFolder { folder in
     let removed = "\(folder)/removed"
     try FileManager.default.createDirectory(atPath: removed, withIntermediateDirectories: true)
@@ -193,7 +198,12 @@ private func fill(_ folder: String, with count: Int) throws {
 /// Each name is read once where all goes and where all stays, and twice at the most where some of each are: read anew for
 /// each so many, a folder of a million names would be read a hundred times. A file system that passes over names while
 /// others are removed has them read again, so all that goes may be read twice too.
-@Test func theNamesOfAFolderAreReadOnceOrTwiceHoweverManyThereAre() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ))
+func theNamesOfAFolderAreReadOnceOrTwiceHoweverManyThereAre() throws {
   try inFolder { folder in
     let count = 40_000
     func namesRead(removing removed: String) throws -> Int {
@@ -223,7 +233,12 @@ private func fill(_ folder: String, with count: Int) throws {
 
 /// As a file system passes over a name that was there, so a name may come that no reading has met: it is looked at, though
 /// something else stays, and what stays is told once.
-@Test func aNameThatComesAsAFolderIsRemovedIsLookedAtBesideWhatStays() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ))
+func aNameThatComesAsAFolderIsRemovedIsLookedAtBesideWhatStays() throws {
   try inFolder { folder in
     let removed = "\(folder)/removed"
     try write(["locked/a": "a", "goes": ""], in: removed)
@@ -379,7 +394,12 @@ func aFolderThatOpensAndIsNotListedKeepsNoDescriptor() async {
 
 /// The command for the whole folder would take with root's rights what a line told its reader to look into, and what is
 /// mounted there. Here a folder that lacks rights stands for one of root's, beside which one is kept.
-@Test func whatIsKeptBesideWhatCannotGoIsNamedAndNoCommandTakesIt() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ))
+func whatIsKeptBesideWhatCannotGoIsNamedAndNoCommandTakesIt() throws {
   try inFolder { folder in
     let run = "\(folder)/run"
     try write(["inner/told/output": "said", "locked/a": "a"], in: run)

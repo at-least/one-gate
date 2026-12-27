@@ -232,18 +232,22 @@ import Testing
 
   /// The end at the bound is told whatever fails after it, and the points are kept: where what the reviewer printed cannot be
   /// read back, where the folder that held it cannot be removed, and where its answer cannot be kept.
-  @Test(arguments: [
-    ("rm \"$printed\"", "nothing that it printed is kept, as "),
-    ("chmod 0 \"$printed\"", "but what it printed cannot be read from "),
-    (
-      "mkdir -p \"${printed%/*}/locked/inside\"; chmod 0 \"${printed%/*}/locked\"",
-      "cannot be removed: "
-    ),
-    (
-      ": >\"$home/.cache/one-gate/reviews/kite\"",
-      "Left out of what it had written: what the reviewer said, "
-    ),
-  ])
+  @Test(
+    .enabled(
+      if: geteuid() != 0,
+      "root may read a file whatever its rights, so none is refused: run this test as another user"),
+    arguments: [
+      ("rm \"$printed\"", "nothing that it printed is kept, as "),
+      ("chmod 0 \"$printed\"", "but what it printed cannot be read from "),
+      (
+        "mkdir -p \"${printed%/*}/locked/inside\"; chmod 0 \"${printed%/*}/locked\"",
+        "cannot be removed: "
+      ),
+      (
+        ": >\"$home/.cache/one-gate/reviews/kite\"",
+        "Left out of what it had written: what the reviewer said, "
+      ),
+    ])
   func anEndAtTheBoundIsToldWhateverFailsAfterIt(fails: String, said: String) throws {
     try withRangesBegun(notReviewing: []) { reviewed, _ in
       let commits = try reviewed.pushed(commits: 2)
@@ -304,7 +308,12 @@ import Testing
   }
 
   /// A folder of proofs that cannot be read takes no point with it: it is named as left out.
-  @Test func aFolderOfProofsThatCannotBeReadLosesNoPoint() throws {
+  @Test(
+    .enabled(
+      if: geteuid() != 0,
+      "root may read a file whatever its rights, so none is refused: run this test as another user")
+  )
+  func aFolderOfProofsThatCannotBeReadLosesNoPoint() throws {
     try withRangesBegun(notReviewing: []) { reviewed, _ in
       let commits = try reviewed.pushed(commits: 2)
       let (end, text) = try reviewed.rangeWithTheBound(

@@ -127,16 +127,22 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
   /// The sandbox's unit may run on once its systemd-run has ended, and writes until it is stopped, here in the moment of its
   /// stop. That is before either stream is looked at, so what it wrote is read with the rest, and is held to the bound; and
   /// it is stopped once, however the call ends.
-  @Test(arguments: [
-    ("echo 'Points raised: 3'", "echo 'Points raised: 1'", "ended: points(3)\n"),
-    (
-      "head -c 16777217 /dev/zero", "echo 'Points raised: 1'",
-      "ended: failed(\"it ended with exit status 0 and wrote more on standard output than the 16777216 bytes that are read, "
-    ),
-    // a stream that cannot be read back, and a signal
-    ("chmod 0 \"$stream\"", "echo 'Points raised: 1'", "but what it printed cannot be read from "),
-    ("true", "kill -TERM $PPID; sleep 900", "gate: ended by SIGTERM"),
-  ])
+  @Test(
+    .enabled(
+      if: geteuid() != 0,
+      "root may read a file whatever its rights, so none is refused: run this test as another user"),
+    arguments: [
+      ("echo 'Points raised: 3'", "echo 'Points raised: 1'", "ended: points(3)\n"),
+      (
+        "head -c 16777217 /dev/zero", "echo 'Points raised: 1'",
+        "ended: failed(\"it ended with exit status 0 and wrote more on standard output than the 16777216 bytes that are read, "
+      ),
+      // a stream that cannot be read back, and a signal
+      (
+        "chmod 0 \"$stream\"", "echo 'Points raised: 1'", "but what it printed cannot be read from "
+      ),
+      ("true", "kill -TERM $PPID; sleep 900", "gate: ended by SIGTERM"),
+    ])
   func aReviewersUnitIsStoppedOnceBeforeItsStreamsAreLookedAt(
     asItStops: String, reviewer: String, said: String
   ) throws {
@@ -661,7 +667,12 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
 
   /// A folder of proofs that cannot be read is named by the system in its error, which goes into the failed finding: it is
   /// pushed without the value where the reviewer gave the folder that name.
-  @Test func aGivenValueInTheSystemsErrorIsPushedNowhere() throws {
+  @Test(
+    .enabled(
+      if: geteuid() != 0,
+      "root may read a file whatever its rights, so none is refused: run this test as another user")
+  )
+  func aGivenValueInTheSystemsErrorIsPushedNowhere() throws {
     try withWhatWaits(for: "range") { reviewed in
       let ran = try reviewed.run(
         """

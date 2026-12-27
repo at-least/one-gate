@@ -223,7 +223,12 @@ import Testing
   }
 
   /// A folder of proofs that cannot be read takes no point with it, and is no fault of what the turn says that it read.
-  @Test func aFolderOfATurnsProofsThatCannotBeReadLosesNoPoint() throws {
+  @Test(
+    .enabled(
+      if: geteuid() != 0,
+      "root may read a file whatever its rights, so none is refused: run this test as another user")
+  )
+  func aFolderOfATurnsProofsThatCannotBeReadLosesNoPoint() throws {
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
       let (opened, _) = try reviewed.opened()
       let (end, text) = try reviewed.review(

@@ -329,7 +329,12 @@ private func root(of folder: String) throws -> String {
 
 /// The description says that the repository has not moved, so it is renamed once all else is written: by then the next run
 /// has found what this one left.
-@Test func aMoveThatStoppedMidwayIsFinishedByTheNext() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ))
+func aMoveThatStoppedMidwayIsFinishedByTheNext() throws {
   let whole = try inARepositoryToMove { folder in
     #expect(try oneGate("format", in: folder).end == .exited(0))
     return try tree(of: folder)

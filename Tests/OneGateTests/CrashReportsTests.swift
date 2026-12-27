@@ -156,7 +156,11 @@ private func program(kind: UInt32, of processor: UInt32 = 0x0100_000c) -> [UInt8
 
 /// One that macOS put away between the look at the folder and the look at it is none; one whose date is not told is not
 /// taken for that, as the crash it tells of would be missed.
-@Test func aCrashReportWhoseDateIsNotReadEndsTheLook() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user"))
+func aCrashReportWhoseDateIsNotReadEndsTheLook() throws {
   try inFolder { folder in
     try write(["reports/a.ips": "{}"], in: folder)
     let reports = "\(folder)/reports"

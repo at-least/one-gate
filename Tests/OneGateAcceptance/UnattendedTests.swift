@@ -531,13 +531,18 @@ private func refuseEachPush(to origin: String) throws {
 
 /// The words `All it printed: ` are not to change by themselves: a program that starts gates (fleet, for one) finds the
 /// files with the whole output by the last line that begins with them, at every end of a run that has files.
-@Test(arguments: [
-  (script: "true", isNoteTaken: true, status: 0, files: 1), ("true", false, 75, 1),
-  ("exit 1", true, 1, 2), ("[ -e ../again ] && exit 0; touch ../again; exit 1", true, 76, 2),
-  ("kill -KILL $PPID; sleep 5", true, 78, 2),
-  // the second run's file cannot be made
-  ("chmod 555 \"$HOME\"/.cache/one-gate/unattended; exit 1", true, 77, 1),
-])
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ),
+  arguments: [
+    (script: "true", isNoteTaken: true, status: 0, files: 1), ("true", false, 75, 1),
+    ("exit 1", true, 1, 2), ("[ -e ../again ] && exit 0; touch ../again; exit 1", true, 76, 2),
+    ("kill -KILL $PPID; sleep 5", true, 78, 2),
+    // the second run's file cannot be made
+    ("chmod 555 \"$HOME\"/.cache/one-gate/unattended; exit 1", true, 77, 1),
+  ])
 func theFilesOfAnUnattendedRunAreALineThatBeginsWithAllItPrintedAtEachEnd(
   of run: (script: String, isNoteTaken: Bool, status: Int32, files: Int)
 ) throws {
@@ -861,7 +866,12 @@ func aSecondTryThatFindsAnotherRunsPassSaysThatNothingRanOnceMore(afterACheck: B
 
 /// One step fails by chance and another leaves a folder that cannot be removed, each time, though it passes itself: the
 /// second try is of every step, as one of the step that failed would skip the other.
-@Test func aFolderLeftBesideAStepThatFailedByChanceIsMetOnceMore() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ))
+func aFolderLeftBesideAStepThatFailedByChanceIsMetOnceMore() throws {
   let gate = describedGate(
     describedStep("flaky", "[ -e ../again ] || { touch ../again; exit 1; }"),
     describedStep("leaves", "mkdir -p {folder}/locked/inside && chmod 555 {folder}/locked"))
@@ -1276,7 +1286,12 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   }
 }
 
-@Test func aFolderAStepLeftThatCannotBeRemovedIsNotedAsTheCommitsFailure() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+  ))
+func aFolderAStepLeftThatCannotBeRemovedIsNotedAsTheCommitsFailure() throws {
   try withAGate("mkdir -p {folder}/locked/inside && chmod 555 {folder}/locked") { sent in
     let ran = try sent.unattended()
     try run(
@@ -1672,7 +1687,12 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   }
 
   /// Here too the gate in the container ends with 0 and records no pass, by no fault of the commit's.
-  @Test func aPassThatCannotBeRecordedIsNotTheCommitsFailure() throws {
+  @Test(
+    .enabled(
+      if: geteuid() != 0,
+      "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+    ))
+  func aPassThatCannotBeRecordedIsNotTheCommitsFailure() throws {
     let script = "chmod 444 .git/gate-records/$(git rev-parse HEAD^{tree})"
     try withAGate(script, files: ofAnImage) { sent in
       let ran = try sent.unattendedInAContainer()
@@ -1814,7 +1834,11 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
 }
 
 /// Told as one of a run that printed nothing, it would hide why nobody can read what the run said.
-@Test func anOutputThatCannotBeReadIsToldAsThatWithItsPathAndTheError() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user"))
+func anOutputThatCannotBeReadIsToldAsThatWithItsPathAndTheError() throws {
   try withAGate("chmod 000 \"$HOME\"/.cache/one-gate/unattended/*.txt; exit 1") { sent in
     let ran = try sent.unattended()
     #expect(ran.end == .exited(1), "\(ran.text)")
@@ -1866,7 +1890,12 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
 #if os(Linux)
   /// What tells of the end asks more of the checkout, once the gate has ended: here the container's file cannot be read
   /// since origin refused the note.
-  @Test func aRunWhoseEndCannotBeToldWholeEndsWithItsStatusAndSaysWhatItCameTo() throws {
+  @Test(
+    .enabled(
+      if: geteuid() != 0,
+      "root may read a file whatever its rights, so none is refused: run this test as another user")
+  )
+  func aRunWhoseEndCannotBeToldWholeEndsWithItsStatusAndSaysWhatItCameTo() throws {
     let files = ["one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n"]
     try withAGate("true", files: files) { sent in
       try refuseEachPush(to: sent.origin)

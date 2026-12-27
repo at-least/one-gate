@@ -471,7 +471,11 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
   /// The library leaves the folder that a program printed into where it cannot remove it, and tells how it is read. What the
   /// failure names is there after the run and after the next, and nothing beside it is.
   /// The path of the machine's temporary folder may hold a blank and a `'`.
-  @Test(arguments: ["tmpdir", "tmp dir", "one's tmp"])
+  @Test(
+    .enabled(
+      if: geteuid() != 0,
+      "root writes in a folder whatever its rights, so nothing there is refused: run this test as another user"
+    ), arguments: ["tmpdir", "tmp dir", "one's tmp"])
   func theFolderThatAFailureNamesStaysPastTheRunsEnd(name: String) throws {
     let step = describedStep(
       "hides", #"mkdir "$TMPDIR/left"; chmod 500 "$(dirname "$(readlink /proc/$$/fd/1)")""#)
