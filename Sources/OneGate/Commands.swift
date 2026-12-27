@@ -50,7 +50,7 @@ package let subcommands: [Subcommand] = [
   Subcommand(
     "review",
     usages: [
-      "findings [\(listsNotReviewed)|\(listsNotTakenUp)] [--newest <n>]",
+      "findings [\(listsNotReviewed)|\(listsNotTakenUp)] [--newest <n>]", "findings \(listsRaised)",
       usageOfRaise, "close <id> [<id>…] mended <commit>",
       "close <id> [<id>…] no-fault \"<why>\"", "close <id> [<id>…] not-taken-up \"<why>\"",
       "plan <commit> [\(byAReviewer) <name>]", "range [\(byAReviewer) <name>]", "send <folder>",

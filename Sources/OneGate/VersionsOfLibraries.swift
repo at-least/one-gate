@@ -190,10 +190,15 @@ struct AnswersWithTheirVersions {
     }
     if !unknown.isEmpty {
       let count = unknown.reduce(0) { $0 + $1.count }
+      let longer =
+        bound < networkBound
+        ? " (one-gate review findings \(listsRaised) takes up to \(networkBound.components.seconds)s)"
+        : ""
+      let whys = unknown.map { "\(onOneLineWithoutKeys($0.why)) (\($0.count))" }
       said.append(
-        "Of \(count) mended answer\(count == 1 ? "" : "s") it is not known whether a version holds the commit, which each list "
-          + "looks for within \(bound.components.seconds)s: "
-          + unknown.map { "\(onOneLineWithoutKeys($0.why)) (\($0.count))" }.joined(separator: "; "))
+        "Of \(count) mended answer\(count == 1 ? "" : "s") it is not known whether a version holds the commit, which was "
+          + "looked for within \(bound.components.seconds)s\(longer): \(whys.joined(separator: "; "))"
+      )
     }
     do {
       try keep(written, at: origin, home: home, atMost: max(.zero, end - .now), say: say)

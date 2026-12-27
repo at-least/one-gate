@@ -31,7 +31,7 @@ private struct FindingsAsked {
     let ways =
       "run one-gate review findings for every open finding, with \(listsNotReviewed) after it for those that lie in paths "
       + "that are not reviewed or \(listsNotTakenUp) for those closed as not taken up, and with --newest <n> last for the "
-      + "newest n of them"
+      + "newest n of them; \(listsRaised) alone lists what this project raised of other repositories"
     var words = words[...]
     which =
       switch words.first {
@@ -206,8 +206,8 @@ func listFindings(
           : "\(([counted(ofReviews.count, "open ")] + apart.dropLast()).joined(separator: ", ")) and \(apart.last ?? ""), of "
             + checkout.name,
         "handle them before new work\(ofUsers.isEmpty ? "" : ", those of its users first, who wait for an answer"). Each is "
-          + "the file \(clone)/<id>.md, which holds the point, its proofs and how to handle it. Close each by \(closingCommands("<id>")); several of one outcome take one call, their ids side by "
-          + "side."
+          + "the file \(clone)/<id>.md, which holds the point, its proofs and how to handle it. Close each by "
+          + "\(closingCommands("<id>")); several of one outcome take one call, their ids side by side."
           + (answers.isEmpty
             ? ""
             : " An answer is closed by the same words, and its file says what each of them means there."),

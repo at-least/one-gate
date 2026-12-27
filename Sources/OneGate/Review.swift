@@ -147,6 +147,8 @@ package func review(
 ) throws {
   let usage = usage(of: "review")
   switch words.first {
+  case "findings" where Array(words.dropFirst()) == [listsRaised]:
+    try listRaised(of: ReviewedCheckout(holding: folder), home: home, say: say)
   case "findings":
     try listFindings(
       Array(words.dropFirst()), of: ReviewedCheckout(holding: folder), home: home, say: say)
