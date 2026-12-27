@@ -209,9 +209,10 @@ below).
   list, before the points of its reviews, with the outcome, the commit or the reason, and the project's own places. The work
   it tells of is that project's, which closes it by the same three words: `mended <commit>`, the commit that took the
   workaround away, `no-fault "<why>"`, nothing was to be taken away, or `not-taken-up "<why>"`, the workaround stays. A point
-  that is closed anew as another outcome has its answers written anew, open again. A project that finds an answer wrong
+  that is closed anew as another outcome has its answers written anew, open again, each keeping what its project closed it with
+  before, but for one of a point that was raised again, which stays closed, as the point goes on as the new one. A project that finds an answer wrong
   raises the point again by `one-gate review raise <library> "<title>" --again <id of the old point> < <file>`: the new point
-  names the old one and what was answered to it, and the same commit closes the answer.
+  names the old one and what was answered to it, and the same commit closes the answer. A point is raised again once.
   An answer with a commit is work once a version holds it. While the list is made the library's origin is asked for the lowest
   tag of the form 1.2.3 or v1.2.3 that does, by a clone with no files in `~/.cache/one-gate/libraries`, and the version is
   written into the answer. One that is in no version yet is counted and not listed, and one of a library with no

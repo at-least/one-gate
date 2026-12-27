@@ -178,3 +178,100 @@ import Testing
     #expect(answer.contains("\noutcome: raised-again \(again)\n"), "\(answer)")
   }
 }
+
+/// Each closing that its project made stays in the text, with its time and its words, however often the point is closed anew.
+@Test func anAnswerWrittenAnewKeepsEachClosingThatItsProjectMade() throws {
+  try besideALibrary { kite in
+    let id = try kite.raised("heron", "It hangs")
+    let heron = try kite.repository("heron")
+    #expect(try heron.review("close", id, "no-fault", "a frame has a byte").end == .exited(0))
+    let answer = try #require(try kite.ids(of: "kite", "answer").first)
+    #expect(try kite.review("close", answer, "not-taken-up", "it stays").end == .exited(0))
+    let first = try #require(
+      try kite.written(answer).firstMatch(
+        of: #/\n## Closed at [^\n]+\n\nThe workaround stays: it stays/#)
+    )
+    .output
+    let mend = try heron.pushed(["Sources/Wire.swift": "mended\n"], "An empty frame is read")
+    #expect(try heron.review("close", id, "mended", mend).end == .exited(0))
+    var file = try kite.written(answer)
+    #expect(file.contains("\nstate: open\n"), "\(file)")
+    #expect(!file.contains("\nclosed: "), "\(file)")
+    #expect(file.contains(first), "\(file)")
+    #expect(try kite.review("close", answer, "no-fault", "it is gone").end == .exited(0))
+    #expect(try heron.review("close", id, "not-taken-up", "heron stands still").end == .exited(0))
+    file = try kite.written(answer)
+    #expect(file.contains(first), "\(file)")
+    #expect(file.contains("\n\nNothing was to be taken away: it is gone"), "\(file)")
+    #expect(file.components(separatedBy: "\n## Closed at ").count == 3, "\(file)")
+    #expect(file.components(separatedBy: "## How to handle it").count == 2, "\(file)")
+  }
+}
+
+/// The project closed its answer on another machine while the library was closing the point anew.
+@Test func aClosingOfAnAnswerThatCameByAPushBetweenIsKept() throws {
+  try besideALibrary { kite in
+    let id = try kite.raised("heron", "It hangs")
+    let heron = try kite.repository("heron")
+    #expect(try heron.review("close", id, "no-fault", "a frame has a byte").end == .exited(0))
+    let answer = try #require(try kite.ids(of: "kite", "answer").first)
+    let closed =
+      try kite.written(answer).replacing(
+        "state: open",
+        with: "state: closed\noutcome: not-taken-up\nclosed: 2026-12-21T10:00:00+0800")
+      + "\n\n## Closed at 2026-12-21T10:00:00+0800\n\nThe workaround stays: by a push between\n"
+    try write(["closed.md": closed], in: kite.home)
+    try heron.others(
+      before: .findings,
+      [kite.anotherClone("cp \"\(kite.home)/closed.md\" \(answer).md", as: "closed")])
+    let (end, text) = try heron.review("close", id, "not-taken-up", "heron stands still")
+    #expect(end == .exited(0), "\(text)")
+    #expect(text.contains("came first, so what is written there is worked out anew"), "\(text)")
+    let file = try kite.written(answer)
+    #expect(file.contains("\nstate: open\n"), "\(file)")
+    #expect(
+      file.contains(
+        "\n\n## Closed at 2026-12-21T10:00:00+0800\n\nThe workaround stays: by a push between"),
+      "\(file)")
+  }
+}
+
+/// What was raised again goes on in the new point: the answer to the old one stays closed, and the old one is not raised a
+/// second time.
+@Test func anAnswerThatWasRaisedAgainIsNotWrittenAnew() throws {
+  try besideALibrary { kite in
+    let id = try kite.raised("heron", "It hangs")
+    let heron = try kite.repository("heron")
+    #expect(try heron.review("close", id, "no-fault", "a frame has a byte").end == .exited(0))
+    let answer = try #require(try kite.ids(of: "kite", "answer").first)
+    let again = try kite.raised("heron", "It hangs still", "--again", id)
+    let before = try kite.written(answer)
+    let (end, text) = try heron.review("close", id, "not-taken-up", "heron stands still")
+    #expect(end == .exited(0), "\(text)")
+    #expect(try kite.written(answer) == before)
+    #expect(try kite.ids(of: "kite", "answer") == [answer])
+    #expect(
+      text.contains(
+        "\(answer) was not written anew, as its project raised \(id) again: the point goes on as \(again)"
+      ),
+      "\(text)")
+    let twice = try kite.raise("heron", "It hangs still", "--again", id)
+    #expect(twice.end == .exited(1), "\(twice.text)")
+    #expect(twice.text.contains("\(id) was raised-again \(again) already"), "\(twice.text)")
+  }
+}
+
+/// An answer that its project had closed takes no mark of being raised again, and the new point says it.
+@Test func aPointIsRaisedAgainOnceThoughItsAnswerWasClosedBefore() throws {
+  try besideALibrary { kite in
+    let id = try kite.raised("heron", "It hangs")
+    let heron = try kite.repository("heron")
+    #expect(try heron.review("close", id, "no-fault", "a frame has a byte").end == .exited(0))
+    let answer = try #require(try kite.ids(of: "kite", "answer").first)
+    #expect(try kite.review("close", answer, "not-taken-up", "it stays").end == .exited(0))
+    let again = try kite.raised("heron", "It hangs still", "--again", id)
+    let twice = try kite.raise("heron", "It hangs still", "--again", id)
+    #expect(twice.end == .exited(1), "\(twice.text)")
+    #expect(twice.text.contains("\(id) was raised-again \(again) already"), "\(twice.text)")
+  }
+}

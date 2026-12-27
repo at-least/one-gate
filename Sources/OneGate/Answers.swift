@@ -130,6 +130,28 @@ func withoutAPassword(_ address: String) -> String {
   }
 }
 
+/// What closing a point writes for those who raised it.
+struct AnswersOfAClosing {
+  var written: [Finding] = []
+  /// What is said of each answer that is left as it is.
+  var left: [String] = []
+}
+
+extension Finding {
+  /// What stands after the own words of an answer: each closing that its project made of it, with its time and its words.
+  fileprivate var closingsOfAnAnswer: String {
+    let text = textWithItsLastClosingDated
+    let own =
+      text.range(of: "- Close it: \(closingCommandsOfAnAnswer(id)).")?.upperBound ?? text.startIndex
+    guard let first = text.range(of: "\n\n## Closed at ", range: own..<text.endIndex) else {
+      return ""
+    }
+    // the version is the closing's before, which this one looks for anew
+    return String(text[first.lowerBound...])
+      .replacing(/\n\n## Its version\n\nThe fault is [^\n]*/, with: "")
+  }
+}
+
 extension FindingsClone {
   /// The answer that `project` has to the point `id`, open or closed.
   func answerGiven(to id: String, of project: String) throws -> Finding? {
@@ -137,20 +159,35 @@ extension FindingsClone {
   }
 
   /// What each project that raised `point` is told, as the library, whose origin is at `address`, closes it as `closing`: one that was
-  /// told of an earlier closing has that answer written anew, open again. An id that is taken here is added to `taken`.
+  /// told of an earlier closing has that answer written anew, open again, with each closing of its own still in it. One whose
+  /// answer was closed as it raised the point again is told nothing, as the point goes on as that one. An id that is taken
+  /// here is added to `taken`.
   func answers(
     to point: Finding, closedAs closing: Closing, by library: String, at address: String,
     _ time: String, besides taken: inout Set<String>
-  ) throws -> [Finding] {
-    try point.raisers.map { raiser in
+  ) throws -> AnswersOfAClosing {
+    var answers = AnswersOfAClosing()
+    for raiser in point.raisers {
+      let before = try answerGiven(to: point.id, of: raiser.name)
+      if let before, !before.isOpen, let outcome = before["outcome"],
+        outcome.hasPrefix(raisedAgainOutcome)
+      {
+        answers.left.append(
+          "\(before.id) was not written anew, as its project raised \(point.id) again: the point goes on as "
+            + "\(outcome.dropFirst(raisedAgainOutcome.count))")
+        continue
+      }
       let id =
-        try answerGiven(to: point.id, of: raiser.name)?.id
+        try before?.id
         ?? freeId("\(raiser.name)/\(kindOfAnAnswer)-\(library)", besides: taken)
       taken.insert(id)
-      return try AnswerToAPoint(
+      let anew = try AnswerToAPoint(
         point: point.id, outcome: closing.outcome, library: library, address: address,
         around: raiser.around
       ).finding(id, to: raiser, title: point.title, closedAs: closing, at: time)
+      let closings = before?.closingsOfAnAnswer ?? ""
+      answers.written.append(anew.adding([], changing: { $0 + closings }))
     }
+    return answers
   }
 }

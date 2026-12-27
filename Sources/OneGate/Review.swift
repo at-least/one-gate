@@ -70,16 +70,28 @@ package struct Finding: Equatable, Sendable {
       header.filter { !$0.hasPrefix("outcome:") && !$0.hasPrefix("closed:") }.map {
         $0.hasPrefix("state:") ? "state: closed" : $0
       } + ["outcome: \(closing.outcome)", "closed: \(time)"]
-    if let before = self["closed"], !text.contains("\n\n## Closed at \(before)\n"),
-      let heading = text.range(of: "\n\n## Closed\n", options: .backwards)
-    {
-      // an older OneGate wrote the time in the header alone, where this closing's takes its place
-      closed.text.replaceSubrange(heading, with: "\n\n## Closed at \(before)\n")
-    }
+    closed.text = textWithItsLastClosingDated
     closed.text += "\n\n## Closed at \(time)\n\n\(withoutKeys(closing.words(of: self["kind"])))"
     return closed
   }
 }
+
+extension Finding {
+  /// The text with the time at its last closing's heading, which an older OneGate wrote in the header alone, where the next
+  /// closing's takes its place.
+  var textWithItsLastClosingDated: String {
+    var dated = text
+    if let before = self["closed"], !dated.contains("\n\n## Closed at \(before)\n"),
+      let heading = dated.range(of: "\n\n## Closed\n", options: .backwards)
+    {
+      dated.replaceSubrange(heading, with: "\n\n## Closed at \(before)\n")
+    }
+    return dated
+  }
+}
+
+/// What the outcome of an answer begins with that was closed as its project raised the point again, before the new point's id.
+let raisedAgainOutcome = "raised-again "
 
 /// The outcome of a finding that nobody weighed.
 let notTakenUp = "not-taken-up"
@@ -105,7 +117,7 @@ package enum Closing: Equatable, Sendable {
     case .noFault: "no-fault"
     case .notTakenUp: OneGate.notTakenUp
     case .reviewed(let range): "reviewed \(range)"
-    case .raisedAgain(let id): "raised-again \(id)"
+    case .raisedAgain(let id): "\(raisedAgainOutcome)\(id)"
     }
   }
 
@@ -221,6 +233,7 @@ private func close(
     var begin: WhereRangesBegin?
     var said: [String] = []
     var answered: [String] = []
+    var left: [String] = []
     /// The notes as they are now, beside what is asked for: a look that fails closes that all the same, and says so.
     func lookAtTheNotes() throws -> Bool {
       do {
@@ -244,6 +257,7 @@ private func close(
       var closed: [Finding] = []
       var wrongNow = wrong
       var answers: [Finding] = []
+      left = []
       var taken: Set<String> = []
       let time = timestamp()
       for id in ids {
@@ -254,8 +268,10 @@ private func close(
               1
           }
           closed.append(finding.closed(closing, at: time))
-          answers += try standing.answers(
+          let told = try standing.answers(
             to: finding, closedAs: closing, by: checkout.name, at: address, time, besides: &taken)
+          answers += told.written
+          left += told.left
         } catch let refused as Refused {
           try refuseIfInterrupted()
           wrongNow.append(refused.description)
@@ -283,6 +299,7 @@ private func close(
           "one-gate review: who raised it is answered in the same commit, in its own list: \(answered.joined(separator: ", "))"
         ))
     }
+    for line in left { say(.passed("one-gate review: \(line)")) }
     let anew =
       before.isEmpty
       ? ""

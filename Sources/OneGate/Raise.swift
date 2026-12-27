@@ -408,10 +408,14 @@ extension FindingsClone {
         "nothing raised: \(id) is open still, so nothing was answered to it yet: wait for the answer, which comes into the "
           + "list of \(raiser)")
     }
-    let answer = try answerGiven(to: id, of: raiser)
-    if let again = answer?["outcome"], again.hasPrefix("raised-again ") {
-      throw Refused("nothing raised: \(id) was \(again) already: \(new)")
+    // by the point that names it, as an answer that its project had closed takes no mark of it
+    let again = try of(idOfAFinding(id).repository, named: kindOfFeedback).first { other in
+      other["again"] == id && other.raisers.contains { $0.name == raiser }
     }
+    if let again {
+      throw Refused("nothing raised: \(id) was \(raisedAgainOutcome)\(again.id) already: \(new)")
+    }
+    let answer = try answerGiven(to: id, of: raiser)
     return (point, answer?.isOpen == true ? answer : nil)
   }
 
