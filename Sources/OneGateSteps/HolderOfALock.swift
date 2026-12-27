@@ -34,6 +34,8 @@ struct HolderOfALock: Codable, Equatable, Sendable {
   let process: Int32
   /// The set of numbers that `process` is one of (`numbersOfProcesses`).
   let numbers: String
+  /// Why `numbers` is `numbersNotKnown`, nil where it is not.
+  var whyNumbersAreNotKnown: String? = nil
   /// The one it is in, each key in its path told by its kind too.
   let folder: String
   /// When it took the lock.
@@ -41,25 +43,36 @@ struct HolderOfALock: Codable, Equatable, Sendable {
   let work: Work?
 
   /// This process, which took the lock at `since`.
-  static func thisProcess(since: Date, work: Work?) -> HolderOfALock {
+  static func thisProcess(since: Date, work: Work?, numbersToldIn proc: String = "/proc")
+    -> HolderOfALock
+  {
     let (command, leavesOut) = cutWithoutKeys(
       onOneLineWithoutKeys(typedInAShell(wordsOfTheGate)),
       to: .firstCharacters(charactersOfAHoldersCommand))
+    let numbers: String
+    var why: String?
+    do throws(NotRead) { numbers = try numbersOfProcesses(toldIn: proc) } catch {
+      (numbers, why) = (numbersNotKnown, "as the system answered \(error.why) of \(error.path)")
+    }
     return HolderOfALock(
-      command: leavesOut ? "\(command) …" : command, process: getpid(),
-      numbers: (try? numbersOfProcesses()) ?? numbersNotKnown,
+      command: leavesOut ? "\(command) …" : command, process: getpid(), numbers: numbers,
+      whyNumbersAreNotKnown: why,
       folder: onOneLineWithoutKeys(folderOfTheGate), since: since,
       work: work)
   }
 
-  /// Whether its process's number names it here too; false where that is not known, which `said` tells.
-  var isNumberedAsHere: Bool { (try? numbersOfProcesses()) == numbers }
+  /// Whether its process's number names it here too. Where what this run's numbers are is not read, that is an error, as
+  /// "no" would have a run wait for the one that started it.
+  func isNumberedAsHere(toldIn proc: String = "/proc") throws(NotRead) -> Bool {
+    try numbersOfProcesses(toldIn: proc) == numbers
+  }
 
   /// What stands beside that number, which says nothing outside the container or the sandbox that counts by it.
   /// `proc` is Linux's folder of the processes, and a test's in its place.
   private func ofItsNumber(toldIn proc: String) -> String {
     if numbers == numbersNotKnown {
-      return " (it may be a number of a container or sandbox of its own)"
+      let why = whyNumbersAreNotKnown.map { ", \(onOneLineWithoutKeys($0))" } ?? ""
+      return " (it may be a number of a container or sandbox of its own\(why))"
     }
     let isNumberedAsHere: Bool
     do throws(NotRead) { isNumberedAsHere = try numbersOfProcesses(toldIn: proc) == numbers } catch

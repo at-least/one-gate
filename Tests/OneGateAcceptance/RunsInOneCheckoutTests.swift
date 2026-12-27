@@ -274,6 +274,24 @@ func aTryWhoseStarterEndedBeforeItLookedRunsNothing(isOfHere: Bool) throws {
 }
 
 #if os(Linux)
+  /// Whether its holder's number is a number of here is not known then, and taken for no, it would wait for itself for ever.
+  @Test(.makesAMount)
+  func aStepsGateThatCannotReadWhatNumbersAreCountedByIsRefusedAndDoesNotWait() throws {
+    let script =
+      #"unshare --user --map-root-user --mount sh -c 'mount -t tmpfs none /proc/$$/ns && exec "$0" test --step src/unit' "$GATE""#
+    let gate = describedGate(describedStep("unit", script))
+    try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
+      let (end, text) = try attemptInOneLog(
+        [try besideTheTests("one-gate"), "test", "src"], in: folder,
+        environment: .ofThisProcess(adding: ["GATE": try besideTheTests("one-gate")]),
+        stoppingAfter: .seconds(secondsUntilATestGivesUp))
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("/proc/self/ns/pid was not read, as the system answered "), "\(text)")
+    }
+  }
+#endif
+
+#if os(Linux)
   /// What the look at the reads makes ready for its steps is made in the checkout too, so it holds that one from before then
   /// until its traced gate has ended, and gives way as that one is asked to.
   @Test(.startsAStrace) func aLookAtTheReadsHoldsTheCheckoutBeforeItInstallsAnything() throws {

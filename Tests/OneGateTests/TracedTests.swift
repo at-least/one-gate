@@ -19,16 +19,17 @@ private func status(tracedBy process: String) -> String {
     "\($0)".hasPrefix(
       "whether this process is traced is not known, as /proc/self/status has no line \"TracerPid: ")
   }
-  #expect("\(Tracer(process: 4711, name: "strace"))" == "process 4711 (strace)")
+  #expect("\(Tracer(process: 4711, name: .success("strace")))" == "process 4711 (strace)")
+  let unread = NotRead(path: "/proc/4711/comm", why: "No such process", isGone: false)
   #expect(
-    "\(Tracer(process: 4711, name: nil))"
-      == "process 4711 (/proc/4711/comm, which has its name, cannot be read)")
+    "\(Tracer(process: 4711, name: .failure(unread)))"
+      == "process 4711 (/proc/4711/comm, which has its name, cannot be read: No such process)")
 }
 
 /// A gate that finds there the name of another one, traced by the same tracer, records its passes though it is traced, as
 /// one that a test of that other gate starts does.
 @Test func onlyAGateThatRunsStepsIsNamedAsTracedAndByItsTracer() {
-  let tracer = Tracer(process: 4711, name: "strace")
+  let tracer = Tracer(process: 4711, name: .success("strace"))
   func named(_ words: [String], by tracer: Tracer? = tracer, given: String? = nil) -> String? {
     tracedGateToName(running: words, as: 12, tracedBy: tracer, given: given)
   }
@@ -44,6 +45,16 @@ private func status(tracedBy process: String) -> String {
 }
 
 #if os(Linux)
+  @Test func whyTheNameOfATracerIsNotReadIsSaid() throws {
+    try inFolder { proc in
+      let said = "\(tracer(4711, namedIn: proc))"
+      #expect(
+        said.hasPrefix("process 4711 (\(proc)/4711/comm, which has its name, cannot be read: "),
+        "\(said)")
+      #expect(said.contains("No such file or directory"), "\(said)")
+    }
+  }
+
   @Test(.startsAStrace) func theStatusOfAProcessThatStraceRunsTellsThatItIsTraced() throws {
     let own = ["cat", "/proc/self/status"]
     #expect(try tracer(inStatus: answer(own)) == nil)

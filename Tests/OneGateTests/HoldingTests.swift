@@ -398,6 +398,21 @@ func aHolderThatCannotSayWhatItDoesNowIsToldWhy() throws {
     }
   }
 
+  /// The one who waits is told why the number says nothing here, or why that is not known.
+  @Test func whyAHoldersNumbersAreNotKnownIsSaidToWhoeverWaits() throws {
+    let at = Date(timeIntervalSince1970: 1_000_000)
+    try inFolder { proc in
+      let holder = HolderOfALock.thisProcess(since: at, work: nil, numbersToldIn: proc)
+      let said = holder.said(at: at)
+      #expect(
+        said.contains(
+          " (it may be a number of a container or sandbox of its own, as the system answered No such file or "
+            + "directory of \(proc)/self/ns/pid)"), "\(said)")
+      let refused = #expect(throws: NotRead.self) { try holder.isNumberedAsHere(toldIn: proc) }
+      #expect(refused?.path == "\(proc)/self/ns/pid")
+    }
+  }
+
   /// As /proc mounted with hidepid answers for another user's.
   @Test(
     .enabled(

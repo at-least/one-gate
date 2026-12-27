@@ -206,7 +206,10 @@ private func heldForNow(
     let place = try PlaceInTheLine(for: files, flock: call)
     var before = PlaceInTheLine.Before()
     func refuseToWaitForWhatStartedThis(_ holder: HolderOfALock) throws {
-      guard holder.isNumberedAsHere, try processesAbove().contains(holder.process) else { return }
+      // asked of one above this run alone: what its numbers are is nothing to a wait for any other
+      guard try processesAbove().contains(holder.process), try holder.isNumberedAsHere() else {
+        return
+      }
       throw Refused(
         "this run would wait for itself for ever: \(lock.what) (\(files.lock)) is held by the run that started it, "
           + "\(holder.said(at: Date())): take \(HolderOfALock.thisProcess(since: Date(), work: nil).command) out of "

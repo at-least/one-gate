@@ -4,11 +4,15 @@ import Foundation
 /// time, so what is traced can start no strace of its own.
 package struct Tracer: CustomStringConvertible {
   let process: Int32
-  /// Nil where it cannot be read, as that of a process that ended meanwhile.
-  let name: String?
+  /// Or why it is not read, as of a process that ended meanwhile.
+  let name: Result<String, NotRead>
 
   package var description: String {
-    "process \(process) (\(name ?? "/proc/\(process)/comm, which has its name, cannot be read"))"
+    switch name {
+    case .success(let name): "process \(process) (\(name))"
+    case .failure(let unread):
+      "process \(process) (\(unread.path), which has its name, cannot be read: \(unread.why))"
+    }
   }
 }
 
@@ -25,14 +29,22 @@ func tracer(inStatus text: String) throws -> Int32? {
   return process == 0 ? nil : process
 }
 
+/// `proc` is Linux's folder of the processes, and a test's in its place.
+func tracer(_ process: Int32, namedIn proc: String) -> Tracer {
+  // that it traces this one is known all the same, and its description says that the name was not read
+  let name = Result { () throws(NotRead) in
+    String(decoding: try bytes(ofFile: "\(proc)/\(process)/comm"), as: UTF8.self)
+      .trimmingCharacters(in: .newlines)
+  }
+  return Tracer(process: process, name: name)
+}
+
 /// What traces this process, nil where nothing does, and on macOS, which has no strace.
 package func tracerOfThisProcess() throws -> Tracer? {
   #if os(Linux)
     let status = try textOfAll(ofFile: "/proc/self/status")
     return try tracer(inStatus: status).map { process in
-      // that it traces this one is known all the same, and its description says that the name was not read
-      let name = try? textInUTF8(ofFile: "/proc/\(process)/comm")
-      return Tracer(process: process, name: name?.trimmingCharacters(in: .newlines))
+      tracer(process, namedIn: "/proc")
     }
   #else
     return nil
