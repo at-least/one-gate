@@ -170,11 +170,12 @@ private func asksForNoFunction(_ type: TypeSyntax) -> Bool {
   return ["Sendable", "Swift.Sendable"].contains(chainOnOneLine(named))
 }
 
-/// Those of `files`, Swift files of `repository`, that are of a target which tests alone are built of, by the name of that
-/// target, and of which of the packages of `manifests` SwiftPM does not tell the targets, with its words. It is asked only
-/// of a package that holds one of `files`, of all of these at once.
-func filesOfTestSupport(
-  among files: [String], ofPackages manifests: [String], repository: String,
+/// Those of `files`, Swift files of `repository`, that are of a target which `targets` names, by the name of that target,
+/// and of which of the packages of `manifests` SwiftPM does not tell the targets, with its words. It is asked only of a
+/// package that holds one of `files`, of all of these at once.
+func filesOfTargets(
+  _ targets: (SwiftPackage) -> Set<String>, among files: [String], ofPackages manifests: [String],
+  repository: String,
   describedBy packages: PackagesDescribed
 ) throws -> (files: [String: String], notTold: [(manifest: String, error: any Error)]) {
   let holding = Set(manifests.map(folderHolding))
@@ -195,7 +196,7 @@ func filesOfTestSupport(
     let within = folder.isEmpty ? "" : "\(folder)/"
     do {
       let package = try packages.package(in: path(of: folder))
-      let names = package.targetsOfTestsAlone
+      let names = targets(package)
       for target in package.targets where names.contains(target.name) {
         for source in target.sources.map({ pathAsGitListsIt(folder, target.path, $0) })
         where held[folder]?.contains(source) == true {
@@ -210,6 +211,8 @@ func filesOfTestSupport(
 }
 
 extension SwiftPackage {
+  var testTargets: Set<String> { Set(targets.filter { $0.type == "test" }.map(\.name)) }
+
   /// The targets that a test's process holds and no other: some target depends on each, and each that does is a test's or
   /// one of these. A program is none, as it is a process of its own, nor is what only a program is built of; and what a
   /// product gives may be of another package's program. Of a package that gives no product and has no program nothing is
@@ -217,7 +220,7 @@ extension SwiftPackage {
   var targetsOfTestsAlone: Set<String> {
     let given = Set(products.flatMap(\.targets))
     if given.isEmpty, !targets.contains(where: { $0.type == "executable" }) { return [] }
-    let tests = Set(targets.filter { $0.type == "test" }.map(\.name))
+    let tests = testTargets
     var found = Set(targets.filter { $0.type == "library" && !given.contains($0.name) }.map(\.name))
     while true {
       let left = found.filter { name in

@@ -45,7 +45,8 @@ func placesLeft(
       : try whatTheSwiftRulesFind(
         rules.swift,
         in: try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen),
-        repository: repository, builtOnMacOS: systems.contains(.macOS), describedBy: packages
+        repository: repository, builtOnMacOS: systems.contains(.macOS),
+        builtOnLinux: systems.contains(.linux), describedBy: packages
       ).findings
     let inOtherLanguages =
       rules.swift.contains(.skipSaysWhy)

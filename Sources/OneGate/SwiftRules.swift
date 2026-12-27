@@ -4,14 +4,15 @@ import SwiftSyntax
 
 /// What the syntax of a Swift file answers and neither the compiler nor swift-format asks, each finding as
 /// `file:line: what is there [rule]` with its fix on the next line.
-/// `builtOnMacOS` where the gate's systems hold macOS, whose SDK refuses what Linux's lets pass.
+/// `builtOnMacOS` where the gate's systems hold macOS, whose SDK refuses what Linux's lets pass, and `builtOnLinux` where
+/// they hold Linux.
 func refuseWhatTheSwiftRulesFind(
-  _ files: [String], repository: String, builtOnMacOS: Bool
+  _ files: [String], repository: String, builtOnMacOS: Bool, builtOnLinux: Bool
 ) throws {
-  // no rule in force hangs on what tests alone depend on, so SwiftPM is asked of nothing
+  // no rule in force hangs on a file's target, so SwiftPM is asked of nothing
   let (findings, notRead) = try whatTheSwiftRulesFind(
     SwiftRule.of(.refused), in: files, repository: repository, builtOnMacOS: builtOnMacOS,
-    describedBy: PackagesDescribed())
+    builtOnLinux: builtOnLinux, describedBy: PackagesDescribed())
   try refuseTogether([
     {
       if !notRead.isEmpty {
@@ -34,12 +35,14 @@ private let rulesOfTestSupport: [SwiftRule] = [
 ]
 
 /// What `rules` find in `files`, and which of them are no text in UTF-8. A package whose targets SwiftPM does not tell is a
-/// finding of its own, and its files are read as a program's.
+/// finding of its own, and its files are read as a program's. `test-compiled-on-linux` finds only in a file of a test
+/// target of a package, and nothing where the gate does not build on Linux.
 func whatTheSwiftRulesFind(
   _ rules: [SwiftRule], in files: [String], repository: String, builtOnMacOS: Bool,
-  describedBy packages: PackagesDescribed
+  builtOnLinux: Bool, describedBy packages: PackagesDescribed
 ) throws -> (findings: [String], notRead: [String]) {
   let ofTestSupport = rules.filter(rulesOfTestSupport.contains)
+  let ofTestTargets = builtOnLinux ? rules.filter { $0 == .testCompiledOnLinux } : []
   let read = try fromEachText(files, in: repository) { file, text in
     // parsed once for both, as that is what takes the time
     let tree = Parser.parse(source: text)
@@ -47,26 +50,43 @@ func whatTheSwiftRulesFind(
       found: swiftFindings(
         in: tree, of: file, builtOnMacOS: builtOnMacOS, by: rules, onlyTestsDependOn: nil),
       hangsOnItsTarget: namesWhatTestSupportIsAskedOf(text)
-        && hangsOnItsTarget(tree, of: file, by: ofTestSupport)
+        && hangsOnItsTarget(tree, of: file, by: ofTestSupport),
+      // what is found where the file is a test target's, as most files hold no #if
+      ofATestTarget: !ofTestTargets.isEmpty && text.contains("#if")
+        ? swiftFindings(
+          in: tree, of: file, builtOnMacOS: builtOnMacOS, by: ofTestTargets, onlyTestsDependOn: nil,
+          isOfATestTarget: true)
+        : []
     )
   }
-  let (support, notTold) = try filesOfTestSupport(
-    among: zip(files, read).filter { $1?.hangsOnItsTarget == true }.map(\.0),
-    ofPackages: files.filter { ($0 as NSString).lastPathComponent == "Package.swift" },
-    repository: repository, describedBy: packages)
+  let manifests = files.filter { ($0 as NSString).lastPathComponent == "Package.swift" }
+  let (support, notTold) = try filesOfTargets(
+    \.targetsOfTestsAlone, among: zip(files, read).filter { $1?.hangsOnItsTarget == true }.map(\.0),
+    ofPackages: manifests, repository: repository, describedBy: packages)
+  let (ofTests, testsNotTold) = try filesOfTargets(
+    \.testTargets, among: zip(files, read).filter { $1?.ofATestTarget.isEmpty == false }.map(\.0),
+    ofPackages: manifests, repository: repository, describedBy: packages)
   let supporting = support.keys.sorted()
   let foundInSupport = try fromEachText(supporting, in: repository) {
     swiftFindings(
       in: $1, of: $0, builtOnMacOS: builtOnMacOS, by: rules, onlyTestsDependOn: support[$0])
   }
   let found = zip(files, read).filter { support[$0.0] == nil }.compactMap { $1?.found }
+  let foundInTests = zip(files, read).filter { ofTests[$0.0] != nil }.compactMap {
+    $1?.ofATestTarget
+  }
   return (
-    (found + foundInSupport.compactMap(\.self)).flatMap(\.self)
+    (found + foundInSupport.compactMap(\.self) + foundInTests).flatMap(\.self)
       .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
       + notTold.map { manifest, error in
         "\(manifest): what tests alone depend on is not judged, as SwiftPM did not answer: \(error) "
           + "[\(ofTestSupport.map(\.rawValue).joined(separator: ", "))]\n  fix: mend the package until swift package "
           + "describe answers in its folder; until then its files are read as a program's, not as test support"
+      }
+      + testsNotTold.map { manifest, error in
+        "\(manifest): which files are a test target's is not known, as SwiftPM did not answer: \(error) "
+          + "[\(ofTestTargets.map(\.rawValue).joined(separator: ", "))]\n  fix: mend the package until swift package "
+          + "describe answers in its folder"
       },
     zip(files, read).filter { $1 == nil }.map(\.0).sorted()
   )
@@ -92,22 +112,25 @@ private func hangsOnItsTarget(
 typealias FoundInSwift = (line: Int, what: String, fix: String)
 
 /// The findings of one file, those of the rules that walk the tree by themselves after the others'. All rules are asked
-/// where none are named, those that are coming too. `target` is the file's, where only test targets depend on that.
+/// where none are named, those that are coming too. `target` is the file's, where only test targets depend on that, and
+/// `isOfATestTarget` where SwiftPM builds it as a test's.
 func swiftFindings(
   in text: String, of file: String, builtOnMacOS: Bool,
-  by rules: [SwiftRule] = SwiftRule.allCases, onlyTestsDependOn target: String? = nil
+  by rules: [SwiftRule] = SwiftRule.allCases, onlyTestsDependOn target: String? = nil,
+  isOfATestTarget: Bool = false
 ) -> [String] {
   swiftFindings(
     in: Parser.parse(source: text), of: file, builtOnMacOS: builtOnMacOS, by: rules,
-    onlyTestsDependOn: target)
+    onlyTestsDependOn: target, isOfATestTarget: isOfATestTarget)
 }
 
 private func swiftFindings(
   in tree: SourceFileSyntax, of file: String, builtOnMacOS: Bool, by rules: [SwiftRule],
-  onlyTestsDependOn target: String?
+  onlyTestsDependOn target: String?, isOfATestTarget: Bool = false
 ) -> [String] {
   let reader = SwiftRules(
-    file: file, tree: tree, builtOnMacOS: builtOnMacOS, rules: rules, onlyTestsDependOn: target)
+    file: file, tree: tree, builtOnMacOS: builtOnMacOS, rules: rules, onlyTestsDependOn: target,
+    isOfATestTarget: isOfATestTarget)
   reader.walk(tree)
   reader.findWhatWalksByItself(in: tree)
   return reader.findings
@@ -122,6 +145,7 @@ enum SwiftRule: String, CaseIterable {
   case noCrashInTestSupport = "no-crash-in-test-support"
   case errorIsNamed = "error-is-named"
   case skipSaysWhy = "skip-says-why"
+  case testCompiledOnLinux = "test-compiled-on-linux"
   case stopSaysWhy = "stop-says-why"
   case noAssert = "no-assert"
   case entryCatches = "entry-catches"
@@ -139,9 +163,9 @@ enum SwiftRule: String, CaseIterable {
   /// A rule is refused but where it is said here to be coming.
   var stage: StageOfARule {
     switch self {
-    case .noCrashInTestSupport, .errorIsNamed, .skipSaysWhy, .noAssert, .entryCatches,
-      .argumentsAtEntry, .oneOwner, .warningStaysAnError, .escapeByScalars, .folderListIsSorted,
-      .hostNameIsTheKernels:
+    case .noCrashInTestSupport, .errorIsNamed, .skipSaysWhy, .testCompiledOnLinux, .noAssert,
+      .entryCatches, .argumentsAtEntry, .oneOwner, .warningStaysAnError, .escapeByScalars,
+      .folderListIsSorted, .hostNameIsTheKernels:
       .coming
     default: .refused
     }
@@ -231,11 +255,15 @@ private final class SwiftRules: SyntaxVisitor {
   private let readsTheEnvironment: Bool
   private let builtOnMacOS: Bool
   private let rules: [SwiftRule]
+  private let isOfATestTarget: Bool
+  /// The declarations that `test-compiled-on-linux` has told of, as a suite holds several tests.
+  private var toldAsNotCompiled: Set<SyntaxIdentifier> = []
 
   init(
     file: String, tree: SourceFileSyntax, builtOnMacOS: Bool, rules: [SwiftRule],
-    onlyTestsDependOn target: String?
+    onlyTestsDependOn target: String?, isOfATestTarget: Bool
   ) {
+    self.isOfATestTarget = isOfATestTarget
     self.file = file
     targetOfTestsAlone = target
     self.rules = rules
@@ -502,6 +530,52 @@ private final class SwiftRules: SyntaxVisitor {
     "UnsafeRawBufferPointer", "UnsafeMutableRawBufferPointer",
   ]
 
+  // MARK: Tests that Linux never compiles
+
+  override func visit(_ node: FunctionDeclSyntax) -> SyntaxVisitorContinueKind {
+    guard isOfATestTarget, rules.contains(.testCompiledOnLinux), named("Test", in: node.attributes)
+    else { return .visitChildren }
+    // the outermost clause that leaves the test out, and the outermost type around the test within it
+    var holder: (any DeclGroupSyntax)?
+    var left: (clause: IfConfigClauseSyntax, holder: (any DeclGroupSyntax)?)?
+    var above = node.parent
+    while let here = above {
+      if let type = here.asProtocol((any DeclGroupSyntax).self) { holder = type }
+      if let clause = here.as(IfConfigClauseSyntax.self), Self.leavesOut(clause, on: "Linux") {
+        left = (clause, holder)
+      }
+      above = here.parent
+    }
+    guard let left else { return .visitChildren }
+    let told = left.holder.map { Syntax($0) } ?? Syntax(node)
+    guard toldAsNotCompiled.insert(told.id).inserted else { return .visitChildren }
+    let what = left.holder.map { "the suite \(Self.name(of: $0))" } ?? "the test \(node.name.text)"
+    refuse(
+      told,
+      "\(what) stands in \(Self.written(left.clause)), which Linux leaves out, so no gate on Linux compiles it, and a "
+        + "name that goes stays in it until another system builds it", rule: .testCompiledOnLinux,
+      fix:
+        "take the #if away from around it and write .enabled(if: isMacOS, \"<why>\") in its @Test or @Suite, with a "
+        + "constant of the test target's own that is true where the #if was; where its body calls what one system alone "
+        + "has, its name, arguments and trait stay outside, and that call stands in an #if inside the body"
+    )
+    return .visitChildren
+  }
+
+  private static func name(of type: any DeclGroupSyntax) -> String {
+    type.as(ExtensionDeclSyntax.self).map { chainOnOneLine($0.extendedType) }
+      ?? type.asProtocol((any NamedDeclSyntax).self)?.name.text ?? ""
+  }
+
+  /// The clause as a finding names it: its own condition, or for an `#else` that of the `#if` it ends.
+  private static func written(_ clause: IfConfigClauseSyntax) -> String {
+    if let condition = clause.condition {
+      return "\(clause.poundKeyword.text) \(chainOnOneLine(condition))"
+    }
+    let first = clause.parent?.as(IfConfigClauseListSyntax.self)?.first?.condition
+    return "the #else of #if \(first.map(chainOnOneLine) ?? "…")"
+  }
+
   // MARK: Calls
 
   override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
@@ -701,22 +775,38 @@ private final class SwiftRules: SyntaxVisitor {
       while let current = ancestor {
         ancestor = current.parent
         guard let clause = current.as(IfConfigClauseSyntax.self) else { continue }
-        if let condition = clause.condition, value(of: condition, on: system) == false {
-          return false
-        }
-        let earlier =
-          clause.parent?.as(IfConfigClauseListSyntax.self)?.prefix { $0.id != clause.id } ?? []
-        if earlier.contains(where: { $0.condition.map { value(of: $0, on: system) } == true }) {
-          return false
-        }
+        if leavesOut(clause, on: system) { return false }
       }
       return true
     }
   }
 
+  /// Whether `system` surely does not build the clause: its condition is false there, or an earlier one of its `#if` is
+  /// true.
+  private static func leavesOut(_ clause: IfConfigClauseSyntax, on system: String) -> Bool {
+    if let condition = clause.condition, value(of: condition, on: system) == false { return true }
+    let earlier =
+      clause.parent?.as(IfConfigClauseListSyntax.self)?.prefix { $0.id != clause.id } ?? []
+    return earlier.contains { $0.condition.map { value(of: $0, on: system) } == true }
+  }
+
   private static let appleSystems = ["macOS", "iOS", "tvOS", "watchOS", "visionOS"]
 
-  /// An `#if` condition's value where `system` is the target, nil where it is not known.
+  /// Modules of Apple's SDKs that Swift's toolchain on Linux has none of, as `#if canImport(…)` there says of each. A
+  /// module that is not here is one of which Linux is not said to know.
+  private static let modulesOfApplesAlone: Set = [
+    "AppKit", "ApplicationServices", "AuthenticationServices", "AVFoundation", "AVKit", "Cocoa",
+    "Combine", "CoreData",
+    "CoreGraphics", "CoreImage", "CoreLocation", "CoreML", "CoreServices", "CoreText", "CryptoKit",
+    "Darwin", "IOKit",
+    "LocalAuthentication", "MapKit", "Metal", "Network", "ObjectiveC", "os", "OSLog", "QuartzCore",
+    "Security",
+    "ServiceManagement", "StoreKit", "SwiftData", "SwiftUI", "SystemConfiguration", "UIKit",
+    "UniformTypeIdentifiers",
+    "UserNotifications", "WatchKit", "WebKit", "WidgetKit",
+  ]
+
+  /// An `#if` condition's value where `system` is the target, one of `appleSystems` or Linux, nil where it is not known.
   private static func value(of condition: ExprSyntax, on system: String) -> Bool? {
     if let call = condition.as(FunctionCallExprSyntax.self),
       let function = call.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text,
@@ -727,8 +817,11 @@ private final class SwiftRules: SyntaxVisitor {
       case ("os", "OSX"): return system == "macOS"
       case ("os", "xrOS"): return system == "visionOS"
       case ("os", _): return argument == system
-      case ("canImport", "Darwin"): return true
-      case ("canImport", "Glibc"): return false
+      case ("canImport", "Darwin"): return system != "Linux"
+      case ("canImport", "Glibc"): return system == "Linux"
+      case ("canImport", "FoundationNetworking"): return system == "Linux" ? true : nil
+      case ("canImport", _):
+        return system == "Linux" && modulesOfApplesAlone.contains(argument) ? false : nil
       default: return nil
       }
     }

@@ -26,7 +26,7 @@ private func found(
   try inRepository(files) { folder in
     try whatTheSwiftRulesFind(
       rules, in: files.keys.filter { $0.hasSuffix(".swift") }.sorted(),
-      repository: folder, builtOnMacOS: false, describedBy: PackagesDescribed()
+      repository: folder, builtOnMacOS: false, builtOnLinux: true, describedBy: PackagesDescribed()
     ).findings
   }
 }
@@ -150,7 +150,7 @@ private let twoPackages = [
     try write(["app/Package.swift": "torn"], in: folder)
     let found = try whatTheSwiftRulesFind(
       [.noCrashInTestSupport], in: ["app/Package.swift", "app/Sources/Support/a.swift"],
-      repository: folder, builtOnMacOS: false, describedBy: packages
+      repository: folder, builtOnMacOS: false, builtOnLinux: true, describedBy: packages
     ).findings
     #expect(found.count == 1)
     #expect(
