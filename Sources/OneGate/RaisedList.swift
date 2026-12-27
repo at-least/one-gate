@@ -28,8 +28,9 @@ func listRaised(of checkout: ReviewedCheckout, home: String, say: (Line) -> Void
       "\(findings.origin) at \(findings.tip)", findings.clone
     )
   }
+  // the closed ones too: a project may have closed its answer before a version held the commit
   let looked = try AnswersWithTheirVersions(
-    answers.filter(\.isOpen), at: origin, home: home, within: networkBound, say: say)
+    answers, at: origin, home: home, within: networkBound, say: say)
   let known = looked.toHandle + answers
   let count = points.reduce(0) { $0 + $1.raised.count }
   let lines = points.flatMap { library, raised in
@@ -56,11 +57,14 @@ private func became(of point: Finding, by answers: [Finding]) -> String {
     return "open\(point["raised"].map { ", raised \($0)" } ?? "")"
   }
   let outcome = point["outcome"] ?? "no outcome"
-  let answer = answers.first { $0.asAnAnswer?.point == point.id }
+  // of this closing alone: an older OneGate closes a point anew and leaves the answer as it was
+  let answer = answers.first {
+    $0.asAnAnswer?.point == point.id && $0.asAnAnswer?.outcome == outcome
+  }
   let more =
     if outcome.hasPrefix("mended ") {
       answer?.versionOfTheMend.map { " in \($0)" }
-        ?? (answer?.waitsForAVersion == false
+        ?? (answer?.isOfALibraryWithNoVersions == true
           ? ", of a library with no versions" : ", in no version known yet")
     } else {
       point.wordsOfItsClosing.map { ": \(onOneLineWithoutKeys($0))" } ?? ""

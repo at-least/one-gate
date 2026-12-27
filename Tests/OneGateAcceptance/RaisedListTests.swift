@@ -49,3 +49,53 @@ import Testing
     #expect(more.text.contains("takes no --raised"), "\(more.text)")
   }
 }
+
+/// An older OneGate closed the point anew and left the answer as it was: what that says of its version is of another closing.
+@Test(arguments: [
+  "no-fault", "mended 1111111111111111111111111111111111111111",
+])
+func theVersionsOfAnotherClosingAreNotSaidOfAPoint(answered: String) throws {
+  try besideALibrary { kite in
+    let id = try kite.raised("heron", "It hangs")
+    let heron = try kite.repository("heron")
+    #expect(try heron.review("close", id, "no-fault", "a frame has a byte").end == .exited(0))
+    let answer = try #require(try kite.ids(of: "kite", "answer").first)
+    let old = try kite.written(answer)
+      .replacing(
+        "answered: no-fault",
+        with: "answered: \(answered)\(answered == "no-fault" ? "" : "\nversion: 0.30.0")")
+    let mended = "2222222222222222222222222222222222222222"
+    let point = try kite.written(id).replacing(
+      "outcome: no-fault", with: "outcome: mended \(mended)")
+    try write(["answer.md": old + "\n", "point.md": point + "\n"], in: kite.home)
+    _ = try attemptInOneLog(
+      [
+        "sh", "-ec",
+        kite.anotherClone(
+          "cp \"\(kite.home)/answer.md\" \(answer).md; cp \"\(kite.home)/point.md\" \(id).md",
+          as: "older"),
+      ], in: kite.folder)
+    let text = try kite.review("findings", "--raised").text
+    #expect(text.contains("- \(id) (mended \(mended), in no version known yet, closed "), "\(text)")
+  }
+}
+
+/// The version that came after its project closed the answer is told all the same, and nothing is written into what is closed.
+@Test func theVersionOfAMendIsToldThoughItsAnswerWasClosedBeforeIt() throws {
+  try besideALibrary { kite in
+    let id = try kite.raised("heron", "It hangs")
+    let heron = try kite.repository("heron")
+    let mend = try heron.pushed(["Sources/Wire.swift": "mended\n"], "An empty frame is read")
+    #expect(try heron.review("close", id, "mended", mend).end == .exited(0))
+    let answer = try #require(try kite.ids(of: "kite", "answer").first)
+    #expect(try kite.review("close", answer, "no-fault", "it had none").end == .exited(0))
+    try git(["tag", "0.30.0", mend], in: heron.checkout)
+    try git(["push", "--quiet", "--tags", "origin"], in: heron.checkout)
+    let commits = try kite.commitsOfTheFindings()
+    let (end, text) = try kite.review("findings", "--raised")
+    #expect(end == .exited(0), "\(text)")
+    #expect(text.contains("- \(id) (mended \(mend) in 0.30.0, closed "), "\(text)")
+    #expect(!text.contains("nothing to do of"), "\(text)")
+    #expect(try kite.commitsOfTheFindings() == commits)
+  }
+}

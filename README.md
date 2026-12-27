@@ -219,7 +219,8 @@ below).
   such tag is listed at once with its commit. `boundOfALookForVersions` in Sources/OneGate/VersionsOfLibraries.swift
   is how long the list waits for all origins together: of the answers that are left then, it says how many they are.
 - `one-gate review findings --raised` lists every point that the checkout's project ever raised, by library: open, or as it was
-  closed, with the commit and the version, or with the reason. Its look for versions may take as long as `networkBound` in
+  closed, with the commit and the version, or with the reason, also where the project closed the answer before a version
+  came. Its look for versions may take as long as `networkBound` in
   Sources/OneGate/Record.swift says, as that of a large library's first clone does.
 - `one-gate review close <id> [<id>…] mended <commit>`, the commit of the checkout that mends them, on a branch of origin,
   `one-gate review close <id> [<id>…] no-fault "<why>"`, or `one-gate review close <id> [<id>…] not-taken-up "<why>"`

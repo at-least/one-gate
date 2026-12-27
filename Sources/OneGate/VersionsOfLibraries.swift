@@ -44,14 +44,15 @@ extension Finding {
       ? nil : self[fieldOfTheVersion].flatMap { $0 == noVersions ? nil : $0 }
   }
 
+  var isOfALibraryWithNoVersions: Bool { self[fieldOfTheVersion] == noVersions }
+
   /// Whether it tells of a commit of which no version is known yet, so that there is nothing to do of it.
   var waitsForAVersion: Bool { asAnAnswer?.commit != nil && self[fieldOfTheVersion] == nil }
 
   /// What a project is to do of an answer, in one line, nil of any other finding.
   var saidOfTheAnswer: String? {
     guard let answer = asAnAnswer else { return nil }
-    return answer.said(
-      in: versionOfTheMend, theLibraryHasNone: self[fieldOfTheVersion] == noVersions)
+    return answer.said(in: versionOfTheMend, theLibraryHasNone: isOfALibraryWithNoVersions)
   }
 
   /// With what `found` says of its version written into it: nil where that is nothing to write.
@@ -129,13 +130,13 @@ private func versions(
   return found
 }
 
-/// The answers to be handled of those that stand open, each with the version that holds its commit, and what is said of the
+/// The answers to be handled of those given, each with the version that holds its commit, and what is said of the
 /// others, of which there is nothing to do yet.
 struct AnswersWithTheirVersions {
   private(set) var toHandle: [Finding]
   private(set) var said: [String] = []
 
-  /// `answers` are a project's open ones, of the findings at `origin`. The origin of each library whose commit has no version yet
+  /// `answers` are a project's, of the findings at `origin`: a closed one among them is given its version here alone. The origin of each library whose commit has no version yet
   /// is asked, all of them within `bound`, and what is found is written into the findings, so that it is looked for once.
   init(
     _ answers: [Finding], at origin: String, home: String, within bound: Duration,
@@ -169,7 +170,7 @@ struct AnswersWithTheirVersions {
           case .failure(let error): .notKnown(why: "\(library.address): \(error)")
           }
         switch found {
-        case .notYet: notYet += 1
+        case .notYet: notYet += answer.isOpen ? 1 : 0
         case .notKnown(let why):
           if let same = unknown.firstIndex(where: { $0.why == why }) {
             unknown[same].count += 1
@@ -200,7 +201,9 @@ struct AnswersWithTheirVersions {
       )
     }
     do {
-      try keep(written, at: origin, home: home, atMost: max(.zero, end - .now), say: say)
+      // nothing is written into an answer that is closed
+      try keep(
+        written.filter(\.isOpen), at: origin, home: home, atMost: max(.zero, end - .now), say: say)
     } catch {
       try refuseIfInterrupted()
       said.append(
