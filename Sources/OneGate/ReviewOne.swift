@@ -201,11 +201,14 @@ private struct VariablesWithheld {
       .sorted { $0.count > $1.count }
   }
 
-  /// Of a machine's file that is refused, so that which of its words are variables is not known: each that may be one.
+  /// Of a machine's file that is refused, so that which of its words are variables is not known: each whole word that may be
+  /// one, a capital that stands alone too, as that is a variable's name.
   init(inARefusedFile text: Data) {
-    names = Set(
-      String(decoding: text, as: UTF8.self).matches(of: /[A-Z_][A-Z0-9_]*/)
-        .map { String($0.output) })
+    // a refusal prints what an escape stands for, so the n of \n is no letter of the word behind it
+    let words = String(decoding: text, as: UTF8.self)
+      .replacing(/\\(?:u[0-9A-Fa-f]{4}|[bfnrt])/, with: " ")
+      .matches(of: /[A-Za-z0-9_]+/).map { String($0.output) }
+    names = Set(words.filter { $0.wholeMatch(of: /[A-Z_][A-Z0-9_]*/) != nil })
   }
 
   func takenOut(of line: Line) -> Line {

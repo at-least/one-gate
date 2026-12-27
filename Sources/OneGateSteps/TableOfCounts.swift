@@ -62,13 +62,15 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "466474ac66411a267c850742163b6c9f8058258139834c29f671ebad7f1cc115"
+package let hashOfWhatRunsAStep = "04c0a72bc0996a94048ec53dcd480fc464ef76975a6a357ff7513670e278390a"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "466474ac: "
+  "04c0a72b: "
+  + "a comment alone says why the reading of a folder's names is ended by whoever began it, so what is run is as it was; "
+  + "and since the hash before that, "
   + "a \"run\" whose xcodebuild tests with no bound of a test is refused, for which its count is raised; and since the "
   + "hash before that, "
   + "one-gate simulator ends a program that falls silent, for which everyStep is raised; the bounds of a step's program "
