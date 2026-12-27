@@ -73,9 +73,8 @@ private func versions(
   at address: String, for commits: [String], in home: String, until end: ContinuousClock.Instant
 ) throws -> [String: VersionOfAMend] {
   // of a clone that holds no files git would else fetch, one by one, what it finds lacking
-  let environment = ProgramEnvironment.ofThisProcess(adding: [
-    "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
-  ])
+  let environment = ProgramEnvironment.ofThisProcess(
+    adding: askingNobody.merging(["GIT_NO_LAZY_FETCH": "1"]) { $1 })
   func asked(_ words: [String]) throws -> (end: End, output: String, errors: String) {
     let left = end - .now
     guard left > .zero else { throw Refused("the time for all of them was over") }

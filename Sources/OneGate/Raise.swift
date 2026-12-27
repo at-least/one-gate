@@ -303,7 +303,8 @@ private func refuseUnlessThere(_ address: String, named library: String) throws 
         + "and the address of one repository")
   }
   let (end, log) = try attemptInOneLog(
-    git(["ls-remote", "--heads", "--", address]), environment: askingNobody,
+    git(["ls-remote", "--heads", "--", address]),
+    environment: .ofThisProcess(adding: askingNobody),
     stoppingAfter: networkBound)
   guard end == .exited(0) else {
     // git, and the ssh it starts, may print the address or a part of it in any form
@@ -314,13 +315,18 @@ private func refuseUnlessThere(_ address: String, named library: String) throws 
         + "read them"
     throw Refused(
       "nothing raised: whether there is a repository at \(shown) is not known, as git ls-remote ended with "
-        + "\(end.whatHappened): \(said); give the address that git clone takes")
+        + "\(end.whatHappened): \(said); give the address that git clone takes: a path, or one of file, http, https, ssh or git, as "
+        + "which git@host:path is ssh")
   }
 }
 
-/// The environment of a git that asks an origin of another repository: it asks nobody for a name or a password, for which a
-/// session would wait.
-var askingNobody: ProgramEnvironment { .ofThisProcess(adding: ["GIT_TERMINAL_PROMPT": "0"]) }
+/// The environment of a git that asks an origin of another repository, by an address that anybody may have written. It asks
+/// nobody for a name or a password, for which a session would wait. It takes no address by which git starts another
+/// program (`<x>::…`, `fd::`, `ext::`), and this variable alone holds that whatever the user's settings say, in the later
+/// fetches of a clone too.
+var askingNobody: [String: String] {
+  ["GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "file:http:https:ssh:git"]
+}
 
 extension FindingsClone {
   /// The ids of all points that the users of `library` raised, open or closed, the one that came last first: by the history of

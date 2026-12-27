@@ -174,3 +174,17 @@ func aVersionThatAnotherPushCameBeforeIsWrittenByWhatThenStands(theOtherClosedIt
     #expect(try kite.pushes(of: .findings) == (theOtherClosedIt ? 1 : 2))
   }
 }
+
+/// What the findings hold as a library's origin is anybody's words to git.
+@Test func anAnswersOriginThatStartsAnotherProgramIsNotAsked() throws {
+  try withAReviewedRepository(
+    filesOfARaiser,
+    findings: ["kite/answer-heron-1.md": openAnswer(of: "heron", at: "marker::x/heron")]
+  ) { kite in
+    try kite.withAMarker()
+    let (end, text) = try kite.review("findings")
+    #expect(end == .exited(0), "\(text)")
+    #expect(!FileManager.default.fileExists(atPath: "\(kite.home)/started"), "\(text)")
+    #expect(text.contains("transport 'marker' not allowed"), "\(text)")
+  }
+}

@@ -298,3 +298,27 @@ func aRefusedAddressIsSaidWithNoPassword(address: String) throws {
     }
   }
 }
+
+/// git starts `git-remote-<x>` for an address `<x>::…`, and any command for `ext::…` where the user's settings let it.
+@Test(arguments: ["marker::x/osprey", "ext::sh -c run-the-marker% x/osprey"])
+func anAddressThatStartsAnotherProgramIsNotAsked(address: String) throws {
+  try besideALibrary { kite in
+    try kite.withAMarker()
+    try git(["config", "protocol.ext.allow", "always"], in: kite.checkout)
+    let (end, text) = try kite.raise("osprey", "It hangs", "--new-repository", address)
+    #expect(end == .exited(1), "\(text)")
+    #expect(!FileManager.default.fileExists(atPath: "\(kite.home)/started"), "\(text)")
+    #expect(text.contains("file, http, https, ssh or git"), "\(text)")
+  }
+}
+
+extension ReviewedRepository {
+  /// Two programs on the PATH that note in the home's file `started` that they ran: git's helper for `marker::` and one that an
+  /// `ext::` address names.
+  func withAMarker() throws {
+    for name in ["git-remote-marker", "run-the-marker"] {
+      try write(["bin/\(name)": "#!/bin/sh\necho ran >\"\(home)/started\"\nexit 1\n"], in: home)
+      try makeExecutable("\(home)/bin/\(name)")
+    }
+  }
+}
