@@ -188,7 +188,8 @@ func starter(of process: Int32, toldIn proc: String = "/proc") throws -> Int32? 
       if [.ENOENT, .ESRCH, .EACCES, .EPERM].contains(systemsCode(of: error)) { return nil }
       throw NotRead(path: file, why: systemsWords(of: error), isGone: false)
     }
-    let words = told[(told.lastIndex(of: ")") ?? told.startIndex)...].split(separator: " ")
+    // the words from the ) that closes the name on
+    let words = told.lastIndex(of: ")").map { told[$0...].split(separator: " ") } ?? []
     guard words.count > 2, let starter = Int32(words[2]) else {
       throw Refused(
         "\(file) does not say which process started \(process), as the kernel writes it after the name in brackets and a "

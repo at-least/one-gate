@@ -398,6 +398,17 @@ func aHolderThatCannotSayWhatItDoesNowIsToldWhy() throws {
     }
   }
 
+  /// Its words are counted from the bracket that closes the name, as a name may hold spaces and numbers.
+  @Test func aStatWithNoBracketAfterTheNameIsRefused() throws {
+    try inFolder { proc in
+      try write(["7/stat": "7 S 4711 1\n"], in: proc)
+      let refused = #expect(throws: Refused.self) { try starter(of: 7, toldIn: proc) }
+      #expect(
+        refused?.description.hasPrefix("\(proc)/7/stat does not say which process started 7, ")
+          == true)
+    }
+  }
+
   /// The one who waits is told why the number says nothing here, or why that is not known.
   @Test func whyAHoldersNumbersAreNotKnownIsSaidToWhoeverWaits() throws {
     let at = Date(timeIntervalSince1970: 1_000_000)
