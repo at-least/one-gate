@@ -194,6 +194,28 @@ private final class TimeOfATest: Sendable {
   #expect(looksAtTheFirst == 4)
 }
 
+/// The ends counted for a turn are those seen before its process was asked and one more, and not one for each asked.
+@Test func aProcessThatPrintedNoStacksKeepsNoLaterOnesFromTheirTurns() throws {
+  var printing = PrintingStacks(lines: [12: 2, 13: 2])
+  var (asked, looks) = (Int32(0), [Int32: Int]())
+  let turns = try askedInTurn(
+    [11, 12, 13], within: .seconds(3600), silentFor: .seconds(3),
+    clock: clock(goingOnBy: .seconds(1)),
+    ask: { process in
+      asked = process
+      printing.ask(process)
+      return true
+    },
+    look: {
+      looks[asked, default: 0] += 1
+      return printing.look()
+    })
+  #expect(turns == TurnsOfStacks(asked: 3))
+  // each of the later two is over at the look that sees its end
+  #expect(looks[12] == 2)
+  #expect(looks[13] == 2)
+}
+
 /// Else the stacks of the next would be mixed with its own.
 @Test func aProcessIsSilentOnlyByALookThatBeganOnceItsTimeWasOver() throws {
   var printing = PrintingStacks(lines: [11: 3, 12: 2])

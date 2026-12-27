@@ -254,6 +254,8 @@ func askedInTurn(
       turns.notAsked = Array(processes[at...])
       break
     }
+    // one more than were seen, as a process before this one may have printed none
+    let endsWanted = ends + 1
     guard ask(process) else { continue }
     turns.asked += 1
     // the program that prints them is started a moment after the signal, and that of a small one may be over between
@@ -268,7 +270,7 @@ func askedInTurn(
       case .goesOn: (notRead, lastSeen) = (nil, clock())
       case .none:
         notRead = nil
-        if ends >= turns.asked { break looks }
+        if ends >= endsWanted { break looks }
       case .notKnown(let why):
         // looked for again, as they are printed all the same and the next look may read the processes
         notRead = why
