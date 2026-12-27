@@ -177,6 +177,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   let folders = [
     findingsCloneInHome, reviewsFolderInHome, locksFolderInHome, simulatorsFolderInHome,
     toolsFolderInHome, jarsFolderInHome, failuresFolderInHome, packagesFolderInHome,
+    librariesFolderInHome,
   ]
   // the install's own commands alone go by this one
   let ofTheInstall = ".cache/one-gate/source-\(oneGateVersion)"

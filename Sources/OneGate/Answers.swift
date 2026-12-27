@@ -45,10 +45,14 @@ struct AnswerToAPoint: Equatable {
       ? "no workaround is to be taken away" : "take away the workaround at \(around)"
   }
 
-  /// What the project is to do of it, in one line.
-  var said: String {
+  /// What the project is to do of it, in one line, by the `version` of the library that holds the commit, nil where none is known.
+  func said(in version: String?, theLibraryHasNone: Bool) -> String {
     guard let commit else { return "\(library) closed it as \(outcome), and the file says why" }
-    return "mended by \(commit.prefix(12)): \(whatIsLeft)"
+    let by = "by \(commit.prefix(12))"
+    if let version { return "mended in \(version), \(by): \(whatIsLeft)" }
+    return theLibraryHasNone
+      ? "mended \(by), and \(library) has no versions: \(whatIsLeft)"
+      : "mended \(by), in no version known yet"
   }
 
   /// The finding `id` of `raiser`, which tells it that the point `title` was closed as `closing` at `time`.
@@ -66,7 +70,8 @@ struct AnswerToAPoint: Equatable {
       That closes this one too.
       """
       : """
-      - The work is this project's: take a version of \(library) that holds the commit, \
+      - The work is this project's: once a version of \(library) holds the commit, which `one-gate review findings` looks for and writes \
+      at the end of this, take it, \
       \(around == nowhere ? "see that the fault is gone" : "take away the workaround at \(around)"), and close this.
       """
     return try findingWritten(

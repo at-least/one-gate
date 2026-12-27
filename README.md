@@ -210,6 +210,11 @@ below).
   that is closed anew as another outcome has its answers written anew, open again. A project that finds an answer wrong
   raises the point again by `one-gate review raise <library> "<title>" --again <id of the old point> < <file>`: the new point
   names the old one and what was answered to it, and the same commit closes the answer.
+  An answer with a commit is work once a version holds it. While the list is made the library's origin is asked for the lowest
+  tag of the form 1.2.3 or v1.2.3 that does, by a clone with no files in `~/.cache/one-gate/libraries`, and the version is
+  written into the answer. One that is in no version yet is counted and not listed, and one of a library with no
+  such tag is listed at once with its commit. `boundOfALookForVersions` in Sources/OneGate/VersionsOfLibraries.swift
+  is how long the list waits for all origins together: of the answers that are left then, it says how many they are.
 - `one-gate review close <id> [<id>…] mended <commit>`, the commit of the checkout that mends them, on a branch of origin,
   `one-gate review close <id> [<id>…] no-fault "<why>"`, or `one-gate review close <id> [<id>…] not-taken-up "<why>"`
   closes the findings of those ids in one commit, pushed: the first two say whether they held, and the last that nobody

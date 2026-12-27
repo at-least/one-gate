@@ -26,7 +26,8 @@ import Testing
       "Where: Sources/Wire.swift:2", "Worked around: Sources/Wire.swift:3",
     ] { #expect(answer.contains("\n\(line)\n"), "\(line): \(answer)") }
     #expect(
-      answer.contains("The work is this project's: take a version of heron that holds"), "\(answer)"
+      answer.contains("The work is this project's: once a version of heron holds the commit"),
+      "\(answer)"
     )
     #expect(
       answer.contains("take away the workaround at Sources/Wire.swift:3, and close this"),

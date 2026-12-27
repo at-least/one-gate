@@ -105,14 +105,16 @@ private func notReviewed(among open: [Finding], in clone: String) throws -> (
 /// `one-gate review findings [--not-reviewed|--not-taken-up] [--newest <n>]`, given the words after findings: the open
 /// findings of the checkout's repository but those that lie in paths that are not reviewed, which are counted, or those
 /// alone, or those closed as not taken up. The first of the three has the points of the repository's users before all others, each
-/// of them whatever `--newest` says, and those of branches apart (`linesOfTheBranches`).
+/// of them whatever `--newest` says, then the answers to what this one raised of which there is something to do
+/// (`AnswersWithTheirVersions`), and those of branches apart (`linesOfTheBranches`).
 func listFindings(
   _ words: [String], of checkout: ReviewedCheckout, home: String, say: (Line) -> Void
 ) throws {
   let began = ContinuousClock.now
   let asked = try FindingsAsked(by: words)
+  let machine = try ReviewMachineFile(home: home)
   let (all, from, clone) = try withFindings(
-    at: ReviewMachineFile(home: home).findingsOrigin(), home: home, say: say
+    at: machine.findingsOrigin(), home: home, say: say
   ) { findings in
     (
       try findings.of(checkout.name), "\(findings.origin) at \(findings.tip)", findings.clone
@@ -127,8 +129,9 @@ func listFindings(
       lying.said = ["which of them lie in paths that are not reviewed is not known, as \(error)"]
     }
   }
+  var ofAnswers: [String] = []
   let ids = Set(lying.findings.map(\.id))
-  let found =
+  var found =
     switch asked.which {
     case .toHandle: open.filter { !ids.contains($0.id) && $0.branches == nil }
     case .notReviewed: lying.findings
@@ -138,13 +141,20 @@ func listFindings(
         !$0.isOpen && $0["outcome"] == notTakenUp && $0["kind"] != kindOfAnAnswer
       }
     }
+  if asked.which == .toHandle {
+    let answers = found.filter { $0["kind"] == kindOfAnAnswer }
+    let looked = try AnswersWithTheirVersions(
+      answers, at: machine.findingsOrigin(), home: home, within: boundOfALookForVersions, say: say)
+    found = found.filter { $0["kind"] != kindOfAnAnswer } + looked.toHandle
+    ofAnswers = looked.said
+  }
   func counted(_ count: Int, _ kind: String) -> String {
     "\(count) \(kind)finding\(count == 1 ? "" : "s")"
   }
   let paths = named(lying.entries)
   var ofBranches: [String] = []
   // each begun as no finding's line is, as the lines of findings are counted
-  var after = lying.said.map { "Of the paths that are not reviewed: \($0)" }
+  var after = ofAnswers + lying.said.map { "Of the paths that are not reviewed: \($0)" }
   if asked.which == .toHandle, !ids.isEmpty {
     after.append(
       "\(counted(ids.count, "more open ")) lie\(ids.count == 1 ? "s" : "") in paths that are not reviewed, \(paths): "
@@ -185,7 +195,7 @@ func listFindings(
   let lines = shown.map { finding in
     let of = [saidOf(finding), finding.ofItsBranches].compactMap { $0 }.joined(separator: ", ")
     return "- \(finding.id) (\(of)): \(finding.title)"
-      + (finding.asAnAnswer.map { " [\($0.said)]" } ?? "")
+      + (finding.saidOfTheAnswer.map { " [\($0)]" } ?? "")
   }
   let (first, what, more) =
     switch asked.which {
