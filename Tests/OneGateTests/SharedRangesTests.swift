@@ -535,3 +535,30 @@ func theOneThatFinishedARangeIsNamedWithThePointsOfAllItsParts(lines: [String], 
       "\(said)")
   }
 }
+
+/// The time told of a line is that of the line itself, and not of an earlier one that it is a part of, whatever signs of a
+/// pattern stand in it.
+@Test(
+  arguments: [
+    ("fake m range a..b 10", "fake m range a..b 1"),
+    ("fake m range a..b failed: [x] (y|z)* 1+1? {2} ^$ \\d", "[x] (y|z)* 1+1? {2} ^$ \\d"),
+  ])
+func theTimeOfALineIsNotThatOfALongerOne(longer: String, line: String) throws {
+  try cloneWithCommits([]) { clone, commits in
+    let line = line.hasPrefix("fake ") ? line : "fake \(line)"
+    for (day, noted) in [("21", longer), ("23", line)] {
+      _ = try answer(
+        git([
+          "notes", "--ref", "\(reviewNotesFetched)fake", "append", "--message", noted, commits[0],
+        ]), in: clone,
+        environment: .ofThisProcess(adding: ["GIT_COMMITTER_DATE": "2026-12-\(day)T12:00:00Z"]))
+    }
+    func time(_ day: Int) -> String {
+      let noon = Date(timeIntervalSince1970: 1_797_854_400 + Double(day - 21) * 86400)
+      return ", noted at \(reviewTimeFormat().string(from: noon))"
+    }
+    #expect(try notedAt(line, in: clone) == time(23))
+    #expect(try notedAt(longer, in: clone) == time(21))
+    #expect(try notedAt("\(line)0 more", in: clone) == "")
+  }
+}

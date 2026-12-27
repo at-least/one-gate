@@ -926,7 +926,10 @@ struct WhereRangesBegin {
 /// brought it, as a finished line holds none: empty where git does not tell it.
 func notedAt(_ line: String, in clone: String) throws -> String {
   let ref = "\(reviewNotesFetched)\(line.prefix { $0 != " " })"
-  let (end, times, _) = try attempt(git(["log", "--format=%ct", "-S\(line)", ref]), in: clone)
+  // the whole line, as a longer one may hold it
+  let whole = "^" + line.replacing(/[\\.\[(*+?{|^$)]/) { "\\\($0.output)" } + "$"
+  let (end, times, _) = try attempt(
+    git(["log", "--format=%ct", "--pickaxe-regex", "-S\(whole)", ref]), in: clone)
   // the oldest, as a later commit of the notes may move it
   guard end == .exited(0), let first = times.split(separator: "\n").last,
     let seconds = TimeInterval(first)
