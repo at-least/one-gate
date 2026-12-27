@@ -227,6 +227,18 @@ import Testing
     }
   }
 
+  /// By hand a part is given out due or not: a false end of one that is not yet due is told as one of a part that is.
+  @Test(arguments: ["exit 0", "exit 79", "exit 81", "exit 82"])
+  func anEndThatOriginDoesNotHaveIsNoneForAPartThatIsNotDue(ends: String) throws {
+    try withOne(.part) { one in
+      try one.reviewed.give(to: ends)
+      let byHand = try one.reviewed.review("range")
+      #expect(byHand.end == .exited(1), "\(byHand.text)")
+      #expect(byHand.text.contains(", and origin has none: "), "\(byHand.text)")
+      #expect(try one.noted() == [], "\(byHand.text)")
+    }
+  }
+
   /// Two entries, of which the command of the first gives no end of a review, or a false one: the second has that review, in a run
   /// of its own too, after a false end at once and after none once the pause is over; and the first is asked once alone.
   @Test(arguments: KindOfReview.allCases, ["exit 5", "exit 0"])

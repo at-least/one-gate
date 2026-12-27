@@ -191,7 +191,6 @@ extension TurnAsked {
   fileprivate func isStillDue(
     _ named: NamedReview, in clone: String, by reviewer: Reviewer, since before: Set<String>
   ) throws -> Bool {
-    let now = Date()
     switch named.kind {
     case .plan: return false
     case .range(let range):
@@ -209,9 +208,12 @@ extension TurnAsked {
     case .part(let part):
       try fetchForReviews(clone) { _ in }
       let reads = try pathsBeingRead(in: clone).reads
-      return partDueLongest(reads, .named(part), for: reviewer.name).map {
-        !$0.part.isGivenUp && $0.part.due(for: reviewer.name) <= now
-      } ?? false
+      // as a range is judged: open by its name, whatever its time, as by hand one is given out due or not, and with no
+      // line of it since it was given out
+      guard partDueLongest(reads, .named(part), for: reviewer.name) != nil else { return false }
+      return try !linesNoted(in: clone).contains {
+        !before.contains($0) && PartLine($0).map(part.isOf) == true
+      }
     }
   }
 }
