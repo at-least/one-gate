@@ -127,6 +127,59 @@ private func withUv(
   }
 }
 
+/// A run by hand looks at no standard, and what it runs takes the packages that a plain run installs, which a clone that
+/// no run was made in lacks.
+@Test(arguments: [["--step", "src/unit"], ["--check", "src/rule"], ["src"]])
+func aRunByHandInstallsThePackagesThatThePlainRunInstalls(words: [String]) throws {
+  let web = [
+    "web/package.json": "{ \"type\": \"module\" }\n",
+    "web/package-lock.json": "{ \"lockfileVersion\": 3, \"packages\": {} }\n",
+    "web/a.js": "globalThis.a = 1;\n", ".gitignore": "node_modules/\n",
+  ]
+  let npm = """
+    [ "$1" = ci ] || exit 1
+    echo ci >>../../installs
+    mkdir node_modules
+    [ ! -e ../../no-network ] || { echo no network; exit 2; }
+    cp package-lock.json node_modules/.package-lock.json
+    """
+  let needs = "cat web/node_modules/.package-lock.json && echo ran >>../ran"
+  let gate = describedGate(describedStep("unit", needs), checks: [describedCheck("rule", needs)])
+  try with("npm", saying: npm, in: web) { folder, environment in
+    try write(["one-gate.json": gate], in: folder)
+    try write(["no-network": ""], in: "\(folder)/..")
+    let why = "the packages of web/package-lock.json were not installed"
+    let plain = try oneGate("test", in: folder, environment: environment)
+    func byHand() throws -> (end: End, log: String) {
+      try attemptInOneLog(
+        try oneGateByItsName(givenBeside: environment) + ["test"] + words, in: folder,
+        environment: .ofThisProcess(adding: environment))
+    }
+    let failed = try byHand()
+    for refused in [plain, failed] {
+      #expect(refused.end == .exited(1), "\(refused.log)")
+      #expect(refused.log.contains("no network"), "\(refused.log)")
+      #expect(refused.log.contains(why), "\(refused.log)")
+      #expect(
+        refused.log.contains("gate: deleted web/node_modules, whose install did not finish"),
+        "\(refused.log)")
+    }
+    #expect(said(in: "\(folder)/../ran") == "", "\(failed.log)")
+    try FileManager.default.removeItem(atPath: "\(folder)/../no-network")
+    try FileManager.default.removeItem(atPath: "\(folder)/../installs")
+
+    let installed = "gate: installed web/node_modules, which was not there"
+    let first = try byHand()
+    #expect(first.end == .exited(0), "\(first.log)")
+    #expect(first.log.contains(installed), "\(first.log)")
+    // the second finds them, and starts no npm
+    let second = try byHand()
+    #expect(second.end == .exited(0), "\(second.log)")
+    #expect(!second.log.contains(installed), "\(second.log)")
+    #expect(said(in: "\(folder)/../installs") == "ci\n", "\(second.log)")
+  }
+}
+
 #if os(Linux)
   /// A step runs what a package brings, which a clone without it lacks: it is there under strace as in every other run, and
   /// npm, whose own files are no step's, is started outside of the trace. One that fails leaves nothing judged.
