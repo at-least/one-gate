@@ -368,7 +368,9 @@ func theRefusalOfACommandAloneGivesLinesThatPass(gate: String, command: String?)
     // a command of another program, one that runs OneGate's elsewhere too, or no subcommand of OneGate's
     "go mod tidy", "swift build", "elsewhere one-gate test", "\(old) green",
   ]
-  try withUnpushed(good.map { "Title\n\nGate: \($0)\nUntested: none\n\(attribution)" }) { folder in
+  // not `none`, which beside a run of one step would say more than ran
+  try withUnpushed(good.map { "Title\n\nGate: \($0)\nUntested: the rest\n\(attribution)" }) {
+    folder in
     #expect(refusal(folder) == nil)
     let all = good.indices.map { "HEAD~\($0)" }
     #expect(asked(all, in: folder).refused == nil)
@@ -495,6 +497,64 @@ func theRefusalOfATrailerWrittenBeforeItsRunSaysTheOrder(message: String, saysTh
     #expect(refused.contains(order) == saysTheOrder, "\(refused)")
     #expect(
       refused.contains("git merge --no-commit, the run, git commit") == saysTheOrder, "\(refused)")
+  }
+}
+
+/// `Untested: none` says that all ran, which a run of a part is not, and neither is a whole run that is only announced.
+@Test(arguments: [
+  (
+    "swift test --filter X: 22 tests of FleetTests and 16 of FleetAcceptance passed", "none",
+    "--filter"
+  ),
+  ("swift test --skip-build --filter X: 3 passed", "`none`.", "--filter"),
+  ("xcodebuild test -only-testing:AppTests: passed", "None", "-only-testing"),
+  ("one-gate test --step fleet/unit: \"fleet: passed build unit\"", "none", "--step"),
+  ("onegate test --step fleet/unit: passed", "none", "--step"),
+  ("swift test --filter X: 3 passed; the whole gate runs on the tip", "none", "--filter"),
+  ("swift test --filter X: 3 passed; one-gate test is left to the stack's run", "none", "--filter"),
+  (
+    "swift test --filter X: 3 passed; then onegate test on the merge that follows", "none",
+    "--filter"
+  ),
+  ("onegate test runs on the tip, swift test --filter X: 22 passed", "none", "--filter"),
+  ("swift test --filter X: 3 passed; make test-unit: passed", "none", "--filter"),
+  ("swift test --filter X: 3 passed; one-gate test fleet/unit: passed", "none", "--filter"),
+  ("swift test --filter X: 3 passed; swift test --skip Y: 9 passed", "none", "--filter"),
+  ("swift test --filter X: 3 passed; xcodebuild build: succeeded", "none", "--filter"),
+])
+func aRunOfAPartBesideUntestedNoneIsRefused(gate: String, untested: String, flag: String) throws {
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
+    let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    for said in [refusal(folder), asked(["HEAD"], in: folder).refused] {
+      let line = try #require(said?.split(separator: "\n").first)
+      #expect(
+        line
+          == "commit \(short) Title: Untested: says none, which is that all ran, though Gate: names a run of a part of "
+          + "the tests (\(flag)) and no whole run that ended: write Untested: the tests that \(flag) left out, left to "
+          + "one-gate test, or name the whole run in Gate: with the line it ended with")
+    }
+  }
+}
+
+/// A whole run that ended, or one that the syntax does not tell from it, lets `none` stand, and so does an `Untested:`
+/// that names what was left out.
+@Test(arguments: [
+  ("swift test --filter X: 3 passed; one-gate test: \"gate: passed, every test step ran\"", "none"),
+  ("swift test --filter X: 3 passed; one-gate test --all: exit 0", "none"),
+  ("swift test --filter X: 3 passed, `onegate test`: passed", "none"),
+  ("swift test --filter X: 3 passed, then make test passes", "none"),
+  ("one-gate test --step fleet/unit: passed; .build/program/debug/one-gate test: exit 0", "none"),
+  ("swift test --filter X: 3 passed; swift test --skip-build: 1280 tests passed", "none"),
+  ("swift test --filter X: 3 passed; swift test of OneGateTests: 1655 tests passed", "none"),
+  ("xcodebuild test -only-testing:A: passed; xcodebuild test: succeeded", "none"),
+  ("swift test: 1280 passed", "none"),
+  ("swift test --filter X: 3 passed", "the tests that --filter left out, left to one-gate test"),
+  ("swift test --filter X: 3 passed", "none of the other tests"),
+  ("git clone --filter-blob: passed", "none"),
+])
+func aWholeRunOrWhatIsLeftOutBesideARunOfAPartIsATrailer(gate: String, untested: String) throws {
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
+    #expect(refusal(folder) == nil, "\(gate)")
   }
 }
 

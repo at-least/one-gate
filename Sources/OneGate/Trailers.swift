@@ -66,13 +66,18 @@ func refuseCommitsWithoutTheirTrailers(_ words: [String], in folder: String, say
     ))
 }
 
+/// What a trailer says, lowercased and without what stands round it.
+private func withoutItsMarks(_ value: String) -> String {
+  value.lowercased().trimmingCharacters(
+    in: .whitespaces.union(.punctuationCharacters).union(.symbols))
+}
+
 /// Whether what a trailer says stands there until its writer knows better: `GATE1`, `TODO: the count`, `to be written`.
 /// Of a `Gate:` one word alone is no command with its end, nor is what begins as one yet to run; `none` is an answer to
 /// either. What stands round one is no part of it, `<TBD>`: some of those marks are punctuation to Foundation (`*`, `"`),
 /// the others symbols (`<`, a backtick, `~`).
 private func isAPlaceholder(_ value: String, of trailer: String) -> Bool {
-  let said = value.lowercased().trimmingCharacters(
-    in: .whitespaces.union(.punctuationCharacters).union(.symbols))
+  let said = withoutItsMarks(value)
   if said == "none" { return false }
   // GATE1, or GATE1, GATE2
   let isTheTrailersName = said.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).allSatisfy {
@@ -108,6 +113,45 @@ private func namesOnlyARunToCome(_ value: String) -> Bool {
   let said = String(value.unicodeScalars.filter { $0 != "`" }).lowercased()
   if said.prefixMatch(of: /[\s*_(]*none\b/.wordBoundaryKind(.simple)) != nil { return false }
   return namesARunToCome(said) && !tellsAnEnd(said)
+}
+
+/// The flag by which a `Gate:` names a run of a part of the tests, as it was written, or nil: swift test's `--filter`,
+/// xcodebuild's `-only-testing`, and `--step` of OneGate's `test`.
+private func flagOfAPartOfTheTests(_ gate: String) -> String? {
+  if gate.contains(/--filter(?![\w-])/) { return "--filter" }
+  if gate.contains(/-only-testing(?![\w-])/) { return "-only-testing" }
+  if gate.contains(/one-?gate\stest\b[^;]*--step(?![\w-])/) { return "--step" }
+  return nil
+}
+
+/// Whether a `Gate:` names a run that may be of all the tests and tells how it ended: OneGate's `test` with neither a
+/// step, a check nor a part, `make test`, and another program's run of its tests with no word that leaves some out
+/// (`swift test --skip-build`, a whole package or target), of which the syntax does not tell whether it was all. A run is
+/// read from its command to the next one named or the next `;` or sentence, so what another run ended with is not its
+/// end. Where this cannot tell, the answer is yes: a right message that is refused costs more than a wrong one that
+/// passes.
+private func namesAWholeRunThatEnded(_ gate: String) -> Bool {
+  let command =
+    /(?:^|[^\w-])(?<name>one-?gate\stest|make test|swift test|xcodebuild|go test|npm test)(?![\w-])/
+  let bare = String(gate.unicodeScalars.filter { $0 != "`" })
+  for clause in bare.split(separator: /;|\.\s/) {
+    let runs = clause.matches(of: command)
+    for (number, run) in runs.enumerated() {
+      let next = number + 1 < runs.count ? runs[number + 1].range.lowerBound : clause.endIndex
+      let rest = clause[run.range.upperBound..<next]
+      if rest.contains(/(?:--filter|-only-testing|--step|--check|--skip)(?![\w-])/) { continue }
+      // one-gate test fleet/unit
+      if run.name.hasPrefix("one"),
+        rest.prefixMatch(of: /(?:\s+--?[\w-]+)*\s+\p{L}[\w.-]*\/[\w.-]+/) != nil
+      {
+        continue
+      }
+      // xcodebuild builds, too
+      if run.name == "xcodebuild", !rest.contains(/\btest\b/) { continue }
+      if tellsAnEnd(rest.lowercased()) { return true }
+    }
+  }
+  return false
 }
 
 /// The names of the program whose command a `Gate:` may give.
@@ -214,6 +258,17 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
             ? "that tells how its run ended, as it was printed (where every step ran and passed: Gate: \(command): \(line))"
             : "its own run ended with, as is done here for another command, one-gate test (Gate: one-gate test: \(line))")
           + "; \(whereNoGateRan)")
+    }
+    // `none` says that all ran
+    let gate = trailers.filter { $0.key == "Gate" }.map(\.value).joined(separator: "; ")
+    let saysAllRan = trailers.contains {
+      $0.key == "Untested" && withoutItsMarks($0.value) == "none"
+    }
+    if saysAllRan, let flag = flagOfAPartOfTheTests(gate), !namesAWholeRunThatEnded(gate) {
+      off.append(
+        "commit \(parts[0]): Untested: says none, which is that all ran, though Gate: names a run of a part of the tests "
+          + "(\(flag)) and no whole run that ended: write Untested: the tests that \(flag) left out, left to one-gate "
+          + "test, or name the whole run in Gate: with the line it ended with")
     }
     if !missing.isEmpty {
       isWrittenBeforeItsRun = true
