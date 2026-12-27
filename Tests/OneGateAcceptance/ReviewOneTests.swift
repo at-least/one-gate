@@ -457,7 +457,7 @@ import Testing
       let made = try reviewed.review("range", "--reviewer", "other", by: findsNothing)
       try #require(made.end == .exited(0), "\(made.text)")
       let by =
-        "other reviewed it, in the range \(start)..\(tip) of its notes, with 0 points, noted at \(Date().formatted(.iso8601.year().month().day()))"
+        "other reviewed it, in the range \(start)..\(tip) of its notes, with 0 points, noted at \(today())"
       for last in [first, tip] {
         let ran = try reviewed.one(
           ["--reviewer", "fake", "range", "\(start)..\(last)"], by: nothingFound)
@@ -480,8 +480,8 @@ import Testing
       try #require(try one.made(by: nothingFound).ended(0))
       let ran = try one.reviewed.one(["--reviewer", "other"] + one.words, by: nothingFound)
       #expect(ran.ended(79), "\(ran.text)")
-      let today = Date().formatted(.iso8601.year().month().day())
-      #expect(ran.text.contains("\(one.line)0, noted at \(today)"), "\(ran.text)")
+      let day = today()
+      #expect(ran.text.contains("\(one.line)0, noted at \(day)"), "\(ran.text)")
     }
   }
 

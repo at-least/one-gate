@@ -272,3 +272,8 @@ func withAReviewedRepository(
     try work(reviewed)
   }
 }
+
+/// The date of now as the program writes it beside a note: the machine's own, which is not UTC's for some hours of each day.
+func today() -> String {
+  Date().formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+}
