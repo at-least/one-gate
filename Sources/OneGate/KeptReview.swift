@@ -49,6 +49,7 @@ struct KeptReview {
   var commit: String? { manifest.commit }
   var lines: [String] { manifest.lines }
   var tell: String? { manifest.tell }
+  var hasFindings: Bool { !manifest.findings.isEmpty }
 
   /// A folder for what a review whose answer the file `answer` keeps has to write: no two reviews share one, as one that was
   /// not sent holds what a later review of the same range does not.
@@ -306,12 +307,36 @@ func sendKept(
       "\(path) keeps a review by \(kept.reviewer), whom \(machine.path) does not give: run it on the machine that made the "
         + "review")
   }
-  let findings = try machine.findingsOrigin()
+  // of a folder with none neither the repository of findings nor what a look at it needs is asked for
+  let findings = kept.hasFindings ? try machine.findingsOrigin() : nil
   let root = checkout.root
   defer { kept.saysWhereItStays(say: say) }
+  /// The points told, where there are any, and then the folder deleted: points that did not reach the session stay in it, and
+  /// the next sending tells them.
+  func tellAndRemove() throws {
+    if let message = kept.tell {
+      let toSend = "the \"tell\" of \(path)/\(manifestName)"
+      guard let agent = reviewer.agent else {
+        throw PointsNotTold(
+          description:
+            "the review is noted, and its points were not told, as \(machine.path) gives \(reviewer.name) no command that "
+            + "tells a session; send \(toSend) to the session of \(kept.repository)")
+      }
+      let program = try tellTheSession(
+        of: kept.repository, message, by: agent, noted: "the review", what: "its points",
+        toSend: toSend)
+      say(.passed("one-gate review: its points told by \(program)"))
+    }
+    kept.remove(say: say)
+  }
   if let line = kept.lines.first, let commit = kept.commit {
     try fetchForReviews(root, say: say)
     if let there = try lineThatEnds(line, on: commit, in: root) {
+      // the run deletes the folder before it tells the points, so of one that stands no session is known to have them
+      if there == line, kept.tell != nil {
+        say(.passed("one-gate review: origin has the note of this review already: \(there)"))
+        return try tellAndRemove()
+      }
       say(
         .passed(
           "one-gate review: nothing was to be sent, as origin has the end of that review already: \(there)"
@@ -319,6 +344,47 @@ func sendKept(
       return kept.remove(say: say)
     }
   }
+  if let findings {
+    try sendFindings(
+      of: kept, at: path, to: findings, notedIn: root, home: home, clock: clock, say: say)
+  } else if kept.lines.isEmpty {
+    say(
+      .passed(
+        "one-gate review: nothing was to be sent, as \(path) holds neither a finding nor a line"))
+  }
+  guard let line = kept.lines.first, let commit = kept.commit else { return kept.remove(say: say) }
+  let ofTheRange = RangeLine(line)?.range
+  var isThere = false
+  let isNoted = try appendNote(
+    kept.lines, on: commit, of: reviewer, in: root, again: "one-gate review send \(path)",
+    sending: path, answer: nil,
+    unless: { other in
+      if other == line { isThere = true }
+      return other == line || isOfAPlan(line) && isAFinishedPlanReview(other)
+        || ofTheRange.map { lineOfAFinishedReview(of: $0, among: [other]) != nil } == true
+    },
+    saying: { other in
+      other == line
+        ? "the note is not written again, as origin has this review's own line by now: \(other)"
+        : saidOfAnothersNote(other)
+    }, clock: clock, say: say)
+  if isNoted {
+    for line in kept.lines {
+      say(
+        .passed(
+          "one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
+    }
+  }
+  guard isNoted || isThere else { return kept.remove(say: say) }
+  try tellAndRemove()
+}
+
+/// The findings of `kept`, the folder at `path`, written to the repository of `findings` by what stands there and by the notes
+/// of the checkout `root`.
+private func sendFindings(
+  of kept: KeptReview, at path: String, to findings: String, notedIn root: String, home: String,
+  clock: ClockOfPushes, say: (Line) -> Void
+) throws {
   var count = 0
   var begin: WhereRangesBegin?
   var said: [String] = []
@@ -348,29 +414,4 @@ func sendKept(
     say(
       .passed("one-gate review: nothing was to be sent, as \(findings) holds the findings already"))
   }
-  if let line = kept.lines.first, let commit = kept.commit {
-    let ofTheRange = RangeLine(line)?.range
-    let isNoted = try appendNote(
-      kept.lines, on: commit, of: reviewer, in: root, again: "one-gate review send \(path)",
-      sending: path, answer: nil,
-      unless: { other in
-        other == line
-          || ofTheRange.map { lineOfAFinishedReview(of: $0, among: [other]) != nil } == true
-      }, clock: clock, say: say)
-    if isNoted {
-      for line in kept.lines {
-        say(
-          .passed(
-            "one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
-      }
-      if let message = kept.tell, let agent = reviewer.agent {
-        kept.remove(say: say)
-        let program = try tellTheSession(
-          of: kept.repository, message, by: agent, noted: "the review", what: "its points",
-          toSend: "what the review's run named as its answer")
-        return say(.passed("one-gate review: its points told by \(program)"))
-      }
-    }
-  }
-  kept.remove(say: say)
 }

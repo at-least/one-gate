@@ -2035,9 +2035,12 @@ one-gate review send <folder>
 
 in a checkout of the repository on that machine writes the findings and the note, by the code that writes a review's own,
 and deletes the folder. It starts no reviewer. Where origin has the end of that review already it sends nothing, says so and
-deletes the folder. A point whose number another review has taken meanwhile gets the next free one. A folder is sent by any
-version of OneGate that reads the number of its form, which its `review.json` says; one of another form, or that is not as
-one was written, is refused with its path. Nothing sends by itself what was
+deletes the folder. Where that end is the very line of the folder of a plan, whose points no session is known to have, it
+tells them first; points that the session did not take stay in the folder, and the next `review send` tells them. A folder
+with no findings asks for no repository of them. A point whose number another review has taken meanwhile gets the next free
+one. A folder is sent by any version of OneGate that
+reads the number of its form, which its `review.json` says. One of another form, or that is not as one was written, is refused
+with its path. Nothing sends by itself what was
 kept: no later run looks for such folders, and the daily reviews treat the review as one whose end is not on origin.
 
 ### A branch reviewed before it lands

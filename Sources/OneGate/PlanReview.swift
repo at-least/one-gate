@@ -786,12 +786,13 @@ private func tell(
 /// refs is let go. It is written in a ref of OneGate's own, deleted after, so that the checkout's own notes stay as they are
 /// and a push that origin refuses leaves none. The refusal says what to run `again`, and where the review's `answer` is.
 /// Whether they were appended: not where one of the lines that origin has on the commit as they are written `isAnothers`, of
-/// the same review, which is said.
+/// the same review, which is said, as `saidOfIt` words it.
 @discardableResult
 func appendNote(
   _ lines: [String], on commit: String, of reviewer: Reviewer, in root: String, again: String,
   sending folder: String? = nil, answer file: String?,
   unless isAnothers: (_ line: String) -> Bool = { _ in false },
+  saying saidOfIt: (_ line: String) -> String = saidOfAnothersNote,
   atMost bound: Duration = boundOfAReviewsPushes, clock: ClockOfPushes = ClockOfPushes(),
   say: (Line) -> Void
 ) throws -> Bool {
@@ -803,7 +804,7 @@ func appendNote(
     let tried = try holdingTheRefsOfReviews(of: root, say: say) {
       try pushedNote(
         lines, on: commit, of: reviewer, in: root, mend: mend, answer: file, unless: isAnothers,
-        say: say)
+        saying: saidOfIt, say: say)
     }
     switch tried {
     case .noted:
@@ -824,6 +825,11 @@ func appendNote(
   }
 }
 
+/// What is said of a review whose note is not written, as another's `line` of the same one stands on origin.
+func saidOfAnothersNote(_ line: String) -> String {
+  "nothing of this review is noted or told, as another machine noted it meanwhile: \(line)"
+}
+
 /// How one push of a note ended.
 private enum TriedNote {
   case noted
@@ -836,7 +842,8 @@ private enum TriedNote {
 /// One push of `appendNote`, under the lock of the clone's refs.
 private func pushedNote(
   _ lines: [String], on commit: String, of reviewer: Reviewer, in root: String, mend: String,
-  answer file: String?, unless isAnothers: (_ line: String) -> Bool, say: (Line) -> Void
+  answer file: String?, unless isAnothers: (_ line: String) -> Bool,
+  saying saidOfIt: (_ line: String) -> String, say: (Line) -> Void
 ) throws -> TriedNote {
   let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
   let writing = "refs/notes/one-gate-review-writing/\(reviewer.name)"
@@ -862,7 +869,7 @@ private func pushedNote(
   {
     say(
       .passed(
-        "one-gate review: nothing of this review is noted or told, as another machine noted it meanwhile: \(line)"
+        "one-gate review: \(saidOfIt(line))"
           + (file.map { "; the answer of this one is \($0)" } ?? "")))
     return .anothers
   }
