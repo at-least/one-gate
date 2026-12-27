@@ -127,7 +127,10 @@ below).
   words with none are refused, as is a program that does not run, before one is made. The program starts in the
   repository's root, with no input, for `programTimeBound` in the library ProcessRunner at most. Its output is the
   command's, OneGate's lines go to the errors, and the command ends with its status, or 128 and the number of the signal
-  that ended it.
+  that ended it. What it prints goes into files that are passed on as they grow, so it writes to no terminal, and it is
+  given `NSUnbufferedIO=YES`, by which xcodebuild writes each line as it has it. One that prints nothing for
+  `secondsOfSilenceOnASimulator` in Sources/OneGateSteps/SilentProgram.swift is ended as hung, with the stacks of the
+  apps in its simulator, and the command is refused.
 - `one-gate format`, in a repository that has not moved from `onegate`, moves it first ("Install `one-gate`", below). It
   lays out `one-gate.json` and the Swift, the Kotlin, the TypeScript, the JavaScript, the CSS, the Python and the shell
   the standard checks, as the standard has them. Beyond the layout it writes one thing: a Swift
@@ -538,7 +541,10 @@ is `true` is left out where it is not so.
     any such end.
 - A check or a step runs one thing. `"run"` is a program and its words, in the folder `"in"`: a step names in its
   `"reads"` the file that pins the version of a tool it starts, as nobody else knows which that is ("The two runs",
-  below). The others know a tool's tests, and refuse a run that passed with fewer than there are:
+  below). An xcodebuild of a `"run"`'s words that tests is given `-test-timeouts-enabled YES`, or the file is refused:
+  without it a test that waits for ever is run for as long as the program is. It bounds no hang outside a test's body,
+  and a script's own xcodebuild is not seen. The others know a tool's tests, and refuse a run that passed with fewer
+  than there are:
   - `"swift-test"` runs the built tests of a package, of the `"targets"` and `"suites"` named; a check before it builds
     them, by `swift build --build-tests`. OneGate lists the package's tests once (the check `test-list`), and refuses a
     test target that holds no test, a target or a suite no entry names, a name that names none, and a run that did not
@@ -1619,11 +1625,12 @@ be deleted is said.
 
 On a Mac one simulator of OneGate's is at work at a time, whichever repository's gate or command asked for it, as each
 takes some gigabytes of memory and a good part of the cores: the next is made once the one before is deleted, and a run
-that waits for its turn is told who has it, as one that waits for a `"lock"` is. A step's bounds begin once it has its simulator. So a project cannot have two at once:
-work that has one and asks for a second (a step with `"simulator"` whose script runs `one-gate simulator`) would wait
-for itself, so it is refused at once and told to use the `{udid}` it was given. A step with no `"simulator"` whose
-script runs `one-gate simulator` waits within its own `"stops-after"`: `"simulator"` on the step itself takes the wait
-out.
+that waits for its turn is told who has it, as one that waits for a `"lock"` is. It is told too how long the program
+that the holder runs there has printed nothing, the command's or a step's. A step's bounds begin once it has its
+simulator. So a project cannot have two at once: work that has one and asks for a second (a step with `"simulator"`
+whose script runs `one-gate simulator`) would wait for itself, so it is refused at once and told to use the `{udid}` it
+was given. A step with no `"simulator"` whose script runs `one-gate simulator` waits within its own `"stops-after"`:
+`"simulator"` on the step itself takes the wait out.
 
 ### Install `one-gate`
 

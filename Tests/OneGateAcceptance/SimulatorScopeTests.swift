@@ -208,6 +208,46 @@ private func onTheStandIn(
   #expect(try onTheStandIn(["sh", "-c", "kill -KILL $$", "{udid}"]).end == .exited(128 + SIGKILL))
 }
 
+/// It prints once and then nothing, as a test that waits for ever does under xcodebuild. The clock is the test's, which
+/// passes the silence it may fall in once that line was looked at.
+@Test func aProgramThatFallsSilentIsEndedWithItsCommandAndItsSimulatorDeleted() throws {
+  let ran = try onTheStandIn(
+    ["sh", "-c", "echo began $NSUnbufferedIO; : >printed; exec sleep 900", "{udid}"],
+    place: "simulator-that-falls-silent")
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.text.split(separator: "\n").contains("began YES"), "\(ran.text)")
+  #expect(ran.text.contains("sh -c echo began"), "\(ran.text)")
+  #expect(
+    ran.text.contains(
+      "printed nothing for \(secondsOfSilenceOnASimulator) s, so one-gate simulator ended it as hung"
+    ),
+    "\(ran.text)")
+  #expect(ran.left.isEmpty, "\(ran.text)")
+}
+
+/// Those in the line read the holder's file: it says from when on the program has printed nothing, and no more once it
+/// has ended, for the command and for a step on a simulator alike, with no bound of silence of its own.
+@Test func theFileOfTheTurnSaysWhenTheHoldersProgramPrintedLast() throws {
+  let holder = "state/holds-turn/one simulator.holder"
+  let ran = try onTheStandIn(["sh", "-c", "cat '\(holder)'", "{udid}"])
+  #expect(ran.text.contains("\"printedAt\":"), "\(ran.text)")
+
+  let file = """
+    {"systems": ["macOS"], "parts": [{"part": "p", "steps": [
+      {"step": "reads", "simulator": "iPhone 17 Pro", "always-runs": true, "fix": "mend it",
+       "run": ["sh", "-c", "grep -c printedAt '\(holder)' >seen", "{udid}"]}]}]}
+    """
+  try besideTheStandIn(files: ["a": "a", ".gitignore": "seen\nstate\n", "one-gate.json": file]) {
+    folder, state in
+    let (end, text) = try attemptInOneLog(
+      [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds"], in: folder,
+      environment: .ofThisProcess(adding: environment(of: state)),
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(0), "\(text)")
+    #expect(try String(contentsOfFile: "\(folder)/seen", encoding: .utf8) == "1\n", "\(text)")
+  }
+}
+
 /// A signal at each act on the simulator, and in the work: the work does not go on, and none is left.
 @Test(arguments: ["list", "create", "rename", "clone", "delete", "work", "abandoned"])
 func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {

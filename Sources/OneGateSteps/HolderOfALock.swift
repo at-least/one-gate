@@ -41,11 +41,14 @@ struct HolderOfALock: Codable, Equatable, Sendable {
   /// When it took the lock.
   let since: Date
   let work: Work?
+  /// When what it runs while it holds the lock printed last, or began where it has printed nothing; nil where no program's
+  /// output is looked at, as for every lock but the turn for a simulator, and in the words of a OneGate that says none.
+  var printedAt: Date? = nil
 
   /// This process, which took the lock at `since`.
-  static func thisProcess(since: Date, work: Work?, numbersToldIn proc: String = "/proc")
-    -> HolderOfALock
-  {
+  static func thisProcess(
+    since: Date, work: Work?, printedAt: Date? = nil, numbersToldIn proc: String = "/proc"
+  ) -> HolderOfALock {
     let (command, leavesOut) = cutWithoutKeys(
       onOneLineWithoutKeys(typedInAShell(wordsOfTheGate)),
       to: .firstCharacters(charactersOfAHoldersCommand))
@@ -58,7 +61,7 @@ struct HolderOfALock: Codable, Equatable, Sendable {
       command: leavesOut ? "\(command) …" : command, process: getpid(), numbers: numbers,
       whyNumbersAreNotKnown: why,
       folder: onOneLineWithoutKeys(folderOfTheGate), since: since,
-      work: work)
+      work: work, printedAt: printedAt)
   }
 
   /// Whether its process's number names it here too. Where what this run's numbers are is not read, that is an error, as
@@ -92,15 +95,16 @@ struct HolderOfALock: Codable, Equatable, Sendable {
   }
 
   /// As a line says it at `now`: `since 2026-12-24T07:00:00Z, 90s ago, by one-gate test in /a/folder, process 7; for 12s it
-  /// has been in the step app/unit`.
+  /// has been in the step app/unit; what it runs has printed nothing for 90s`.
   func said(at now: Date, toldIn proc: String = "/proc") -> String {
     func seconds(_ since: Date) -> String { "\(Int64(max(0, now.timeIntervalSince(since))))s" }
     let does = work.map {
       "; for \(seconds($0.since)) it has been \($0.text)\($0.saidInside)"
     }
+    let silent = printedAt.map { "; what it runs has printed nothing for \(seconds($0))" }
     return
       "since \(since.formatted(.iso8601)), \(seconds(since)) ago, by \(command) in \(folder), process "
-      + "\(process)\(ofItsNumber(toldIn: proc))\(does ?? "")"
+      + "\(process)\(ofItsNumber(toldIn: proc))\(does ?? "")\(silent ?? "")"
   }
 }
 

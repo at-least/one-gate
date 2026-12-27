@@ -27,19 +27,18 @@
 
 package let countsOfSteps = CountsOfSteps(
   everyStep: StepCount(
-    5,
-    "a package-lock.json that stands above no script and no stylesheet which the standard checks has its "
-      + "packages installed by no run, where one whose tree had met the standard already installed them: a step "
-      + "that needs them may fail now, as it did in a run that looked at the standard",
-    sha256: "7b042ac4"),
+    6,
+    "a program that one-gate simulator runs, as a step's own or one that its words start, is ended where it prints "
+      + "nothing for secondsOfSilenceOnASimulator, where it had the hour of any program: a step that ran it may fail now",
+    sha256: "4cbf0e26"),
   ofItsKind: {
     switch $0 {
     case .run:
       StepCount(
-        2,
-        "an xcodebuild of its words that is given SWIFT_WARNINGS_AS_WARNINGS_GROUPS, by which a group of warnings is kept "
-          + "from being errors, is refused as it starts",
-        sha256: "cbe0b12c")
+        3,
+        "an xcodebuild of its words that runs tests and is not given -test-timeouts-enabled YES is refused as the file "
+          + "is read",
+        sha256: "f58e7c41")
     case .swiftTest:
       StepCount(
         3,
@@ -63,13 +62,19 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "36974eef0af11e8beed6c0131cabe5de7e8dd1c8c807f4886060591fb8ef8cb5"
+package let hashOfWhatRunsAStep = "466474ac66411a267c850742163b6c9f8058258139834c29f671ebad7f1cc115"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "36974eef: "
+  "466474ac: "
+  + "a \"run\" whose xcodebuild tests with no bound of a test is refused, for which its count is raised; and since the "
+  + "hash before that, "
+  + "one-gate simulator ends a program that falls silent, for which everyStep is raised; the bounds of a step's program "
+  + "count as they did, by one type that both now use; a step on a simulator is waited for in looks, by which those in "
+  + "line are told of its silence, and it is ended and judged as before, which no release had without the raise above; "
+  + "and since the hash before that, "
   + "the refusal of a comment in a JSON file is in other words, a description's as before, so no text is read or refused "
   + "that was not; and since the hash before that, "
   + "the lines of a \"swift-test\"'s event stream that are unread are what its count is raised for; the words held of that "
