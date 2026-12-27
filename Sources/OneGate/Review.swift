@@ -127,6 +127,8 @@ package func review(
   case "findings":
     try listFindings(
       Array(words.dropFirst()), of: ReviewedCheckout(holding: folder), home: home, say: say)
+  case "send" where words.count == 2:
+    try sendKept(words[1], in: folder, home: home, say: say)
   case "close" where words.count >= 2:
     try close(Array(words.dropFirst()), in: folder, home: home, say: say)
   case "plan" where words.count == 2 || words.count == 4 && words[2] == byAReviewer:
@@ -182,14 +184,15 @@ private func close(
       if seen.insert(id).inserted { ids.append(id) } else { wrong.append("\(id) is given twice") }
     } catch let refused as Refused { wrong.append(refused.description) }
   }
-  try withFindings(
-    at: ReviewMachineFile(home: home).findingsOrigin(), home: home, say: say
-  ) { findings in
+  let origin = try ReviewMachineFile(home: home).findingsOrigin()
+  do {
     // by the outcome's word alone, as each commit that mends one is another
     var before: [String: Int] = [:]
     let time = timestamp()
     let count = "\(ids.count) finding\(ids.count == 1 ? "" : "s") of \(checkout.name)"
-    let pushed = try findings.change(nothing: "nothing closed", say: say) { standing in
+    let pushed = try changeFindings(
+      at: origin, home: home, nothing: "nothing closed", atMost: boundOfAClosingsPushes, say: say
+    ) { standing in
       before = [:]
       var closed: [Finding] = []
       var wrongNow = wrong
@@ -223,7 +226,7 @@ private func close(
     say(
       .passed(
         "one-gate review: closed \(ids.count == 1 ? ids[0] : count) as \(closing.outcome)\(anew), pushed to "
-          + "\(findings.origin) as \(pushed), whose message names \(ids.count == 1 ? "it" : "each") "
+          + "\(origin) as \(pushed), whose message names \(ids.count == 1 ? "it" : "each") "
           + "(\(seconds(since: began))s)"))
   }
 }
@@ -239,7 +242,7 @@ struct ReviewedCheckout {
   }
 }
 
-private func isAName(_ name: String) -> Bool {
+func isAName(_ name: String) -> Bool {
   !name.isEmpty && !name.hasPrefix(".") && name.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil
 }
 
@@ -340,13 +343,8 @@ func withFindings<Made>(
   }
 }
 
-/// The most pushes of one change of the findings, or of one note, where another push comes first each time. Each is over in
-/// seconds and works by what origin then holds, so that a second loss in a row is rare already, and one that is lost so often
-/// has another cause than chance.
-let pushesOfOneChange = 5
-
 /// What was to be pushed is not on origin, or is not known to be, for a cause that says nothing of it: another push came
-/// first each of `pushesOfOneChange` times, or origin did not answer whether it took the push. A review is not noted as
+/// first for as long as it was tried (`TriesOfAPush`), or origin did not answer whether it took the push. A review is not noted as
 /// failed for it, as its points may be on origin.
 struct PushOfNoKnownEnd: Error, CustomStringConvertible {
   let description: String
@@ -377,6 +375,51 @@ struct ChangeOfFindings {
     self.findings = findings
     self.proofs = proofs
     self.message = message
+  }
+}
+
+/// How one push of a change of the findings ended.
+private enum TriedPush {
+  /// Origin has the change, as the commit of that short hash, or nothing was to be written.
+  case done(String?)
+  /// Another push came first, and origin's main stands at that hash by now.
+  case lost(String, standingAt: String)
+}
+
+/// Commits what `made` gives and pushes that to the main of the findings' `origin`: the commit's short hash, or nil where
+/// `made` gives nil, or `before` false, as nothing is to be written. Where another push came first, the clone is made
+/// origin's main again, `made` is asked anew by what stands there, and that is pushed, for as long as `bound` says, with a
+/// pause between. The clone's lock is held for one push alone, so that the other writers of this machine are not held up
+/// meanwhile. `before` is asked before each try, outside that lock and before origin's findings are fetched, so that it
+/// takes nothing from the time between that fetch and the push. A push that is lost for the whole time is refused, saying that
+/// `nothing` was done, and what to do as `mend`.
+func changeFindings(
+  at origin: String, home: String, nothing: String, mend: String = "run the same command again",
+  atMost bound: Duration = boundOfAReviewsPushes, clock: ClockOfPushes = ClockOfPushes(),
+  say: (Line) -> Void, before: () throws -> Bool = { true },
+  _ made: (_ standing: FindingsClone) throws -> ChangeOfFindings?
+) throws -> String? {
+  var tries = TriesOfAPush(atMost: bound, by: clock)
+  while true {
+    guard try before() else { return nil }
+    let tried = try withFindings(at: origin, home: home, say: say) { findings in
+      try findings.tried(nothing: nothing, mend: mend, say: say, made)
+    }
+    switch tried {
+    case .done(let commit):
+      if commit != nil { tries.saysThatItIsPushed("the findings' change", say: say) }
+      return commit
+    case .lost(let said, let tip):
+      let line =
+        "one-gate review: another push to \(origin) came first, so what is written there is worked out anew by what "
+        + "stands at \(tip), and pushed again"
+      guard try tries.goesOnAfterALoss(saying: line, say: say) else {
+        throw PushOfNoKnownEnd(
+          description:
+            "\(said); another push came first \(tries.lost) times in \(tries.took)s, as long as is tried, and the clone "
+            + "is origin's main again: \(mend)")
+      }
+    }
   }
 }
 
@@ -454,57 +497,39 @@ struct FindingsClone {
     return finding
   }
 
-  /// Commits what `made` gives and pushes that to origin's main: the commit's short hash, or nil where `made` gives nil, as
-  /// nothing is to be written. After a push that failed origin's main is taken first: where it holds the commit, origin took
-  /// the push and its answer was lost, so the change is made. Where another machine pushed first, by git's words or by what origin's main is then, the clone
-  /// is made origin's main again, `made` is asked anew by what stands there, and that is pushed, `pushesOfOneChange` times at
-  /// the most. A push that origin refuses for any other reason, or that is lost each time, leaves the clone as origin has
-  /// it and is refused, saying that `nothing` was done.
-  func change(
-    nothing: String, say: (Line) -> Void,
+  /// Commits what `made` gives and pushes that to origin's main once. After a push that failed origin's main is taken first:
+  /// where it holds the commit, origin took the push and its answer was lost, so the change is made. A push that origin
+  /// refuses for any other reason than another's coming first, by git's words or by what origin's main is then, leaves the
+  /// clone as origin has it and is refused, saying that `nothing` was done.
+  fileprivate func tried(
+    nothing: String, mend: String, say: (Line) -> Void,
     _ made: (_ standing: FindingsClone) throws -> ChangeOfFindings?
-  ) throws -> String? {
-    var standing = self
-    for push in 1...pushesOfOneChange {
-      guard let change = try made(standing) else { return nil }
-      let refused = try standing.push(change)
-      let pushed = try answer(git(["-C", clone, "rev-parse", "HEAD"]))
-      let short = try answer(git(["-C", clone, "rev-parse", "--short", "HEAD"]))
-      guard let refused else { return short }
+  ) throws -> TriedPush {
+    guard let change = try made(self) else { return .done(nil) }
+    let refused = try push(change)
+    let pushed = try answer(git(["-C", clone, "rev-parse", "HEAD"]))
+    let short = try answer(git(["-C", clone, "rev-parse", "--short", "HEAD"]))
+    guard let refused else { return .done(short) }
+    try refuseIfInterrupted()
+    let said = "\(nothing): git push to \(origin) \(refused)"
+    let standing: FindingsClone
+    do { standing = try FindingsClone(origin: origin, clone: clone) } catch {
       try refuseIfInterrupted()
-      let said = "\(nothing): git push to \(origin) \(refused)"
-      let before = standing.tip
-      do { standing = try FindingsClone(origin: origin, clone: clone) } catch {
-        try refuseIfInterrupted()
-        throw PushOfNoKnownEnd(
-          description:
-            "\(said), unless origin took it all the same, which is not known, as \(error): mend that and run the same "
-            + "command again")
-      }
-      if try isReached(
-        pushed, by: standing.tip, called: "origin's main \(standing.tip)", in: clone)
-      {
-        say(.passed("one-gate review: \(saidOfAPushThatLanded(short, on: origin, refused))"))
-        return short
-      }
-      guard standing.tip != before || saysThatAnotherPushCameFirst(refused) else {
-        throw Refused(
-          "\(said); the clone is origin's main again, and no other push came first: mend what git's words name, then run "
-            + "the same command again")
-      }
-      guard push < pushesOfOneChange else {
-        throw PushOfNoKnownEnd(
-          description:
-            "\(said); another push came first \(push) times in a row, and the clone is origin's main again: run the same "
-            + "command again")
-      }
-      say(
-        .passed(
-          "one-gate review: another push to \(origin) came first, so what is written there is worked out anew by what "
-            + "stands at \(standing.tip), and pushed again (push \(push + 1) of \(pushesOfOneChange) at the most)"
-        ))
+      throw PushOfNoKnownEnd(
+        description:
+          "\(said), unless origin took it all the same, which is not known, as \(error): mend that and \(mend)"
+      )
     }
-    return nil
+    if try isReached(pushed, by: standing.tip, called: "origin's main \(standing.tip)", in: clone) {
+      say(.passed("one-gate review: \(saidOfAPushThatLanded(short, on: origin, refused))"))
+      return .done(short)
+    }
+    guard standing.tip != tip || saysThatAnotherPushCameFirst(refused) else {
+      throw Refused(
+        "\(said); the clone is origin's main again, and no other push came first: mend what git's words name, then \(mend)"
+      )
+    }
+    return .lost(said, standingAt: standing.tip)
   }
 
   /// The change written in the clone, committed and pushed to origin's main: nil, or how git push ended and what it said,

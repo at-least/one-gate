@@ -138,7 +138,7 @@ import Testing
       says: ["ended with exit status 82: ", "; its end is on origin, so it is not made again"]),
     EndOfACommand(
       ends: "exit 75", isAFailureOfTheRun: true,
-      says: ["; the review's end is not on origin, so it is tried again in 1440 minutes"]),
+      says: ["sends what was kept, and else it is tried again in 1440 minutes"]),
     EndOfACommand(ends: "exit 77", isAFailureOfTheRun: true, says: [noStart, soonAgain]),
     EndOfACommand(
       ends: "echo 'the words are refused'; exit 1", isAFailureOfTheRun: true,

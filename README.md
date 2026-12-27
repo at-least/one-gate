@@ -200,9 +200,10 @@ below).
   which the machine's file `~/.config/one-gate/review.json` names by its key `findings`, the repository's git address,
   and OneGate keeps its own clone of them in `~/.cache/one-gate/findings`, made origin's main again by each command.
   Where another machine's push came first, what is to be written is worked out anew by what then stands and pushed again,
-  `pushesOfOneChange` times (Sources/OneGate/Review.swift) at the most, here as for the findings and the notes of a review; a
-  push that git ended as failed and that origin holds all the same is done, and not made again; a
-  push that origin refuses for another reason closes nothing, and is refused with git's words.
+  after a pause, for as long as `boundOfAClosingsPushes` says, and the findings and notes of a review for as long as
+  `boundOfAReviewsPushes` (both in Sources/OneGate/TriesOfAPush.swift); the first try that was lost is said, then one a
+  minute, then how it ended. A push that git ended as failed and that origin holds all the same is done, and not made
+  again; a push that origin refuses for another reason closes nothing, and is refused with git's words.
 - The reviewers of the machine's file, its list `reviewers`, share the work: each plan, each range of commits and each part
   of a path that is read whole is reviewed by one of them. A review goes to the first entry of the file that can have it:
   the one that has a free place, whose quota is not spent, that needs no host which the repository closes to its reviews
@@ -2010,13 +2011,30 @@ an answer, so it is for the program that asked the reviewers to note it, once no
 | 80 | the reviewer's quota is spent |
 | 81 | the review failed, and the failure is on origin, but for one of a branch, whose failure the lines before say and origin does not |
 | 82 | reviewed and noted, but a plan's points, or what is left unread of a part, did not reach the session, or may not have: the lines before say what to send to whom |
-| 75 | reviewed, but its end is not on origin |
+| 75 | reviewed, but its end is not on origin: the lines before name the one-gate review send that sends what was kept |
 | 77 | no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong or closes a host that the reviewer needs, which is mended there: the lines before say which |
 | 1 | the words, or the machine's file as it is written, are refused |
 | 128 and a signal's number | a signal ended it, and the last lines say what of it is on origin |
 
 What the shared code would print of the variables that an entry's `environment` names, a missing one's name too, stands in
 no line of this command, as its lines go to another machine: they name the reviewer and that key.
+
+### A review that did not get to origin
+
+What a review has to write is kept on the machine that made it before the first push: its findings with their proofs, and
+the lines of its note, in a folder beside the reviews' answers, `~/.cache/one-gate/reviews/<repository>/…unsent`. The folder
+goes once origin has the note. Where it does not get there, as when origin refuses the push or the bound of the tries
+ends first, the run says last where the folder lies and on which machine, and
+
+```
+one-gate review send <folder>
+```
+
+in a checkout of the repository on that machine writes the findings and the note, by the code that writes a review's own,
+and deletes the folder. It starts no reviewer. Where origin has the end of that review already it sends nothing, says so and
+deletes the folder. A point whose number another review has taken meanwhile gets the next free one. A folder that another
+version of OneGate wrote, or that is not as one was written, is refused with its path. Nothing sends by itself what was
+kept: no later run looks for such folders, and the daily reviews treat the review as one whose end is not on origin.
 
 ### A branch reviewed before it lands
 
@@ -2069,7 +2087,7 @@ refused for want of one.
 | 0 | reviewed, now or before, and the lines before name each finding, or say that there is none |
 | 1 | refused before any reviewer was asked: the words, the task, the branch, the machine's file, or a fetch that failed |
 | 5 | the review was started where a command had it made, or may have been, and its end did not come back: the same command again finds that end on origin, or has the review made |
-| 75 | a review was made, and its end is not on origin |
+| 75 | a review was made, and its end is not on origin: where a line before names a folder that keeps it, one-gate review send of that folder, on the machine where it lies, sends it |
 | 77 | no reviewer was started, or one that is not signed in and read nothing, as something is missing or failed that no wait of this command mends: the lines before say what |
 | 79 | the branch moved on, landed or went meanwhile, so nothing is to be reviewed of what it was |
 | 80 | the quota of each reviewer that was asked is spent |

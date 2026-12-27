@@ -191,6 +191,9 @@ func reviewRange(
       range = next
     }
     let begin = try WhereRangesBegin(in: clone)
+    /// What the review has to write, kept until origin has it: said last where it did not get there.
+    var kept: KeptReview?
+    defer { kept?.saysWhereItStays(say: say) }
     let before = Set(begin.lines)
     let followsTheBound = try begin.whatFollowsTheBound(of: range.named)
     let isTheLastTry = followsTheBound == .nobody
@@ -206,6 +209,7 @@ func reviewRange(
           .passed(
             "one-gate review: nothing of the range \(range.words) is written, as it is to be made no longer: \(why)"
           ))
+        kept?.remove(say: say)
         return false
       }
       comes(to: stage.asItWrites)
@@ -233,22 +237,28 @@ func reviewRange(
     let answer =
       "\(home)/\(reviewsFolderInHome)/\(repository)/"
       + nameOfARangesAnswer(endingAt: range.tip, by: reviewer.name)
-    /// The line noted, nil for an end that is noted nowhere.
-    func note(_ end: RangeReviewEnd) throws -> String? {
+    /// The line of `end` and what is noted beside it, none for an end that is noted nowhere.
+    func lines(of end: RangeReviewEnd) -> [String] {
       guard
         let line = rangeNoteLine(reviewer, excluded: range.excluded, tip: range.tip, end: end)
-      else { return nil }
-      var beside: [String] = []
+      else { return [] }
       // a failed range is in the next one, whose note says of the same commits what this one's would, but for one that is
       // given to the reviewer no more
-      if end.isTheLast(ofARangeThatIs: isTheLastTry) {
-        beside = notReviewed.lines(of: reviewer, reviewed: reviewed)
-      }
+      guard end.isTheLast(ofARangeThatIs: isTheLastTry) else { return [line] }
+      return [line] + notReviewed.lines(of: reviewer, reviewed: reviewed)
+    }
+    /// The line noted, nil for an end that is noted nowhere. What is kept of it goes once origin has it.
+    func note(_ end: RangeReviewEnd) throws -> String? {
+      let noted = lines(of: end)
+      guard let line = noted.first else { return nil }
       try appendNote(
-        [line] + beside, on: range.tip, of: reviewer, in: clone, again: "\(again) in \(clone)",
-        answer: answer, say: say)
+        noted, on: range.tip, of: reviewer, in: clone, again: "\(again) in \(clone)",
+        sending: kept?.folder, answer: answer, say: say)
       comes(to: .noted)
-      for other in beside { say(.passed("one-gate review: noted beside its end: \(other)")) }
+      for other in noted.dropFirst() {
+        say(.passed("one-gate review: noted beside its end: \(other)"))
+      }
+      if kept?.lines.first == line { kept?.remove(say: say) }
       return line
     }
     if notReviewed.isNoneToReview, try !mayBeWritten() { return nil }
@@ -283,11 +293,16 @@ func reviewRange(
         }
       // of which nothing is written
       if answered.end == .quotaSpent { return answered.end }
+      let raised = timestamp()
+      kept = underReview.keep(
+        answered, raised: raised, folder: folder, lines: lines(of: answered.end),
+        isOnTheDefaultBranch: true, say: say)
+      let mend = kept?.howItIsSent ?? "run the same command again"
       do {
         guard
           try underReview.writeFindings(
-            of: answered, findings: findings, home: home, folder: folder, where: mayBeWritten,
-            isOnTheDefaultBranch: { true }, say: say)
+            of: answered, raised: raised, findings: findings, home: home, folder: folder,
+            mend: mend, where: mayBeWritten, isOnTheDefaultBranch: { true }, say: say)
         else { return nil }
       } catch {
         try refuseIfInterrupted()
@@ -302,8 +317,8 @@ func reviewRange(
         }
         guard
           try underReview.writeFindings(
-            of: answered, findings: findings, home: home, folder: folder, where: mayBeWritten,
-            isOnTheDefaultBranch: { true }, say: say)
+            of: answered, raised: raised, findings: findings, home: home, folder: folder,
+            mend: mend, where: mayBeWritten, isOnTheDefaultBranch: { true }, say: say)
         else { return nil }
       }
       return answered.end
@@ -735,54 +750,84 @@ struct RangeUnderReview {
     return answered
   }
 
+  /// The commits of the range, as the findings name them.
+  private func subjects() throws -> [String] {
+    try OneGate.answer(
+      git(["log", "--format=%h %s", range.tip] + range.excluded.map { "^\($0)" }), in: clone
+    ).split(separator: "\n").map(String.init)
+  }
+
+  /// The findings of `answered`, raised at `raised`, over what `standing` holds of the repository's, with their proofs from
+  /// the review's `folder`, and how many they are. The change is empty where there are none.
+  private func change(
+    of answered: RangeAnswered, raised: String, folder: String, subjects: [String],
+    isOnTheDefaultBranch: Bool, over standing: [Finding]
+  ) throws -> ChangeOfFindings {
+    let review = RangeReviewed(
+      repository: repository, range: range, reviewer: reviewer, form: answered.form,
+      commits: subjects, machine: shortHostName(), answer: answer,
+      raised: raised, stands: stands)
+    let written = try findingsOfARange(
+      review, end: answered.end, why: answered.failure, given: answered.given,
+      isOnTheDefaultBranch: isOnTheDefaultBranch, standing: standing)
+    let ids = idsOfThePoints(
+      answered.given.points, of: review, end: answered.end, standing: standing)
+    let proofs = zip(answered.given.points, ids).flatMap { point, id in
+      point.proofs.map {
+        (from: "\(proofsTaken(in: folder))/\(point.number)/\($0)", to: "\(id)/\($0)")
+      }
+    }
+    return ChangeOfFindings(
+      written, proofs: proofs, message: "\(repository) \(range.words) by \(reviewer.name)")
+  }
+
+  /// What `answered` has to write and the `lines` of its note, kept on this machine by what stood before the review, so
+  /// that neither the fetch nor the push of the findings has to succeed first.
+  func keep(
+    _ answered: RangeAnswered, raised: String, folder: String, lines: [String],
+    isOnTheDefaultBranch: Bool, say: (Line) -> Void
+  ) -> KeptReview? {
+    keptIfItCanBe(say: say) {
+      try KeptReview.keep(
+        in: KeptReview.folder(ofTheReviewAnsweredIn: answer), repository: repository,
+        reviewer: reviewer.name, commit: lines.isEmpty ? nil : range.tip, lines: lines,
+        change: try change(
+          of: answered, raised: raised, folder: folder, subjects: try subjects(),
+          isOnTheDefaultBranch: isOnTheDefaultBranch, over: written))
+    }
+  }
+
   /// What a review gave written as findings, its proofs from the review's folder, in one commit pushed; none for a
   /// spent quota. Whether they were: not where they may not be written, which is asked anew for each push, and after it whether
   /// the default branch holds the range by then.
   func writeFindings(
-    of answered: RangeAnswered, findings: String, home: String, folder: String,
-    where mayBeWritten: () throws -> Bool, isOnTheDefaultBranch: () throws -> Bool,
-    say: (Line) -> Void
+    of answered: RangeAnswered, raised: String, findings: String, home: String, folder: String,
+    mend: String, where mayBeWritten: () throws -> Bool,
+    isOnTheDefaultBranch: () throws -> Bool, say: (Line) -> Void
   ) throws -> Bool {
-    let subjects = try OneGate.answer(
-      git(["log", "--format=%h %s", range.tip] + range.excluded.map { "^\($0)" }), in: clone
-    ).split(separator: "\n").map(String.init)
-    let review = RangeReviewed(
-      repository: repository, range: range, reviewer: reviewer, form: answered.form,
-      commits: subjects, machine: shortHostName(), answer: answer,
-      raised: timestamp(), stands: stands)
-    return try withFindings(at: findings, home: home, say: say) { findings in
-      var count = 0
-      var isLeft = false
-      let pushed = try findings.change(
-        nothing:
-          "the review's findings were not written, nor its note, so the next run reviews the range again; its "
-          + "answer is \(answer)", say: say
-      ) { standing in
+    var count = 0
+    var isLeft = false
+    // read once, before the findings are fetched, as what lies between that fetch and the push is what others can come in
+    let subjects = try subjects()
+    let pushed = try changeFindings(
+      at: findings, home: home,
+      nothing: "the review's findings were not written, nor its note; its answer is \(answer)",
+      mend: mend, say: say,
+      before: {
         isLeft = try !mayBeWritten()
-        if isLeft { return nil }
-        let standing = try standing.of(repository)
-        let written = try findingsOfARange(
-          review, end: answered.end, why: answered.failure, given: answered.given,
-          isOnTheDefaultBranch: try isOnTheDefaultBranch(), standing: standing)
-        let ids = idsOfThePoints(
-          answered.given.points, of: review, end: answered.end, standing: standing)
-        let proofs = zip(answered.given.points, ids).flatMap { point, id in
-          point.proofs.map {
-            (from: "\(proofsTaken(in: folder))/\(point.number)/\($0)", to: "\(id)/\($0)")
-          }
-        }
-        count = written.count
-        return written.isEmpty
-          ? nil
-          : ChangeOfFindings(
-            written, proofs: proofs, message: "\(repository) \(range.words) by \(reviewer.name)")
-      }
-      if let pushed {
-        say(
-          .passed("one-gate review: \(count) findings written to \(findings.origin) as \(pushed)"))
-      }
-      return !isLeft
+        return !isLeft
+      },
+      { standing in
+        let change = try change(
+          of: answered, raised: raised, folder: folder, subjects: subjects,
+          isOnTheDefaultBranch: try isOnTheDefaultBranch(), over: try standing.of(repository))
+        count = change.findings.count
+        return change.findings.isEmpty ? nil : change
+      })
+    if let pushed {
+      say(.passed("one-gate review: \(count) findings written to \(findings) as \(pushed)"))
     }
+    return !isLeft
   }
 }
 

@@ -199,8 +199,9 @@ import Testing
       #expect(ran.ended(75), "\(ran.text)")
       if isGone { return }
       #expect(try one.noted() == [], "\(ran.text)")
-      let command = "one-gate review one --reviewer fake \(one.words.joined(separator: " "))"
-      #expect(ran.text.contains("run \(command)"), "\(ran.text)")
+      // what was made is kept, and sent: nothing is reviewed again for it
+      let kept = "\(one.reviewed.home)/.cache/one-gate/reviews/kite/"
+      #expect(ran.text.contains("run one-gate review send \(kept)"), "\(ran.text)")
     }
   }
 

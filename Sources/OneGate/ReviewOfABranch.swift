@@ -48,7 +48,9 @@ enum EndOfABranchsReview: CaseIterable {
     case .noEndCame:
       "the review was started where a command had it made, or may have been, and its end did not come back: the same command "
         + "again finds that end on origin, or has the review made"
-    case .notOnOrigin: "a review was made, and its end is not on origin"
+    case .notOnOrigin:
+      "a review was made, and its end is not on origin: where a line before names a folder that keeps it, one-gate review "
+        + "send of that folder, on the machine where it lies, sends it"
     case .noReviewerStarted:
       "no reviewer was started, or one that is not signed in and read nothing, as something is missing or failed that no wait "
         + "of this command mends: the lines before say what"

@@ -1,0 +1,341 @@
+import Foundation
+
+/// What a folder's name ends with that keeps a review, and what it ends with while it is written.
+private let kept = ".unsent"
+private let beingWritten = ".writing"
+
+/// The file of a kept folder that says what is in it, and the folder of it that holds the findings and their proofs, by
+/// their paths in the repository of findings.
+private let manifestName = "review.json"
+private let findingsName = "findings"
+
+/// What a review has to write on origin, kept on this machine until origin has it, so that one whose pushes did not get
+/// through is sent by `one-gate review send` and not made anew. It is a folder beside the reviews' answers, written whole and
+/// then named.
+struct KeptReview {
+  private struct Manifest: Codable {
+    var version: String
+    var repository: String
+    var reviewer: String
+    /// The commit whose note gets `lines`: nil where there are none.
+    var commit: String?
+    var lines: [String]
+    /// The ids of the findings, and the paths of the proofs.
+    var findings: [String]
+    var proofs: [String]
+    /// The message of the findings' commit.
+    var message: String
+    /// What the repository's session is told once the note is there: nil where nothing is.
+    var tell: String?
+  }
+
+  let folder: String
+  private let manifest: Manifest
+
+  var repository: String { manifest.repository }
+  var reviewer: String { manifest.reviewer }
+  var commit: String? { manifest.commit }
+  var lines: [String] { manifest.lines }
+  var tell: String? { manifest.tell }
+
+  /// A folder for what a review whose answer the file `answer` keeps has to write: no two reviews share one, as one that was
+  /// not sent holds what a later review of the same range does not.
+  static func folder(ofTheReviewAnsweredIn answer: String) -> String {
+    (answer.hasSuffix(".txt") ? String(answer.dropLast(4)) : answer) + "-"
+      + UUID().uuidString.prefix(8).lowercased() + kept
+  }
+
+  /// `change` and `lines`, the note of `commit`, written to `folder`, where nothing stands.
+  static func keep(
+    in folder: String, repository: String, reviewer: String, commit: String?, lines: [String],
+    change: ChangeOfFindings, tell: String? = nil
+  ) throws -> KeptReview {
+    let manifest = Manifest(
+      version: oneGateVersion, repository: repository, reviewer: reviewer, commit: commit,
+      lines: lines, findings: change.findings.map(\.id), proofs: change.proofs.map(\.to),
+      message: change.message, tell: tell)
+    let writing = folder + beingWritten
+    let files = FileManager.default
+    let findings = "\(writing)/\(findingsName)"
+    try files.createDirectory(atPath: findings, withIntermediateDirectories: true)
+    for finding in change.findings {
+      try files.createDirectory(
+        atPath: folderHolding("\(findings)/\(finding.id)"), withIntermediateDirectories: true)
+      try Data(finding.file.utf8).write(to: URL(fileURLWithPath: "\(findings)/\(finding.id).md"))
+    }
+    for proof in change.proofs {
+      try files.createDirectory(
+        atPath: folderHolding("\(findings)/\(proof.to)"), withIntermediateDirectories: true)
+      try files.copyItem(atPath: proof.from, toPath: "\(findings)/\(proof.to)")
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    try encoder.encode(manifest).write(to: URL(fileURLWithPath: "\(writing)/\(manifestName)"))
+    try files.moveItem(atPath: writing, toPath: folder)
+    return KeptReview(folder: folder, manifest: manifest)
+  }
+
+  private init(folder: String, manifest: Manifest) {
+    (self.folder, self.manifest) = (folder, manifest)
+  }
+
+  /// The review kept in `folder`, refused where it is not one that this version of one-gate wrote: nothing of it is a
+  /// command, and no path of it leads outside the names of its findings.
+  init(at folder: String) throws {
+    func wrong(_ why: String) -> Refused {
+      Refused("\(folder) is no kept review that can be sent, as \(why)")
+    }
+    guard !folder.hasSuffix(beingWritten) else { throw wrong("it was never written whole") }
+    let path = "\(folder)/\(manifestName)"
+    let manifest: Manifest
+    do {
+      manifest = try JSONDecoder().decode(Manifest.self, from: try bytes(ofFile: path))
+    } catch { throw wrong("\(path) cannot be read as one: \(error)") }
+    guard manifest.version == oneGateVersion else {
+      throw wrong(
+        "OneGate \(manifest.version) wrote it, and this is \(oneGateVersion): its files can be read there, under "
+          + "\(findingsName)/")
+    }
+    guard isAName(manifest.repository) else { throw wrong("its repository is no name") }
+    guard manifest.commit.map(isAWholeHash) ?? manifest.lines.isEmpty else {
+      throw wrong("its commit is no whole hash")
+    }
+    guard
+      manifest.lines.allSatisfy({
+        $0.hasPrefix("\(manifest.reviewer) ") && !$0.contains(where: \.isNewline)
+      })
+    else { throw wrong("a line of it is none of its reviewer's") }
+    for id in manifest.findings {
+      let parts = id.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+      guard parts.count == 2, parts[0] == manifest.repository, isAName(parts[1]) else {
+        throw wrong("\(id) is no finding's id of \(manifest.repository)")
+      }
+    }
+    self.folder = folder
+    self.manifest = manifest
+    for proof in manifest.proofs {
+      let parts = proof.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+      guard parts.count > 2, manifest.findings.contains("\(parts[0])/\(parts[1])"),
+        parts.allSatisfy({ !["", ".", ".."].contains($0) && $0.lowercased() != ".git" })
+      else { throw wrong("\(proof) is no path of a proof of one of its findings") }
+      try refuseWhatIsNoFile(proof, called: wrong)
+    }
+    for id in manifest.findings { try refuseWhatIsNoFile("\(id).md", called: wrong) }
+  }
+
+  /// Refuses a `path` under the findings' folder that is no regular file, or leads through anything but folders.
+  private func refuseWhatIsNoFile(_ path: String, called wrong: (String) -> Refused) throws {
+    var here = folder
+    let parts = [findingsName] + path.split(separator: "/").map(String.init)
+    for (index, part) in parts.enumerated() {
+      here += "/\(part)"
+      let type = try attributesIfThere(at: here)?[.type] as? FileAttributeType
+      guard type == (index == parts.count - 1 ? .typeRegular : .typeDirectory) else {
+        throw wrong("\(here) is not the \(index == parts.count - 1 ? "file" : "folder") it names")
+      }
+    }
+  }
+
+  /// What is to be written where `standing` holds the repository's findings by now: nil where all of it is there. A finding
+  /// that stands there is not written again, nor over what has become of it since, but for one that this review closes and
+  /// that is still open. A point whose id another review has taken meanwhile gets the next free number.
+  func change(over standing: FindingsClone) throws -> ChangeOfFindings? {
+    let findings = "\(folder)/\(findingsName)"
+    let there = try standing.of(manifest.repository)
+    let mine = try manifest.findings.map { id in
+      guard let finding = Finding(id: id, file: try textOfAll(ofFile: "\(findings)/\(id).md"))
+      else { throw Refused("\(findings)/\(id).md is no finding") }
+      return finding
+    }
+    /// The same finding of the same review, whatever its id and what was added to it since.
+    func isThere(_ finding: Finding) -> Bool {
+      there.contains { other in
+        other["reviewer"] == finding["reviewer"] && other["raised"] == finding["raised"]
+          && other["point"] == finding["point"] && other.title == finding.title
+          && other.text.replacing(other.id, with: "").hasPrefix(
+            finding.text.replacing(finding.id, with: ""))
+      }
+    }
+    var taken = Set(there.map(\.id))
+    var renamed: [String: String] = [:]
+    var written: [Finding] = []
+    for finding in mine {
+      if !finding.isOpen {
+        // the closing of a failed review, which this review read
+        if there.contains(where: { $0.id == finding.id && $0.isOpen }) { written.append(finding) }
+        continue
+      }
+      if isThere(finding) { continue }
+      let standingNow = there.first { $0.id == finding.id }
+      if finding["kind"] == "failed" {
+        // one for each tip and reviewer, which a later failure writes over
+        let count = { (one: Finding) in one["failures"].flatMap { Int($0) } ?? 0 }
+        if let standingNow, count(standingNow) >= count(finding) { continue }
+      } else if taken.contains(finding.id) {
+        let prefix = String(finding.id.reversed().drop(while: \.isNumber).reversed())
+        let last = taken.compactMap {
+          $0.hasPrefix(prefix) ? Int($0.dropFirst(prefix.count)) : nil
+        }.max()
+        let id = "\(prefix)\((last ?? 0) + 1)"
+        renamed[finding.id] = id
+        taken.insert(id)
+      } else {
+        taken.insert(finding.id)
+      }
+      written.append(finding)
+    }
+    guard !written.isEmpty else { return nil }
+    let changedIds = try Regex(
+      "(?:" + renamed.keys.map(NSRegularExpression.escapedPattern).joined(separator: "|")
+        + ")(?![0-9])")
+    /// `text` with each id that changed, which no digit follows that would make it another, in one pass, as a new id may be
+    /// the former one of another point.
+    func renaming(_ text: String) -> String {
+      guard !renamed.isEmpty else { return text }
+      return text.replacing(changedIds) { match in
+        let id = String(text[match.range])
+        return renamed[id] ?? id
+      }
+    }
+    let ids = Set(written.map(\.id))
+    return ChangeOfFindings(
+      try written.map { finding in
+        guard
+          let one = Finding(id: renamed[finding.id] ?? finding.id, file: renaming(finding.file))
+        else { throw Refused("\(finding.id) of \(folder) is no finding once its id is changed") }
+        return one
+      },
+      proofs: manifest.proofs.compactMap { path in
+        let id = path.split(separator: "/").prefix(2).joined(separator: "/")
+        guard ids.contains(id) else { return nil }
+        return (
+          from: "\(findings)/\(path)", to: (renamed[id] ?? id) + path.dropFirst(id.count)
+        )
+      }, message: manifest.message)
+  }
+
+  /// Deletes the folder, as origin has all of it, or another's end of the same review.
+  func remove(say: (Line) -> Void) {
+    do { try FileManager.default.removeItem(atPath: folder) } catch {
+      say(.failed("one-gate review: \(folder), which is sent, cannot be deleted: \(error)"))
+    }
+  }
+
+  /// The command that sends what is kept, as the mend of a push that failed names it, at the end of the run's lines.
+  var howItIsSent: String {
+    "run one-gate review send \(folder) in a checkout of \(repository) on \(shortHostName()), which starts no reviewer"
+  }
+
+  /// Says how what is kept is sent, where the folder is still there: the last thing a run does that did not get it through.
+  func saysWhereItStays(say: (Line) -> Void) {
+    guard FileManager.default.fileExists(atPath: folder) else { return }
+    say(
+      .failed(
+        "one-gate review: what this review has to write is kept in \(folder) on \(shortHostName()): once origin can be "
+          + "written, run one-gate review send \(folder) in a checkout of \(repository) there, which starts no reviewer"
+      ))
+  }
+}
+
+/// Keeps what is to be written, where that can be done: a failure is said, and leaves the push to be tried all the same.
+func keptIfItCanBe(say: (Line) -> Void, _ keep: () throws -> KeptReview) -> KeptReview? {
+  do { return try keep() } catch {
+    say(
+      .failed(
+        "one-gate review: what this review has to write is not kept on this machine, so that one whose push fails is made "
+          + "anew: \(error)"))
+    return nil
+  }
+}
+
+/// The line of origin's notes, fetched into `clone`, by which origin has the end that `line` notes already: the line itself,
+/// or a finished review of the very range or plan.
+func lineThatEnds(_ line: String, on commit: String, in clone: String) throws -> String? {
+  let lines = try linesNoted(in: clone)
+  if lines.contains(line) { return line }
+  if let read = RangeLine(line), read.part == nil {
+    return lineOfAFinishedReview(of: read.range, among: lines)
+  }
+  if isOfAPlan(line) {
+    return try reviewLines(of: commit, repository: clone).first(where: isAFinishedPlanReview)
+  }
+  return nil
+}
+
+/// `one-gate review send <folder>`, in a checkout of the repository: what a review kept there, written by what stands on
+/// origin now and by the code that writes a review's own, with no reviewer started. Where origin has the end of that review
+/// already nothing is sent. The folder is deleted once origin has all of it.
+func sendKept(
+  _ given: String, in folder: String, home: String, clock: ClockOfPushes = ClockOfPushes(),
+  say: (Line) -> Void
+) throws {
+  let path = URL(
+    fileURLWithPath: given, relativeTo: URL(fileURLWithPath: folder, isDirectory: true)
+  ).standardizedFileURL.path
+  let kept = try KeptReview(at: path)
+  let checkout = try ReviewedCheckout(holding: folder)
+  guard checkout.name == kept.repository else {
+    throw Refused(
+      "\(path) keeps a review of \(kept.repository), and this checkout is of \(checkout.name): run it in a checkout of "
+        + "\(kept.repository)")
+  }
+  let machine = try ReviewMachineFile(home: home)
+  guard let reviewer = machine.reviewers.first(where: { $0.name == kept.reviewer }) else {
+    throw Refused(
+      "\(path) keeps a review by \(kept.reviewer), whom \(machine.path) does not give: run it on the machine that made the "
+        + "review")
+  }
+  let findings = try machine.findingsOrigin()
+  let root = checkout.root
+  defer { kept.saysWhereItStays(say: say) }
+  if let line = kept.lines.first, let commit = kept.commit {
+    try fetchForReviews(root, say: say)
+    if let there = try lineThatEnds(line, on: commit, in: root) {
+      say(
+        .passed(
+          "one-gate review: nothing was to be sent, as origin has the end of that review already: \(there)"
+        ))
+      return kept.remove(say: say)
+    }
+  }
+  var count = 0
+  let pushed = try changeFindings(
+    at: findings, home: home, nothing: "the kept findings were not written",
+    mend: "run one-gate review send \(path) again", clock: clock, say: say
+  ) { standing in
+    let change = try kept.change(over: standing)
+    count = change?.findings.count ?? 0
+    return change
+  }
+  if let pushed {
+    say(.passed("one-gate review: \(count) findings written to \(findings) as \(pushed)"))
+  } else if kept.lines.isEmpty {
+    say(
+      .passed("one-gate review: nothing was to be sent, as \(findings) holds the findings already"))
+  }
+  if let line = kept.lines.first, let commit = kept.commit {
+    let ofTheRange = RangeLine(line)?.range
+    let isNoted = try appendNote(
+      kept.lines, on: commit, of: reviewer, in: root, again: "one-gate review send \(path)",
+      sending: path, answer: nil,
+      unless: { other in
+        other == line
+          || ofTheRange.map { lineOfAFinishedReview(of: $0, among: [other]) != nil } == true
+      }, clock: clock, say: say)
+    if isNoted {
+      for line in kept.lines {
+        say(
+          .passed(
+            "one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
+      }
+      if let message = kept.tell, let agent = reviewer.agent {
+        kept.remove(say: say)
+        let program = try tellTheSession(
+          of: kept.repository, message, by: agent, noted: "the review", what: "its points",
+          toSend: "what the review's run named as its answer")
+        return say(.passed("one-gate review: its points told by \(program)"))
+      }
+    }
+  }
+  kept.remove(say: say)
+}

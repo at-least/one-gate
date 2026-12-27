@@ -263,37 +263,27 @@ func aClosingThatAnotherPushCameBeforeIsWrittenOverIt(whileOriginTakesIt: Bool) 
     }
   }
 
-  /// A race lost each time is not run for ever: it is refused with where the answer lies, and nothing is noted.
-  @Test func aPushThatLosesEveryRaceIsRefusedWithWhereTheAnswerLies() throws {
-    try withARange { reviewed, tip in
-      // one more than are lost, so that a sixth push of the command would be lost too, and counted
-      try reviewed.others(
-        before: .note,
-        (1...6).map { reviewed.anotherNote("fake a-model plan another-\($0)", on: tip) })
-      let ofTheNote = try reviewed.review("range", by: raisesAPoint)
-      #expect(ofTheNote.end == .exited(1), "\(ofTheNote.text)")
-      #expect(
-        ofTheNote.text.contains(
-          "another push came first 5 times in a row: run one-gate review range in "),
-        "\(ofTheNote.text)")
-      let answer = try reviewed.answerOfTheRange(endingAt: tip)
-      #expect(
-        ofTheNote.text.contains("again; the review's answer is \(answer)"), "\(ofTheNote.text)")
-      #expect(try reviewed.pushes(of: .note) == 5)
-      #expect(try !reviewed.noted(on: tip).contains { $0.contains(" range ") })
-    }
+  /// Others' pushes come first many times in a row, as where one closes findings one by one for minutes: each change is tried
+  /// again until it lands, and what is said of it is the first loss and how it ended, not a line for each.
+  @Test func aPushThatLostSevenRacesInARowLandsAtTheEighth() throws {
     try withARange { reviewed, tip in
       try reviewed.others(
         before: .findings,
-        (1...6).map { reviewed.anotherClone("echo \($0) >another.txt", as: "another") })
+        (1...7).map { reviewed.anotherClone("echo \($0) >another.txt", as: "another") })
+      try reviewed.others(
+        before: .note,
+        (1...7).map { reviewed.anotherNote("fake a-model plan another-\($0)", on: tip) })
       let (end, text) = try reviewed.review("range", by: raisesAPoint)
-      #expect(end == .exited(1), "\(text)")
-      #expect(text.contains("another push came first 5 times in a row"), "\(text)")
-      let answer = try reviewed.answerOfTheRange(endingAt: tip)
-      #expect(text.contains("its answer is \(answer)"), "\(text)")
-      #expect(try reviewed.pushes(of: .findings) == 5)
-      #expect(try reviewed.noted(on: tip) == [])
-      #expect(try reviewed.idsOfTheFindings() == [])
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.reviewsHad() == 1)
+      #expect(try reviewed.pushes(of: .findings) == 8)
+      #expect(try reviewed.pushes(of: .note) == 8)
+      #expect(try reviewed.idsOfTheFindings() == ["kite/range-\(tip.prefix(12))-fake-1"])
+      #expect(try reviewed.noted(on: tip).filter { $0.contains(" range ") }.count == 1)
+      let lines = text.split(separator: "\n")
+      #expect(lines.filter { $0.contains("came first, so") }.count == 2, "\(text)")
+      #expect(text.contains("the findings' change is pushed at try 8, after "), "\(text)")
+      #expect(text.contains("the note is pushed at try 8, after "), "\(text)")
     }
   }
 #endif
@@ -344,3 +334,135 @@ func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
       try reviewed.pushes(of: .note) == (other == "fake" && theirs != ours ? 2 : 1), "\(text)")
   }
 }
+
+#if os(Linux)
+  /// Keeps origin from taking any push of the findings, as it refuses one for a reason of its own.
+  private func refuseTheFindings(of reviewed: ReviewedRepository) throws {
+    try write(
+      ["findings.git/hooks/update": "#!/bin/sh\necho 'not today' >&2\nexit 1\n"],
+      in: reviewed.folder)
+    try makeExecutable("\(reviewed.folder)/findings.git/hooks/update")
+  }
+
+  private func takeTheFindingsAgain(of reviewed: ReviewedRepository) throws {
+    try FileManager.default.removeItem(atPath: "\(reviewed.folder)/findings.git/hooks/update")
+  }
+
+  extension ReviewedRepository {
+    /// The folders that keep a review of kite, by their paths.
+    fileprivate func keptReviews() throws -> [String] {
+      let folder = "\(home)/.cache/one-gate/reviews/kite"
+      return try FileManager.default.contentsOfDirectory(atPath: folder)
+        .filter { $0.hasSuffix(".unsent") }.sorted().map { "\(folder)/\($0)" }
+    }
+
+    /// `one-gate review send`, by a reviewer that records it where one is started.
+    fileprivate func sent(_ folder: String) throws -> (end: End, text: String) {
+      try review("send", folder, by: "echo asked >>\"$home/asked\"; exit 9")
+    }
+  }
+
+  /// A review whose findings origin did not take is kept whole, the last lines name the folder and the command, and
+  /// `review send` writes the findings, their proofs and the note with no reviewer started. Sent twice, the second says that
+  /// origin has its end.
+  @Test(arguments: [false, true])
+  func aReviewThatWasNotSentIsKeptAndSentByOneCommand(isOfABranch: Bool) throws {
+    try withARange { reviewed, landed in
+      var tip = landed
+      let ran: (end: End, text: String)
+      if isOfABranch {
+        try git(["switch", "--quiet", "--create", "kites"], in: reviewed.checkout)
+        tip = try reviewed.committed(["b.txt": "b\n"], "A branch")
+        try git(["push", "--quiet", "origin", "kites"], in: reviewed.checkout)
+        try refuseTheFindings(of: reviewed)
+        try write(["task.txt": "Add a kite\n"], in: reviewed.home)
+        ran = try reviewed.started(
+          [
+            "sh", "-c", "exec \"$0\" review branch kites < \"$1\"",
+            try besideTheTests("one-gate"), "\(reviewed.home)/task.txt",
+          ], by: raisesAPoint)
+      } else {
+        let start = try gitAnswer(["rev-parse", "\(tip)^"], in: reviewed.checkout)
+        try refuseTheFindings(of: reviewed)
+        ran = try reviewed.review(
+          "one", "--reviewer", "fake", "range", "\(start)..\(tip)", by: raisesAPoint)
+      }
+      #expect(ran.end == .exited(75), "\(ran.text)")
+      let kept = try reviewed.keptReviews()
+      try #require(kept.count == 1, "\(ran.text)")
+      let last = ran.text.split(separator: "\n").suffix(4).joined(separator: "\n")
+      #expect(
+        last.contains("run one-gate review send \(kept[0]) in a checkout of kite"), "\(ran.text)")
+      #expect(try reviewed.noted(on: tip).allSatisfy { !$0.contains(" range ") }, "\(ran.text)")
+
+      let copy = "\(reviewed.home)/a-copy.unsent"
+      try FileManager.default.copyItem(atPath: kept[0], toPath: copy)
+      try takeTheFindingsAgain(of: reviewed)
+      let (end, text) = try reviewed.sent(kept[0])
+      #expect(end == .exited(0), "\(text)")
+      let id = "kite/range-\(tip.prefix(12))-fake-1"
+      #expect(try reviewed.idsOfTheFindings() == [id], "\(text)")
+      #expect(try reviewed.ofTheFindings("show", "main:\(id)/proof.sh") == "true")
+      #expect(try reviewed.noted(on: tip).contains { $0.contains(" range ") && $0.hasSuffix(" 1") })
+      #expect(try reviewed.keptReviews() == [], "\(text)")
+      #expect(try reviewed.lines(of: "asked") == [], "\(text)")
+
+      let findings = try reviewed.ofTheFindings("rev-parse", "main")
+      let again = try reviewed.sent(copy)
+      #expect(again.end == .exited(0), "\(again.text)")
+      #expect(
+        again.text.contains("nothing was to be sent, as origin has the end of that review already"),
+        "\(again.text)")
+      #expect(!FileManager.default.fileExists(atPath: copy))
+      #expect(try reviewed.ofTheFindings("rev-parse", "main") == findings)
+      #expect(try reviewed.noted(on: tip).filter { $0.contains(" range ") }.count == 1)
+    }
+  }
+
+  /// A run that a signal ends between its reviewer's answer and its push loses nothing.
+  @Test func aRunEndedByASignalBeforeItsPushKeepsWhatItWasToWrite() throws {
+    try withARange { reviewed, tip in
+      // the script is a child of the stand-in of git, itself one of the program
+      try reviewed.others(
+        before: .findings,
+        [
+          "p=$PPID; while [ $p -gt 1 ] && [ \"$(cat /proc/$p/comm)\" != one-gate ]; do p=$(cut -d' ' -f4 /proc/$p/stat); done; "
+            + "kill -TERM $p; sleep 30"
+        ])
+      let ran = try reviewed.review("range", by: raisesAPoint)
+      #expect(ran.end == .exited(143), "\(ran.text)")
+      let kept = try reviewed.keptReviews()
+      try #require(kept.count == 1, "\(ran.text)")
+      #expect(ran.text.contains("run one-gate review send \(kept[0])"), "\(ran.text)")
+      #expect(try reviewed.idsOfTheFindings() == [])
+      let (end, text) = try reviewed.sent(kept[0])
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.idsOfTheFindings() == ["kite/range-\(tip.prefix(12))-fake-1"], "\(text)")
+      #expect(try reviewed.noted(on: tip).contains { $0.hasSuffix(" 1") }, "\(text)")
+      #expect(try reviewed.lines(of: "asked") == [], "\(text)")
+    }
+  }
+
+  /// A plan's note that did not get there is sent too, and the session is told its points then.
+  @Test func aPlansNoteThatWasNotSentIsSentAndItsPointsAreTold() throws {
+    try withAReviewedRepository { reviewed in
+      let plan = try reviewed.pushed(["plans/kites.md": "# Kites\n"], "Plan the kites")
+      let hook = "\(reviewed.folder)/kite.git/hooks/pre-receive"
+      try write(["kite.git/hooks/pre-receive": "#!/bin/sh\nexit 1\n"], in: reviewed.folder)
+      try makeExecutable(hook)
+      let ran = try reviewed.review(
+        "one", "--reviewer", "fake", "plan", plan,
+        by: "printf '### 1. A\\n\\nIt.\\n\\nPoints raised: 1\\n'")
+      #expect(ran.end == .exited(75), "\(ran.text)")
+      let kept = try reviewed.keptReviews()
+      try #require(kept.count == 1, "\(ran.text)")
+      try FileManager.default.removeItem(atPath: hook)
+      let (end, text) = try reviewed.sent(kept[0])
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.noted(on: plan).contains { $0.hasSuffix(" 1") }, "\(text)")
+      let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
+      #expect(told.contains("### 1. A"), "\(told)")
+      #expect(try reviewed.keptReviews() == [], "\(text)")
+    }
+  }
+#endif

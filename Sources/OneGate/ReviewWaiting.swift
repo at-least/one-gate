@@ -509,7 +509,8 @@ extension ReviewTurn {
     {
     case .notBegun: ", so \(again(in: rests.ofNoReview))"
     case .notNoted:
-      "; the review's end is not on origin, so \(again(in: rests.ofALostEnd))"
+      "; the review's end is not on origin: one-gate review send of the folder that a line before names sends what was "
+        + "kept, and else \(again(in: rests.ofALostEnd))"
     case .nothingStarted:
       "; the command is given nothing of \(pair.repository) by \(pair.reviewer) for \(Int(rests.ofNoEnd / 60)) minutes, or "
         + "until the next run where that begins before"

@@ -221,6 +221,9 @@ func answerOnAPlan(
       return stands == .finished ? nil : stands
     }
     let answer = plan.answer(of: reviewer, home: home)
+    /// The note of a review that finished, kept until origin has it: said last where it did not get there.
+    var kept: KeptReview?
+    defer { kept?.saysWhereItStays(say: say) }
     /// Whether it was noted, which one that is `alone` is not where another machine's line stands by then.
     func note(_ end: ReviewEnd) throws -> Bool {
       reaches(.writing(isOfAReviewer: true))
@@ -231,9 +234,22 @@ func answerOnAPlan(
               + "answer of this one is \(answer)"))
         return false
       }
+      if case .points(let points) = end {
+        kept = keptIfItCanBe(say: say) {
+          try KeptReview.keep(
+            in: KeptReview.folder(ofTheReviewAnsweredIn: answer), repository: plan.repository,
+            reviewer: reviewer.name, commit: plan.commit,
+            lines: [planNoteLine(reviewer, commit: plan.commit, isFirst: plan.isFirst, end: end)],
+            change: ChangeOfFindings([], message: ""),
+            tell: points > 0
+              ? try message(of: points, of: plan, by: reviewer, home: home).said : nil)
+        }
+      }
       let isNoted = try OneGate.note(
         end, on: plan, by: reviewer, home: home, again: asked.command(of: plan, by: reviewer),
+        sending: kept?.folder,
         unless: asked == .alone ? { isOfAPlan($0, by: reviewer.name) } : { _ in false }, say: say)
+      kept?.remove(say: say)
       if isNoted { reaches(.noted) }
       return isNoted
     }
@@ -666,11 +682,12 @@ private func reviewed(
 
 private func note(
   _ end: ReviewEnd, on plan: PlanToReview, by reviewer: Reviewer, home: String, again: String,
-  unless isAnothers: (_ line: String) -> Bool = { _ in false }, say: (Line) -> Void
+  sending folder: String? = nil, unless isAnothers: (_ line: String) -> Bool = { _ in false },
+  say: (Line) -> Void
 ) throws -> Bool {
   let line = planNoteLine(reviewer, commit: plan.commit, isFirst: plan.isFirst, end: end)
   let isNoted = try appendNote(
-    [line], on: plan.commit, of: reviewer, in: plan.root, again: again,
+    [line], on: plan.commit, of: reviewer, in: plan.root, again: again, sending: folder,
     // of one that a command had made the answer is on the machine that made it
     answer: reviewer.agent.map { _ in plan.answer(of: reviewer, home: home) }, unless: isAnothers,
     say: say)
@@ -719,15 +736,11 @@ func tellTheSession(
   }
 }
 
-/// The points of a finished review told to the repository's session: the answer, or of one past `toldOfAnAnswer` its
-/// beginning and the file that holds it whole.
-private func tell(
-  _ points: Int, of plan: PlanToReview, by reviewer: Reviewer, as agent: Agent, home: String,
-  say: (Line) -> Void
-) throws {
-  guard points > 0 else {
-    return say(.passed("one-gate review: \(reviewer.name) raised no point, so nobody is told"))
-  }
+/// What the repository's session is told of the points of a finished review: the answer, or of one past `toldOfAnAnswer` its
+/// beginning and the file that holds it whole, which it then `leavesOut` the rest of.
+private func message(of points: Int, of plan: PlanToReview, by reviewer: Reviewer, home: String)
+  throws -> (said: String, leavesOut: Bool)
+{
   let answer = plan.answer(of: reviewer, home: home)
   let (beginning, leavesOut) = cutWithoutKeys(
     try textOfAll(ofFile: answer), to: .firstCharacters(toldOfAnAnswer))
@@ -741,6 +754,19 @@ private func tell(
       ? "Its answer is too long to be told whole: read the file \(answer) on \(host), which begins:\n\n"
       : "Its answer:\n\n")
     + beginning.trimmingCharacters(in: .whitespacesAndNewlines)
+  return (message, leavesOut)
+}
+
+/// The points of a finished review told to the repository's session.
+private func tell(
+  _ points: Int, of plan: PlanToReview, by reviewer: Reviewer, as agent: Agent, home: String,
+  say: (Line) -> Void
+) throws {
+  guard points > 0 else {
+    return say(.passed("one-gate review: \(reviewer.name) raised no point, so nobody is told"))
+  }
+  let answer = plan.answer(of: reviewer, home: home)
+  let (message, leavesOut) = try message(of: points, of: plan, by: reviewer, home: home)
   let program = try tellTheSession(
     of: plan.repository, message, by: agent, noted: "the review", what: "its points",
     toSend: answer)
@@ -755,28 +781,62 @@ private func tell(
 /// Appends `lines` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. After a push
 /// that failed origin's ref is taken first: where it holds the commit, origin took the push and its answer was lost, so the
 /// note is there. Where another push came first, by git's words or by what origin's ref is then, the lines are appended to
-/// what it holds now and pushed again, `pushesOfOneChange` times at the most. It is
-/// written in a ref of OneGate's own, deleted after, so that the checkout's own notes stay as they are and a push that
-/// origin refuses leaves none. The refusal says what to run `again`, and where the review's `answer` is. Whether they were
-/// appended: not where one of the lines that origin has on the commit as they are written `isAnothers`, of the same review,
-/// which is said.
+/// what it holds now and pushed again, for as long as `bound` says, with a pause between, in which the lock of the clone's
+/// refs is let go. It is written in a ref of OneGate's own, deleted after, so that the checkout's own notes stay as they are
+/// and a push that origin refuses leaves none. The refusal says what to run `again`, and where the review's `answer` is.
+/// Whether they were appended: not where one of the lines that origin has on the commit as they are written `isAnothers`, of
+/// the same review, which is said.
 @discardableResult
 func appendNote(
   _ lines: [String], on commit: String, of reviewer: Reviewer, in root: String, again: String,
-  answer file: String?, unless isAnothers: (_ line: String) -> Bool = { _ in false },
+  sending folder: String? = nil, answer file: String?,
+  unless isAnothers: (_ line: String) -> Bool = { _ in false },
+  atMost bound: Duration = boundOfAReviewsPushes, clock: ClockOfPushes = ClockOfPushes(),
   say: (Line) -> Void
 ) throws -> Bool {
-  try holdingTheRefsOfReviews(of: root, say: say) {
-    try appendNoteWithTheRefsHeld(
-      lines, on: commit, of: reviewer, in: root, again: again, answer: file, unless: isAnothers,
-      say: say)
+  let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
+  // what was kept is sent, and nothing is reviewed again for it
+  let mend = folder.map { "run one-gate review send \($0)" } ?? "run \(again) again"
+  var tries = TriesOfAPush(atMost: bound, by: clock)
+  while true {
+    let tried = try holdingTheRefsOfReviews(of: root, say: say) {
+      try pushedNote(
+        lines, on: commit, of: reviewer, in: root, mend: mend, answer: file, unless: isAnothers,
+        say: say)
+    }
+    switch tried {
+    case .noted:
+      tries.saysThatItIsPushed("the note", say: say)
+      return true
+    case .anothers: return false
+    case .lost(let said):
+      let line =
+        "one-gate review: another push to origin's \(ref) came first, so the note is written over what it holds now, "
+        + "and pushed again"
+      guard try tries.goesOnAfterALoss(saying: line, say: say) else {
+        let answered = file.map { "; the review's answer is \($0)" } ?? ""
+        throw Refused(
+          "\(said); another push came first \(tries.lost) times in \(tries.took)s, as long as is tried: \(mend)"
+            + answered)
+      }
+    }
   }
 }
 
-private func appendNoteWithTheRefsHeld(
-  _ lines: [String], on commit: String, of reviewer: Reviewer, in root: String, again: String,
+/// How one push of a note ended.
+private enum TriedNote {
+  case noted
+  /// Nothing was written, as origin has another's line of the same review, which is said.
+  case anothers
+  /// Another push came first; the words say what was refused.
+  case lost(String)
+}
+
+/// One push of `appendNote`, under the lock of the clone's refs.
+private func pushedNote(
+  _ lines: [String], on commit: String, of reviewer: Reviewer, in root: String, mend: String,
   answer file: String?, unless isAnothers: (_ line: String) -> Bool, say: (Line) -> Void
-) throws -> Bool {
+) throws -> TriedNote {
   let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
   let writing = "refs/notes/one-gate-review-writing/\(reviewer.name)"
   func written() throws -> String { try answer(git(["rev-parse", writing]), in: root) }
@@ -794,71 +854,60 @@ private func appendNoteWithTheRefsHeld(
     return try written()
   }
   defer { deleteAWrittenRef(writing, in: root, say: say) }
-  var there = try takeOrigins()
-  for push in 1...pushesOfOneChange {
-    if there != nil,
-      let line = try linesOfTheNote(on: commit, in: writing, repository: root).first(
-        where: isAnothers)
-    {
-      say(
-        .passed(
-          "one-gate review: nothing of this review is noted or told, as another machine noted it meanwhile: \(line)"
-            + (file.map { "; the answer of this one is \($0)" } ?? "")))
-      return false
-    }
-    try inFolder { folder in
-      // by a file, as Linux starts no program with a word of 128 KiB, and paths may stand in the lines
-      let words = "\(folder)/lines"
-      try Data(lines.joined(separator: "\n").utf8).write(to: URL(fileURLWithPath: words))
-      _ = try answer(
-        gitThatWritesRefs([
-          "-c", "user.name=one-gate", "-c", "user.email=one-gate@localhost", "notes", "--ref",
-          writing, "append", "--file", words, commit,
-        ]), in: root)
-    }
-    let its = try written()
-    let pushed = try attemptInOneLog(
-      git(["push", "--quiet", "origin", "\(writing):\(ref)"]), in: root,
-      stoppingAfter: networkBound)
-    if pushed.end == .exited(0) { return true }
-    try refuseIfInterrupted()
-    let words = pushed.log
-    let ended = "ended with \(pushed.end.whatHappened): \(why(words))"
-    let said = "the note \(lines[0]) was not pushed to origin's \(ref): git push \(ended)"
-    let answered = file.map { "; the review's answer is \($0)" } ?? ""
-    let now: String?
-    let isThere: Bool
-    do {
-      now = try takeOrigins()
-      isThere =
-        try now.map { try isReached(its, by: $0, called: "origin's \(ref)", in: root) } ?? false
-    } catch {
-      try refuseIfInterrupted()
-      throw Refused(
-        "\(said), unless origin took it all the same, which is not known, as \(error): run \(again) again once that is "
-          + "mended\(answered)")
-    }
-    if isThere {
-      say(
-        .passed(
-          "one-gate review: \(saidOfAPushThatLanded(String(its.prefix(12)), on: "origin's \(ref)", ended))"
-        ))
-      return true
-    }
-    guard now != there || saysThatAnotherPushCameFirst(words) else {
-      throw Refused("\(said); run \(again) again once that is mended\(answered)")
-    }
-    guard push < pushesOfOneChange else {
-      throw Refused(
-        "\(said); another push came first \(push) times in a row: run \(again) again\(answered)")
-    }
-    there = now
+  let there = try takeOrigins()
+  if there != nil,
+    let line = try linesOfTheNote(on: commit, in: writing, repository: root).first(
+      where: isAnothers)
+  {
     say(
       .passed(
-        "one-gate review: another push to origin's \(ref) came first, so the note is written over what it holds now, and "
-          + "pushed again (push \(push + 1) of \(pushesOfOneChange) at the most)"))
+        "one-gate review: nothing of this review is noted or told, as another machine noted it meanwhile: \(line)"
+          + (file.map { "; the answer of this one is \($0)" } ?? "")))
+    return .anothers
   }
-  return false
+  try inFolder { folder in
+    // by a file, as Linux starts no program with a word of 128 KiB, and paths may stand in the lines
+    let words = "\(folder)/lines"
+    try Data(lines.joined(separator: "\n").utf8).write(to: URL(fileURLWithPath: words))
+    _ = try answer(
+      gitThatWritesRefs([
+        "-c", "user.name=one-gate", "-c", "user.email=one-gate@localhost", "notes", "--ref",
+        writing, "append", "--file", words, commit,
+      ]), in: root)
+  }
+  let its = try written()
+  let pushed = try attemptInOneLog(
+    git(["push", "--quiet", "origin", "\(writing):\(ref)"]), in: root,
+    stoppingAfter: networkBound)
+  if pushed.end == .exited(0) { return .noted }
+  try refuseIfInterrupted()
+  let words = pushed.log
+  let ended = "ended with \(pushed.end.whatHappened): \(why(words))"
+  let said = "the note \(lines[0]) was not pushed to origin's \(ref): git push \(ended)"
+  let answered = file.map { "; the review's answer is \($0)" } ?? ""
+  let now: String?
+  let isThere: Bool
+  do {
+    now = try takeOrigins()
+    isThere =
+      try now.map { try isReached(its, by: $0, called: "origin's \(ref)", in: root) } ?? false
+  } catch {
+    try refuseIfInterrupted()
+    throw Refused(
+      "\(said), unless origin took it all the same, which is not known, as \(error): \(mend) once that is "
+        + "mended\(answered)")
+  }
+  if isThere {
+    say(
+      .passed(
+        "one-gate review: \(saidOfAPushThatLanded(String(its.prefix(12)), on: "origin's \(ref)", ended))"
+      ))
+    return .noted
+  }
+  guard now != there || saysThatAnotherPushCameFirst(words) else {
+    throw Refused("\(said); \(mend) once that is mended\(answered)")
+  }
+  return .lost(said)
 }
 
 /// Origin's branches and its review notes fetched into `clone`, so that the reviews read what origin holds.

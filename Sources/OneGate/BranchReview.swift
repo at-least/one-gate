@@ -177,18 +177,30 @@ func reviewBranch(
       "\(home)/\(reviewsFolderInHome)/\(repository)/"
       + nameOfARangesAnswer(endingAt: range.tip, by: reviewer.name)
     let notReviewed = try RangeNotReviewed(range, of: clone)
+    /// What the review has to write, kept until origin has it: said last where it did not get there.
+    var kept: KeptReview?
+    defer { kept?.saysWhereItStays(say: say) }
+    /// The line of `end` and what is noted beside it, where it is noted: a count of points alone.
+    func lines(of end: RangeReviewEnd) -> [String] {
+      guard case .points = end,
+        let line = rangeNoteLine(reviewer, excluded: range.excluded, tip: range.tip, end: end)
+      else { return [] }
+      return [line] + notReviewed.lines(of: reviewer, reviewed: range.words)
+    }
     /// Notes `end`, a count of points: nil where another machine noted that this very range is reviewed.
     func note(_ end: RangeReviewEnd) throws -> String? {
-      guard
-        let line = rangeNoteLine(reviewer, excluded: range.excluded, tip: range.tip, end: end)
-      else { return nil }
-      let beside = notReviewed.lines(of: reviewer, reviewed: range.words)
+      let noted = lines(of: end)
+      guard let line = noted.first else { return nil }
       let isNoted = try appendNote(
-        [line] + beside, on: range.tip, of: reviewer, in: clone, again: again, answer: answer,
+        noted, on: range.tip, of: reviewer, in: clone, again: again, sending: kept?.folder,
+        answer: answer,
         unless: { lineOfAFinishedReview(of: named, among: [$0]) != nil }, say: say)
+      kept?.remove(say: say)
       guard isNoted else { return nil }
       comes(to: .noted)
-      for other in beside { say(.passed("one-gate review: noted beside its end: \(other)")) }
+      for other in noted.dropFirst() {
+        say(.passed("one-gate review: noted beside its end: \(other)"))
+      }
       return line
     }
     let written = try withFindings(at: findings, home: home, say: say) { findings in
@@ -239,6 +251,7 @@ func reviewBranch(
           .passed(
             "one-gate review: nothing of \(its) is written, as another machine noted it meanwhile: \(line)"
           ))
+        kept?.remove(say: say)
         return false
       }
       comes(to: stage.asItWrites)
@@ -260,11 +273,18 @@ func reviewBranch(
       switch answered.end {
       case .quotaSpent, .failed: return answered
       case .points, .atTheBound:
+        let raised = timestamp()
+        kept = underReview.keep(
+          answered, raised: raised, folder: folder, lines: lines(of: answered.end),
+          isOnTheDefaultBranch: try hasLanded(), say: say)
         guard
           try underReview.writeFindings(
-            of: answered, findings: findings, home: home, folder: folder, where: mayBeWritten,
-            isOnTheDefaultBranch: hasLanded, say: say)
+            of: answered, raised: raised, findings: findings, home: home, folder: folder,
+            mend: kept?.howItIsSent ?? "run the same command again",
+            where: mayBeWritten, isOnTheDefaultBranch: hasLanded, say: say)
         else { return nil }
+        // of one with no line to note, origin has all of it now
+        if kept?.lines.isEmpty == true { kept?.remove(say: say) }
         return answered
       }
     }

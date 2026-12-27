@@ -150,7 +150,8 @@ enum EndOfOneReview: CaseIterable {
     case .notToldAll:
       "reviewed and noted, but a plan's points, or what is left unread of a part, did not reach the session, or may not have: "
         + "the lines before say what to send to whom"
-    case .notOnOrigin: "reviewed, but its end is not on origin"
+    case .notOnOrigin:
+      "reviewed, but its end is not on origin: the lines before name the one-gate review send that sends what was kept"
     case .noReviewerStarted:
       "no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another "
         + "machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong or closes a "
@@ -338,8 +339,9 @@ extension StageOfATurn {
     case .beforeTheReviewer, .withACommand, .reviewing:
       "nothing that a reviewer gave in this run is on origin"
     case .writing:
-      "whether its end is on origin is not known, as it was being written: the same command again finds it there, or "
-        + "makes the review"
+      "whether its end is on origin is not known, as it was being written: one-gate review send of the folder that a "
+        + "line before names sends what is missing of it, and with no folder named the same command again finds it there, "
+        + "or makes the review"
     case .noted: "its end is on origin"
     }
   }

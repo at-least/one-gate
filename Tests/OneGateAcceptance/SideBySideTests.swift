@@ -167,7 +167,7 @@ import Testing
       #expect(end == .exited(1), "\(text)")
       #expect(
         text.contains(
-          "the review's end is not on origin, so it is tried again in 1440 minutes, or by the next run"
+          "sends what was kept, and else it is tried again in 1440 minutes, or by the next run"
         ), "\(text)")
       #expect(text.contains("fake: ranges 1"), "\(text)")
       #expect(try kite.noted(on: tip) == [], "\(text)")

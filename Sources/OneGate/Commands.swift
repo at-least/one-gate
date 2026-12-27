@@ -47,7 +47,7 @@ package let subcommands: [Subcommand] = [
       "findings [\(listsNotReviewed)|\(listsNotTakenUp)] [--newest <n>]",
       "close <id> [<id>…] mended <commit>",
       "close <id> [<id>…] no-fault \"<why>\"", "close <id> [<id>…] not-taken-up \"<why>\"",
-      "plan <commit> [\(byAReviewer) <name>]", "range [\(byAReviewer) <name>]",
+      "plan <commit> [\(byAReviewer) <name>]", "range [\(byAReviewer) <name>]", "send <folder>",
       usageOfABranchsReview, "baseline \(byAReviewer) <name> [<commit>]",
       "waiting \(wordsOfEachClone)",
     ] + usagesOfOneReview, at: .anywhere),
