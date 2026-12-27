@@ -304,20 +304,31 @@ extension PartUnderReview {
       return try mayBeWritten()
     }
     var isLeft = false
+    var begin: WhereRangesBegin?
+    var said: [String] = []
     let pushed = try changeFindings(
       at: findings, home: home,
       nothing: "the turn's findings were not written; its answer is \(answer)", mend: mend,
       say: say,
       before: {
         isLeft = try !mayBeWritten()
+        if !isLeft {
+          try fetchReviewNotes(repository: clone, bound: networkBound, say: say)
+          begin = try WhereRangesBegin(in: clone)
+        }
         return !isLeft
       },
       { standing in
-        try change(
-          of: answered, line: line, raised: raised, folder: folder,
-          over: try standing.of(repository))
+        let held = try standing.of(repository)
+        var change = try change(
+          of: answered, line: line, raised: raised, folder: folder, over: held)
+        if let begin {
+          (change, said) = try withTheFailuresRead(change, over: held, by: begin, at: raised)
+        }
+        return change
       })
     if let pushed {
+      for line in said { say(.passed("one-gate review: \(line)")) }
       say(
         .passed(
           "one-gate review: \(answered.given.points.count) findings written to \(findings) as \(pushed)"

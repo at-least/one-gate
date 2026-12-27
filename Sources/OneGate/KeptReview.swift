@@ -299,17 +299,31 @@ func sendKept(
     }
   }
   var count = 0
+  var begin: WhereRangesBegin?
+  var said: [String] = []
+  func lookAtTheNotes() throws -> Bool {
+    try fetchForReviews(root, say: say)
+    begin = try WhereRangesBegin(in: root)
+    return true
+  }
   let pushed = try changeFindings(
     at: findings, home: home, nothing: "the kept findings were not written",
-    mend: "run one-gate review send \(path) again", clock: clock, say: say
+    mend: "run one-gate review send \(path) again", clock: clock, say: say, before: lookAtTheNotes
   ) { standing in
-    let change = try kept.change(over: standing)
+    var change = try kept.change(over: standing)
+    if let given = change, let begin {
+      let (read, lines) = try withTheFailuresRead(
+        given, over: try standing.of(kept.repository), by: begin, at: timestamp())
+      said = lines
+      change = read.findings.isEmpty ? nil : read
+    }
     count = change?.findings.count ?? 0
     return change
   }
+  for line in said { say(.passed("one-gate review: \(line)")) }
   if let pushed {
     say(.passed("one-gate review: \(count) findings written to \(findings) as \(pushed)"))
-  } else if kept.lines.isEmpty {
+  } else if kept.lines.isEmpty, said.isEmpty {
     say(
       .passed("one-gate review: nothing was to be sent, as \(findings) holds the findings already"))
   }

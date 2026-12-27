@@ -832,22 +832,31 @@ struct RangeUnderReview {
     var isLeft = false
     // read once, before the findings are fetched, as what lies between that fetch and the push is what others can come in
     let subjects = try subjects()
+    var begin: WhereRangesBegin?
+    var said: [String] = []
     let pushed = try changeFindings(
       at: findings, home: home,
       nothing: "the review's findings were not written, nor its note; its answer is \(answer)",
       mend: mend, say: say,
       before: {
         isLeft = try !mayBeWritten()
+        // by the notes as that look has just fetched them
+        if !isLeft { begin = try WhereRangesBegin(in: clone) }
         return !isLeft
       },
       { standing in
-        let change = try change(
+        let held = try standing.of(repository)
+        var change = try change(
           of: answered, raised: raised, folder: folder, subjects: subjects,
-          isOnTheDefaultBranch: try isOnTheDefaultBranch(), over: try standing.of(repository))
+          isOnTheDefaultBranch: try isOnTheDefaultBranch(), over: held)
+        if let begin {
+          (change, said) = try withTheFailuresRead(change, over: held, by: begin, at: raised)
+        }
         count = change.findings.count
         return change.findings.isEmpty ? nil : change
       })
     if let pushed {
+      for line in said { say(.passed("one-gate review: \(line)")) }
       say(.passed("one-gate review: \(count) findings written to \(findings) as \(pushed)"))
     }
     return !isLeft

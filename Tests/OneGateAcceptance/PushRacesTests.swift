@@ -349,6 +349,16 @@ func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
   }
 
   extension ReviewedRepository {
+    /// The finding `id` made open again on origin, as one that an earlier version left.
+    fileprivate func reopen(_ id: String) throws {
+      let seed = "\(folder)/reopen"
+      try git(["clone", "--quiet", "\(folder)/findings.git", seed], in: folder)
+      let file = try String(contentsOfFile: "\(seed)/\(id).md", encoding: .utf8)
+      try write(["\(id).md": file.replacing("state: closed", with: "state: open")], in: seed)
+      try commit("reopened", in: seed)
+      try git(["push", "--quiet", "origin", "main"], in: seed)
+    }
+
     /// The folders that keep a review of kite, by their paths.
     fileprivate func keptReviews() throws -> [String] {
       let folder = "\(home)/.cache/one-gate/reviews/kite"
@@ -416,6 +426,65 @@ func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
       #expect(!FileManager.default.fileExists(atPath: copy))
       #expect(try reviewed.ofTheFindings("rev-parse", "main") == findings)
       #expect(try reviewed.noted(on: tip).filter { $0.contains(" range ") }.count == 1)
+    }
+  }
+
+  /// A failure whose commit another reviewer has read since, and that no later range holds, is closed the next time that
+  /// findings of the repository are written: by a review, and by a closing.
+  @Test(arguments: [false, true])
+  func aStandingFailureOfACommitThatIsReviewedIsClosedByTheNextWriting(isByAClosing: Bool) throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      try reviewed.add(reviewer: "other", atOnce: 1)
+      let tip = try reviewed.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
+      let failed = try reviewed.review("range", "--reviewer", "fake", by: "exit 9")
+      try #require(failed.end == .exited(1), "\(failed.text)")
+      let id = "kite/failed-range-\(tip.prefix(12))-fake"
+      try #require(try reviewed.idsOfTheFindings() == [id], "\(failed.text)")
+      // another's end, written by no run that would close the failure
+      try reviewed.note("other a-model range \(start)..\(tip) 0", on: tip, by: "other")
+      _ = try reviewed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 3)
+      let next = try reviewed.review(
+        "range", "--reviewer", "fake",
+        by: "printf '# It breaks\\n\\nWhere: reed.txt\\n' >\"$found/1.md\"; echo 'Points raised: 1'"
+      )
+      try #require(next.end == .exited(0), "\(next.text)")
+      if isByAClosing {
+        let point = try #require(try reviewed.idsOfTheFindings().first { $0.contains("/range-") })
+        // as an earlier version left it
+        try reviewed.reopen(id)
+        let closing = try reviewed.review("close", point, "no-fault", "it holds not")
+        try #require(closing.end == .exited(0), "\(closing.text)")
+        #expect(
+          closing.text.contains(
+            "closed as reviewed, their last commits being reviewed by now: \(id)"),
+          "\(closing.text)")
+      } else {
+        #expect(
+          next.text.contains("closed as reviewed, their last commits being reviewed by now: \(id)"),
+          "\(next.text)")
+      }
+      let file = try reviewed.ofTheFindings("show", "main:\(id).md")
+      #expect(file.contains("outcome: reviewed \(start)..\(tip)"), "\(file)")
+    }
+  }
+
+  /// The other order: a failure that was kept is sent after another reviewer has read its commit, in a longer range: none
+  /// is raised.
+  @Test func aKeptFailureOfACommitThatIsReviewedByThenIsNotRaised() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      let tip = try reviewed.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
+      try refuseTheFindings(of: reviewed)
+      let ran = try reviewed.review("range", by: "exit 9")
+      let kept = try reviewed.keptReviews()
+      try #require(kept.count == 1, "\(ran.text)")
+      try takeTheFindingsAgain(of: reviewed)
+      let later = try reviewed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 3)
+      try reviewed.note("other a-model range \(start)..\(later) 0", on: later, by: "other")
+      let (end, text) = try reviewed.sent(kept[0])
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.idsOfTheFindings() == [], "\(text)")
+      #expect(text.contains("kite/failed-range-\(tip.prefix(12))-fake is not raised"), "\(text)")
+      #expect(try reviewed.keptReviews() == [], "\(text)")
     }
   }
 

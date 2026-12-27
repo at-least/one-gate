@@ -190,8 +190,26 @@ private func close(
     var before: [String: Int] = [:]
     let time = timestamp()
     let count = "\(ids.count) finding\(ids.count == 1 ? "" : "s") of \(checkout.name)"
+    var begin: WhereRangesBegin?
+    var said: [String] = []
+    /// The notes as they are now, beside what is asked for: a look that fails closes that all the same, and says so.
+    func lookAtTheNotes() throws -> Bool {
+      do {
+        try fetchForReviews(checkout.root, say: say)
+        begin = try WhereRangesBegin(in: checkout.root)
+      } catch {
+        try refuseIfInterrupted()
+        begin = nil
+        say(
+          .passed(
+            "one-gate review: whether a failed review's commits are reviewed by now is not looked at, as "
+              + saidOfAnEnd(by: error, in: "the look at \(checkout.root)")))
+      }
+      return true
+    }
     let pushed = try changeFindings(
-      at: origin, home: home, nothing: "nothing closed", atMost: boundOfAClosingsPushes, say: say
+      at: origin, home: home, nothing: "nothing closed", atMost: boundOfAClosingsPushes, say: say,
+      before: lookAtTheNotes
     ) { standing in
       before = [:]
       var closed: [Finding] = []
@@ -212,10 +230,16 @@ private func close(
       guard wrongNow.isEmpty else {
         throw Refused("nothing closed: \(wrongNow.joined(separator: "\n"))")
       }
-      return ChangeOfFindings(
+      var change = ChangeOfFindings(
         closed, message: "\(closing.outcome): \(count) closed\n\n\(ids.joined(separator: "\n"))")
+      if let begin {
+        (change, said) = try withTheFailuresRead(
+          change, over: try standing.of(checkout.name), by: begin, at: time)
+      }
+      return change
     }
     guard let pushed else { return }
+    for line in said { say(.passed("one-gate review: \(line)")) }
     let anew =
       before.isEmpty
       ? ""

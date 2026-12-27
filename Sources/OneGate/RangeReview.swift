@@ -816,9 +816,9 @@ struct WhereRangesBegin {
     return .toBeMade(range)
   }
 
-  /// The finished review that read `commit`, one that counts (`waiting`), as a sentence says it: nil where no finished
-  /// line's range holds it, as of one before the first line, or of a range that nobody is given any more.
-  func reviewThatRead(_ commit: String) throws -> String? {
+  /// The range of a finished review that holds `commit`, one that counts (`waiting`): nil where no finished line's range
+  /// holds it, as of one before the first line, or of a range that nobody is given any more.
+  private func finishedRange(holding commit: String) throws -> NamedRange? {
     let finished = rangesFinished(lines: lines, passedOver: [])
     guard !finished.isEmpty else { return nil }
     // a range holds the commit whose last is it or comes from it, and that begins after no such commit: one question
@@ -828,11 +828,12 @@ struct WhereRangesBegin {
       + (try answer(git(["rev-list", "--ancestry-path", "\(commit)..\(last)"]), in: clone)
         .split(separator: "\n").map(String.init))
     func isFromIt(_ given: String) -> Bool { fromIt.contains { $0.hasPrefix(given) } }
-    guard
-      let range = finished.first(where: {
-        isFromIt($0.tip) && !$0.excluded.contains(where: isFromIt)
-      })
-    else { return nil }
+    return finished.first { isFromIt($0.tip) && !$0.excluded.contains(where: isFromIt) }
+  }
+
+  /// The finished review that read `commit`, one that counts, as a sentence says it: nil where none did.
+  func reviewThatRead(_ commit: String) throws -> String? {
+    guard let range = try finishedRange(holding: commit) else { return nil }
     for line in lines {
       guard let read = RangeLine(line), case .points(let points) = read.end,
         read.range.isTheSame(as: range)
@@ -842,6 +843,15 @@ struct WhereRangesBegin {
         + (try notedAt(line, in: clone))
     }
     return nil
+  }
+
+  /// The range of a finished review that read `given`, a commit of the default branch that counts, nil for any other.
+  func rangeThatRead(_ given: String) throws -> NamedRange? {
+    let asked = "whether \(given.prefix(12)), the last commit of a range that failed, is a commit"
+    guard let commit = try commitNamed(given, whichTells: asked, in: clone),
+      try isReached(commit, by: last, called: branch, in: clone), try waiting(upTo: commit).isEmpty
+    else { return nil }
+    return try finishedRange(holding: commit)
   }
 
   /// Whether each of `commits` is one that the ranges begin after, or that one of those reaches.

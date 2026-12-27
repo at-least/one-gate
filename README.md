@@ -274,7 +274,10 @@ below).
   where the range is no line of single commits or a tree in it holds a path left out, of the tip's tree alone with each
   commit's patch beside it, each without those paths, and a folder it writes its points in. Each point becomes a
   finding, with its proofs, of the private repository of findings, and a review that failed one finding of its range,
-  closed as reviewed by the next review that holds its tip, whoever makes that and whoever failed; the end is appended to the tip's note on origin.
+  closed as reviewed by the next review that holds its tip, whoever makes that and whoever failed, or, where a finished
+  review read its tip before the failure was written, by the next writing of the repository's findings, a review's,
+  `review send`'s or `review close`'s; none is raised by `review send` for a tip that is read by then. The end is appended
+  to the tip's note on origin.
   A review that OneGate ends at its own bound, `rangeReviewBound`, is a failure whose points are kept, and the prompt tells
   the reviewer how long it has and to write each point down as soon as it is checked. Each point it had written by then that
   can be read becomes a finding, which says, in its text and by `bound-minutes` in its header, that the range was not read

@@ -812,3 +812,46 @@ func findingsOfARange(
       + mended.map { $0.closed(.reviewed(range: review.range.words), at: review.raised) }
   }
 }
+
+/// What `change` writes by the notes that `begin` reads, of the failures of ranges whose last commit a finished review
+/// read by then: none is raised, and each that stands open in `standing`, the repository's findings, is closed as
+/// reviewed, at `time`. No later range holds such a commit, so nothing else would close it. Said is what that changes.
+func withTheFailuresRead(
+  _ change: ChangeOfFindings, over standing: [Finding], by begin: WhereRangesBegin, at time: String
+) throws -> (change: ChangeOfFindings, said: [String]) {
+  func isAnOpenFailure(_ finding: Finding) -> Bool {
+    finding["kind"] == "failed" && finding.isOpen
+  }
+  func rangeThatRead(_ failure: Finding) throws -> NamedRange? {
+    guard let failed = failure["reviewed"].flatMap(NamedRange.init(words:)) else { return nil }
+    return try begin.rangeThatRead(failed.tip)
+  }
+  var said: [String] = []
+  var findings: [Finding] = []
+  var closed: Set<String> = []
+  for finding in change.findings {
+    if isAnOpenFailure(finding), let read = try rangeThatRead(finding),
+      !standing.contains(where: { $0.id == finding.id && $0.isOpen })
+    {
+      said.append(
+        "\(finding.id) is not raised, as its last commit was reviewed in the range \(read.words)")
+    } else {
+      findings.append(finding)
+    }
+  }
+  for failure in standing where isAnOpenFailure(failure) {
+    // one that this change closes already is left as that has it
+    guard !findings.contains(where: { $0.id == failure.id && !$0.isOpen }),
+      let read = try rangeThatRead(failure)
+    else { continue }
+    findings.removeAll { $0.id == failure.id }
+    findings.append(failure.closed(.reviewed(range: read.words), at: time))
+    closed.insert(failure.id)
+  }
+  if !closed.isEmpty {
+    said.append(
+      "closed as reviewed, their last commits being reviewed by now: \(closed.sorted().joined(separator: ", "))"
+    )
+  }
+  return (ChangeOfFindings(findings, proofs: change.proofs, message: change.message), said)
+}
