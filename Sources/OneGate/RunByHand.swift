@@ -3,7 +3,8 @@ import Foundation
 /// A run of some of the gate, for work under way: `one-gate test <part>...` of the parts named,
 /// `one-gate test --step <part>/<step> [--filter <text>]` of one step, of a `swift-test` or an `xcodebuild-test` the tests
 /// alone whose names hold the text, and `one-gate test --check <part>/<check>` of one check, none of those before it. Each
-/// runs whatever passed, on this machine and in no container, and no pass is recorded.
+/// runs whatever passed, on this machine and in no container, and no pass is recorded. The packages of the locks are
+/// installed before it, as before a plain run's steps.
 struct RunByHand {
   static let step = "--step"
   static let check = "--check"
@@ -226,6 +227,10 @@ struct RunByHand {
         throw Refused(
           "\(descriptionFile) was changed while this run waited for its turn: run it again, one-gate "
             + words.joined(separator: " "))
+      }
+      // which the plain run installs as it looks at the standard, and this run does not look
+      try during("the install of the packages") {
+        try installPackagesOfTheLocks(repository: root, frozen: Set(whole.frozen.keys))
       }
       try linkReadsTheWorktreeLacks(repository: root, say: say)
       for said in saidOfWhatIsLeftOut {
