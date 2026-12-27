@@ -424,6 +424,51 @@ private func noteOnOrigin(_ line: String, by reviewer: String = "fake", in check
   }
 }
 
+/// What a try that lost would have closed is not told of the last one, which closed nothing of it: a sending that finds all of
+/// it there by then, and a closing that could not look at the notes any more.
+@Test(arguments: [false, true])
+func aLineOfATryThatLostIsNotTold(isAClosing: Bool) throws {
+  try withAKeptReview { checkout, home, origin, kept in
+    let folder = (checkout as NSString).deletingLastPathComponent
+    let begun = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+    try write(["kite.txt": "a kite\n"], in: checkout)
+    try commit("Add a kite", in: checkout)
+    try git(["push", "--quiet", "origin", "main"], in: checkout)
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+    try noteOnOrigin(
+      "other m start \(begun)\nother m range \(begun)..TIP 0", by: "other", in: checkout)
+    // a failure whose commit is read by now, and what comes first: it closed, and the kept point
+    let failed = "kite/failed-range-\(tip.prefix(12))-fake"
+    let open = failedFinding(1, "The first.").replacing(
+      "failures: 1", with: "failures: 1\nreviewed: \(begun)..\(tip)")
+    let other = "\(folder)/other"
+    try git(["clone", "--quiet", origin, other], in: folder)
+    try write(
+      ["\(failed).md": open, "kite/point.md": findingFileOfATest.replacing("# A", with: "# B")],
+      in: other)
+    try commit("a failure", in: other)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: other)
+    try write(["\(failed).md": try closed(open), "kite/a-1.md": findingFileOfATest], in: other)
+    try commit("closed", in: other)
+    try git(["push", "--quiet", "origin", "HEAD:refs/heads/meanwhile"], in: other)
+    try loseTheFirstPush(
+      to: "refs/heads/main", of: origin, toOneThatBrings: "refs/heads/meanwhile",
+      doing: isAClosing ? "mv \"\(folder)/kite.git\" \"\(folder)/gone\"" : ":")
+    let lines = Mutex<[String]>([])
+    if isAClosing {
+      try review(["close", "kite/point", "no-fault", "it holds"], in: checkout, home: home) {
+        line in
+        switch line {
+        case .passed(let text), .failed(let text): lines.withLock { $0.append(text) }
+        }
+      }
+    }
+    let said = isAClosing ? lines.withLock { $0 } : try send(kept, in: checkout, home: home)
+    try #require(FileManager.default.fileExists(atPath: "\(origin)/lost"), "\(said)")
+    #expect(!said.contains { $0.contains("closed as reviewed") }, "\(said)")
+  }
+}
+
 /// A later review of the same range takes nothing from one that was not sent.
 @Test func twoReviewsOfOneAnswerAreKeptApart() {
   let answer = "/reviews/kite/range-abc-fake.txt"

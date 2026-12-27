@@ -535,6 +535,8 @@ private func sendFindings(
   var begin: WhereRangesBegin?
   var said: [String] = []
   func lookAtTheNotes() throws -> Bool {
+    // of the try that begins alone
+    said = []
     try fetchForReviews(root, say: say)
     begin = try WhereRangesBegin(in: root)
     return true

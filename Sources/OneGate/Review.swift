@@ -194,6 +194,8 @@ private func close(
     var said: [String] = []
     /// The notes as they are now, beside what is asked for: a look that fails closes that all the same, and says so.
     func lookAtTheNotes() throws -> Bool {
+      // of the try that begins alone
+      said = []
       do {
         try fetchForReviews(checkout.root, say: say)
         begin = try WhereRangesBegin(in: checkout.root)
