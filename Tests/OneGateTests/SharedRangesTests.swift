@@ -504,3 +504,61 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
     }
   }
 }
+
+/// Of a range that was read in parts the one that made each of them is named, with the points of all of them, and not one that
+/// made a part of it alone, whose line stands first.
+@Test(
+  arguments: [
+    (["other m range-part-1-of-2 RANGE 1", "other m range-part-2-of-2 RANGE 4"], "5 points"),
+    // a part that was read twice counts once
+    (
+      [
+        "other m range-part-2-of-2 RANGE 0", "other m range-part-1-of-2 RANGE 1",
+        "other m range-part-1-of-2 RANGE 1",
+      ], "1 point"
+    ),
+    (["other m range RANGE 2"], "2 points"),
+  ])
+func theOneThatFinishedARangeIsNamedWithThePointsOfAllItsParts(lines: [String], points: String)
+  throws
+{
+  try cloneWithCommits(["two"]) { clone, commits in
+    let range = "\(commits[0])..\(commits[1])"
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    for line in ["fake m range-part-1-of-2 RANGE 3"] + lines {
+      try noted(line.replacing("RANGE", with: range), on: commits[1], in: clone)
+    }
+    let said = try #require(try WhereRangesBegin(in: clone).reviewThatRead(commits[1]))
+    #expect(
+      said.hasPrefix(
+        "other reviewed it, in the range \(range) of its notes, with \(points), noted at "),
+      "\(said)")
+  }
+}
+
+/// The time told of a line is that of the line itself, and not of an earlier one that it is a part of, whatever signs of a
+/// pattern stand in it.
+@Test(
+  arguments: [
+    ("fake m range a..b 10", "fake m range a..b 1"),
+    ("fake m range a..b failed: [x] (y|z)* 1+1? {2} ^$ \\d", "[x] (y|z)* 1+1? {2} ^$ \\d"),
+  ])
+func theTimeOfALineIsNotThatOfALongerOne(longer: String, line: String) throws {
+  try cloneWithCommits([]) { clone, commits in
+    let line = line.hasPrefix("fake ") ? line : "fake \(line)"
+    for (day, noted) in [("21", longer), ("23", line)] {
+      _ = try answer(
+        git([
+          "notes", "--ref", "\(reviewNotesFetched)fake", "append", "--message", noted, commits[0],
+        ]), in: clone,
+        environment: .ofThisProcess(adding: ["GIT_COMMITTER_DATE": "2026-12-\(day)T12:00:00Z"]))
+    }
+    func time(_ day: Int) -> String {
+      let noon = Date(timeIntervalSince1970: 1_797_854_400 + Double(day - 21) * 86400)
+      return ", noted at \(reviewTimeFormat().string(from: noon))"
+    }
+    #expect(try notedAt(line, in: clone) == time(23))
+    #expect(try notedAt(longer, in: clone) == time(21))
+    #expect(try notedAt("\(line)0 more", in: clone) == "")
+  }
+}

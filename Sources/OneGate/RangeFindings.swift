@@ -318,12 +318,24 @@ private func whyLeftOutForAKey(_ path: String, in folder: String, called: String
   let why =
     "and a proof is pushed as it is, so none with a key is taken: it is kept nowhere, and the point's own words are what is "
     + "left of it"
-  if let key = keysOfServices(in: path.utf8).first {
-    return "a proof of \(called), whose path holds \(key.kind), \(why)"
+  switch try keyOfAProof(path, in: folder) {
+  case .inItsPath(let kind): return "a proof of \(called), whose path holds \(kind), \(why)"
+  case .inItsBytes(let kind): return "\(called)\(path), which holds \(kind), \(why)"
+  case nil: return nil
   }
-  let data = try bytes(ofFile: "\(folder)/\(path)")
-  return keysOfServices(in: data).first.map {
-    "\(called)\(path), which holds \($0.kind), \(why)"
+}
+
+/// Where a proof holds a key, and of which kind.
+enum KeyOfAProof {
+  case inItsPath(kind: String)
+  case inItsBytes(kind: String)
+}
+
+/// The first key of the proof at `path` in `folder`, nil where none is.
+func keyOfAProof(_ path: String, in folder: String) throws -> KeyOfAProof? {
+  if let key = keysOfServices(in: path.utf8).first { return .inItsPath(kind: key.kind) }
+  return keysOfServices(in: try bytes(ofFile: "\(folder)/\(path)")).first.map {
+    .inItsBytes(kind: $0.kind)
   }
 }
 
