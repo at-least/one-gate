@@ -442,7 +442,11 @@ private struct RunOfReviews {
       } catch {
         // a signal's own line says what it ended
         if interruptingSignal != nil { return }
-        say(.failed("one-gate review: \(plan.clone) \(plan.commit.prefix(12)): \(error)"))
+        let its = "\(plan.clone) \(plan.commit.prefix(12))"
+        say(
+          .failed(
+            "one-gate review: \(its): \(saidOfAnEnd(by: error, in: "the note of the plan \(its)"))")
+        )
         fails(plan.clone)
       }
     }
@@ -494,7 +498,8 @@ extension ReviewTurn {
       if interruptingSignal == nil || error is PointsNotTold {
         say(
           .failed(
-            "one-gate review: \(error)\(known)\(said(ofWhatFollows: end, by: times.afterAnError))"))
+            "one-gate review: \(saidOfAnEnd(by: error, in: "the review of \(clone) by \(pair.reviewer)"))\(known)"
+              + said(ofWhatFollows: end, by: times.afterAnError)))
       }
       return end
     }

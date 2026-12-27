@@ -54,7 +54,10 @@ private func byTheFirstThatCan(
       let status = interruptedStatus
       // a signal's own line is the last one, and says nothing of the points
       if status == nil || error is PointsNotTold {
-        say(.failed("one-gate review: \(name): \(error)"))
+        say(
+          .failed(
+            "one-gate review: \(name): \(saidOfAnEnd(by: error, in: "the review of \(what) by \(name)"))"
+          ))
       }
       if let status { throw Refused("ended by a signal", end: .exited(status)) }
       end = stage.end(by: error)

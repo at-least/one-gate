@@ -255,7 +255,7 @@ func reviewOne(_ words: [String], in folder: String, home: String, say: (Line) -
         ))
       return status
     }
-    if let why { tell(.failed("one-gate review: \(why)")) }
+    if let why { tell(.failed("one-gate review: \(saidOfAnEnd(by: why, in: what))")) }
     return end.told(of: what, say: say)
   }
 
