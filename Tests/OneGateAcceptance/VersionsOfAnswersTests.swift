@@ -282,10 +282,11 @@ private func gitThatFetchesOnce(until: String) -> String {
   """
 }
 
-/// What two lists say, the second run while the first fetches from the library.
-private func twoListsAtOnce(_ kite: ReviewedRepository, theFirstWaitsUntil until: String) throws
-  -> (first: String, second: String)
-{
+/// What two lists say, the first `one-gate review findings` with `words`, and the second, with none, run while the first
+/// fetches from the library.
+private func twoListsAtOnce(
+  _ kite: ReviewedRepository, theFirstBy words: String = "", waitsUntil until: String
+) throws -> (first: String, second: String) {
   try write(["bin/git": gitThatFetchesOnce(until: until)], in: kite.home)
   try makeExecutable("\(kite.home)/bin/git")
   let list = "'\(try besideTheTests("one-gate"))' review findings"
@@ -293,7 +294,7 @@ private func twoListsAtOnce(_ kite: ReviewedRepository, theFirstWaitsUntil until
     [
       "sh", "-c",
       """
-      \(list) >"\(kite.home)/first" 2>&1 &
+      \(list) \(words) >"\(kite.home)/first" 2>&1 &
       until [ -d "\(kite.home)/fetching" ]; do sleep 0.1; done
       \(list) >"\(kite.home)/second" 2>&1
       echo done >>"\(kite.home)/second"
@@ -313,7 +314,7 @@ private func twoListsAtOnce(_ kite: ReviewedRepository, theFirstWaitsUntil until
     try heron.tag("\(mend)~1", "0.29.0")
     _ = try kite.review("findings")
     try heron.tag(mend, "0.30.0")
-    let (first, second) = try twoListsAtOnce(kite, theFirstWaitsUntil: "waiting for|^done")
+    let (first, second) = try twoListsAtOnce(kite, waitsUntil: "waiting for|^done")
     #expect(second.contains("waiting for OneGate's clone of "), "\(second)")
     for text in [first, second] {
       #expect(!text.contains("is not known"), "\(text)")
@@ -322,14 +323,33 @@ private func twoListsAtOnce(_ kite: ReviewedRepository, theFirstWaitsUntil until
   }
 }
 
-/// The wait for another's look ends with the time of this one, and it is said why the version is not known.
+/// The wait for another's look ends with the time of this one, and it is said why the version is not known. The first is
+/// `--raised`, whose look has more time than the second's: it holds the clone until the second has ended.
 @Test func aListWaitsForAnothersLookNoLongerThanItsOwnBound() throws {
   try withAMendedPoint { kite, heron, mend in
     try heron.tag("\(mend)~1", "0.29.0")
     _ = try kite.review("findings")
-    let (_, second) = try twoListsAtOnce(kite, theFirstWaitsUntil: "^done")
+    try heron.tag(mend, "0.30.0")
+    let (first, second) = try twoListsAtOnce(kite, theFirstBy: "--raised", waitsUntil: "^done")
     #expect(second.contains("Of 1 mended answer it is not known"), "\(second)")
-    #expect(second.contains("waited for OneGate's clone of "), "\(second)")
-    #expect(second.contains("no longer than the look has time"), "\(second)")
+    let refused =
+      #/: waited [0-9]+s for OneGate's clone of [^\n]*: held since [^\n]* review findings --raised in /#
+    #expect(second.contains(refused), "\(second)")
+    #expect(first.contains(" in 0.30.0, closed "), "\(first)")
+  }
+}
+
+/// A look that was killed in its first clone of a library leaves a part of that beside the clone's place.
+@Test func whatAKilledLookLeftOfACloneIsInNoWayOfTheNext() throws {
+  try withAMendedPoint { kite, heron, mend in
+    try heron.tag("\(mend)~1", "0.29.0")
+    _ = try kite.review("findings")
+    let clone = try kite.cloneOfALibrary()
+    try FileManager.default.moveItem(atPath: clone, toPath: "\(clone).new")
+    try FileManager.default.removeItem(atPath: "\(clone).new/HEAD")
+    try heron.tag(mend, "0.30.0")
+    let text = try kite.review("findings").text
+    #expect(text.contains("mended in 0.30.0, by "), "\(text)")
+    #expect(try kite.cloneOfALibrary() == clone)
   }
 }

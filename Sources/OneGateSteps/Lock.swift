@@ -365,7 +365,7 @@ private struct WhoHoldsALock {
 /// line says what is waited for and who holds it, as the wait begins, each `period`, as soon as a holder is known that was
 /// not, and the last how long it took. It is looked at again and again, as a signal that another thread is given ends no
 /// flock that this one waits in. `waits` is called once, before the first line, by which a signal is told as one in the wait.
-/// Past `end`, where one is given, it is refused.
+/// Past `end`, where one is given, it is refused, saying how long it waited and who holds it.
 private func waitUntilHeld(
   _ what: String, at path: String, until end: ContinuousClock.Instant? = nil,
   sayingEach period: Duration, say: (Line) -> Void,
@@ -391,7 +391,8 @@ private func waitUntilHeld(
       let now = try whoHoldsIt()
       if let end, ContinuousClock.now >= end {
         throw Refused(
-          "waited for \(what) (\(path)) no longer than the look has time: \(try now.said())")
+          "waited \(waited().components.seconds)s for \(what) (\(path)), which is all the time that this wait has: "
+            + (try now.said()))
       }
       if clock() >= next {
         say(
