@@ -688,19 +688,42 @@ if place == "passed-on" {
 if place == "past-its-bound-once-it-has-ended" {
   // the refusal of a program that printed more than is read and has ended by itself before this process looks at how much that is,
   // and the end that is known of it: the program holds this process (SIGSTOP) before it prints, and leaves one that lets this
-  // process go on once the program has ended
+  // process go on once the program has ended. A stopped process is shown as `t` by ps where it is traced, and as `T` else
   let script = """
-    while :; do case $(ps -o stat= -p $$) in Z*|'') break;; esac; sleep 0.01; done >/dev/null && kill -CONT $PPID &
+    notSeen=$1
+    # waits until ps shows the process $1, or "gone" where it shows none, in a state that the pattern $2 matches; past its
+    # bound it writes each state that was seen into $notSeen, as the output has a bound, and lets this process go on
+    wait_for() {
+      bound=600
+      last=$(($(date +%s) + bound)) seen=
+      while :; do
+        state=$(ps -o stat= -p $1)
+        case ${state:-gone} in $2) return;; esac
+        case " $seen " in *" ${state:-gone} "*) ;; *) seen="$seen ${state:-gone}";; esac
+        [ $(date +%s) -lt $last ] || break
+        sleep 0.01
+      done
+      echo "the process $1 was not seen as $2 in $bound s, but as:$seen" >"$notSeen"
+      kill -CONT $PPID
+      return 1
+    }
+    { wait_for $$ '[Zg]*' && kill -CONT $PPID; } >/dev/null &
     kill -STOP $PPID
-    until case $(ps -o stat= -p $PPID) in T*) ;; *) false;; esac; do sleep 0.01; done
+    wait_for $PPID '[Tt]*' || exit 1
     echo 12345
     """
+  let notSeen = FileManager.default.temporaryDirectory.appending(path: "not-seen-\(getpid())").path
   do {
-    let ran = try attemptInOneLog(["sh", "-c", script], outputUpTo: 4)
+    let ran = try attemptInOneLog(["sh", "-c", script, "sh", notSeen], outputUpTo: 4)
     print("not refused: \(ran)")
   } catch {
     let end = howTheProgramEnded(whichGaveNoAnswerFor: error)
     print("\(error)\nthe end that is known: \(end.map { "\($0)" } ?? "none")")
+  }
+  // after all else, so that the test which asks for the end above fails and shows it
+  if FileManager.default.fileExists(atPath: notSeen) {
+    print(exitOnError { try String(contentsOfFile: notSeen, encoding: .utf8) })
+    exitOnError { try FileManager.default.removeItem(atPath: notSeen) }
   }
   exit(0)
 }

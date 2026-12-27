@@ -176,8 +176,8 @@ private let writesOnBothStreams = """
     /// Closed as this process ends, and not before.
     private let untilTheEnd = Pipe()
 
-    /// Whether ps shows each thread of the process stopped; macOS stops them as one.
-    private func standsStill(_ process: pid_t) throws -> Bool {
+    /// The state ps shows of each thread of the process; macOS stops them as one.
+    private func states(of process: pid_t) throws -> [Substring] {
       #if os(Linux)
         let ofThreads = ["-L"]
       #else
@@ -189,10 +189,14 @@ private let writesOnBothStreams = """
       let printed = Pipe()
       ps.standardOutput = printed
       try ps.run()
-      let states = String(decoding: printed.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+      let shown = String(decoding: printed.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
       ps.waitUntilExit()
-      let each = states.split(separator: "\\n")
-      return !each.isEmpty && each.allSatisfy { $0.hasPrefix("T") }
+      return shown.split(separator: "\\n")
+    }
+
+    /// A thread that is stopped is `t` where it is traced, and `T` else.
+    private func standStill(_ states: [Substring]) -> Bool {
+      !states.isEmpty && states.allSatisfy { $0.hasPrefix("T") || $0.hasPrefix("t") }
     }
 
     @Suite(.serialized) struct InTurn {
@@ -207,7 +211,10 @@ private let writesOnBothStreams = """
         try shell.run()
         kill(getppid(), SIGSTOP)
         // kill returns before each of its threads stands still, and one that does not would read what is planted
-        while try !standsStill(getppid()) {}
+        let limit = ContinuousClock.now + .seconds(\(secondsUntilATestGivesUp))
+        var seen = try states(of: getppid())
+        while !standStill(seen), ContinuousClock.now < limit { seen = try states(of: getppid()) }
+        try #require(standStill(seen), "swift test did not stand still, its threads in the states \\(seen)")
         let text = [UInt8](repeating: 0x95, count: 4200) + Array("\\n".utf8)
         #expect(write(2, text, text.count) == text.count)
         try Test.cancel("no server")
