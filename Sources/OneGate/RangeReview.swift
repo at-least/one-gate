@@ -149,6 +149,22 @@ func rangesPassedOver(lines: [String], canBeCut: (NamedRange) throws -> Bool) re
   }.map { RangePassedOver(range: $0.range, reviewers: $0.reviewers) }
 }
 
+/// Which of `read` say together that the reviewer of the one at `index` finished its range, in their order: that one alone of a
+/// whole range, and of one in parts the first line of each part. nil where it finished none, or a part of it is missing.
+private func linesThatFinishARange(with index: Int, of read: [RangeLine]) -> [Int]? {
+  let line = read[index]
+  guard case .points = line.end else { return nil }
+  guard let part = line.part else { return [index] }
+  var ofParts: [Int: Int] = [:]
+  for (at, other) in read.enumerated() {
+    guard case .points = other.end, other.reviewer == line.reviewer, other.range == line.range,
+      let its = other.part, its.of == part.of, ofParts[its.index] == nil
+    else { continue }
+    ofParts[its.index] = at
+  }
+  return ofParts.count == part.of ? ofParts.values.sorted() : nil
+}
+
 /// A range that nobody is to read again, as its lines give it, each once: one that a reviewer finished, one whose every part
 /// one reviewer finished, or one of `passedOver`, which are given to nobody any more (`rangesPassedOver`). Any other failed range is none, nor is
 /// one whose reviewer's quota was spent, so its commits are in the next range. Whether it counts is told by the commits it
@@ -156,21 +172,12 @@ func rangesPassedOver(lines: [String], canBeCut: (NamedRange) throws -> Bool) re
 func rangesFinished(lines: [String], passedOver: [RangePassedOver]) -> [NamedRange] {
   let read = lines.compactMap { RangeLine($0) }
   var finished: [NamedRange] = []
-  for line in read {
+  for (index, line) in read.enumerated() {
     let isFinished =
-      switch (line.end, line.part) {
-      case (.points, nil): true
-      case (.points, let part?):
-        Set(
-          read.compactMap { other -> Int? in
-            guard case .points = other.end, other.reviewer == line.reviewer,
-              other.range == line.range, other.part?.of == part.of
-            else { return nil }
-            return other.part?.index
-          }
-        ).count == part.of
-      case (.atTheBound, _): passedOver.contains { line.range.isTheSame(as: $0.range) }
-      case (.start, _), (.failed, _), (.quotaSpent, _): false
+      switch line.end {
+      case .points: linesThatFinishARange(with: index, of: read) != nil
+      case .atTheBound: passedOver.contains { line.range.isTheSame(as: $0.range) }
+      case .start, .failed, .quotaSpent: false
       }
     if isFinished, !finished.contains(where: line.range.isTheSame) { finished.append(line.range) }
   }
@@ -831,16 +838,22 @@ struct WhereRangesBegin {
     return finished.first { isFromIt($0.tip) && !$0.excluded.contains(where: isFromIt) }
   }
 
-  /// The finished review that read `commit`, one that counts, as a sentence says it: nil where none did.
+  /// The finished review that read `commit`, one that counts, as a sentence says it, of a range in parts with the points of them
+  /// all and the time of the last: nil where none did.
   func reviewThatRead(_ commit: String) throws -> String? {
     guard let range = try finishedRange(holding: commit) else { return nil }
-    for line in lines {
-      guard let read = RangeLine(line), case .points(let points) = read.end,
-        read.range.isTheSame(as: range)
-      else { continue }
+    let noted = lines.compactMap { line in RangeLine(line).map { (line: line, read: $0) } }
+    let read = noted.map(\.read)
+    for (index, one) in read.enumerated() where one.range.isTheSame(as: range) {
+      guard let its = linesThatFinishARange(with: index, of: read), let last = its.last else {
+        continue
+      }
+      let points = its.reduce(0) { sum, at in
+        if case .points(let count) = read[at].end { sum + count } else { sum }
+      }
       return
-        "\(read.reviewer) reviewed it, in the range \(range.words) of its notes, with \(points) point\(points == 1 ? "" : "s")"
-        + (try notedAt(line, in: clone))
+        "\(one.reviewer) reviewed it, in the range \(range.words) of its notes, with \(points) point\(points == 1 ? "" : "s")"
+        + (try notedAt(noted[last].line, in: clone))
     }
     return nil
   }

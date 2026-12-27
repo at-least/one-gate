@@ -504,3 +504,34 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
     }
   }
 }
+
+/// Of a range that was read in parts the one that made each of them is named, with the points of all of them, and not one that
+/// made a part of it alone, whose line stands first.
+@Test(
+  arguments: [
+    (["other m range-part-1-of-2 RANGE 1", "other m range-part-2-of-2 RANGE 4"], "5 points"),
+    // a part that was read twice counts once
+    (
+      [
+        "other m range-part-2-of-2 RANGE 0", "other m range-part-1-of-2 RANGE 1",
+        "other m range-part-1-of-2 RANGE 1",
+      ], "1 point"
+    ),
+    (["other m range RANGE 2"], "2 points"),
+  ])
+func theOneThatFinishedARangeIsNamedWithThePointsOfAllItsParts(lines: [String], points: String)
+  throws
+{
+  try cloneWithCommits(["two"]) { clone, commits in
+    let range = "\(commits[0])..\(commits[1])"
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    for line in ["fake m range-part-1-of-2 RANGE 3"] + lines {
+      try noted(line.replacing("RANGE", with: range), on: commits[1], in: clone)
+    }
+    let said = try #require(try WhereRangesBegin(in: clone).reviewThatRead(commits[1]))
+    #expect(
+      said.hasPrefix(
+        "other reviewed it, in the range \(range) of its notes, with \(points), noted at "),
+      "\(said)")
+  }
+}
