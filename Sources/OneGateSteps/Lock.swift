@@ -283,6 +283,8 @@ private struct HeldLock {
   let since: Date
   /// Of the file that says so.
   var holder: Int32
+  /// As that file says it (`HolderOfALock.printedAt`).
+  var printedAt: Date?
 
   /// The words beside it go first, so none that waits takes them for those of the next holder.
   func letGo() {
@@ -312,22 +314,47 @@ private final class LocksHeld: Sendable {
   /// One that cannot be told leaves what was told before, whose time says how old it is: answers why, for each lock that it
   /// is so of, but where a signal ends this run, which is no fault of the file's.
   func tell(_ work: HolderOfALock.Work?) -> [String] {
-    held.withLock { held in
-      var untold: [String] = []
-      for at in held.indices {
-        let its = held[at]
-        guard isStillNamed(its.files.holder, its.holder) else { continue }
-        do {
-          let new = try PlaceInTheLine(for: its.files).becomeTheHolder(
-            saying: .thisProcess(since: its.since, work: work))
-          OneGateSteps.letGo(of: its.holder)
-          held[at].holder = new
-        } catch {
-          if interruptingSignal == nil { untold.append("\(error)") }
-        }
+    held.withLock { held in held.indices.compactMap { Self.say(work, in: &held[$0]) } }
+  }
+
+  /// As `tell`, of when what runs under the lock at `path` printed last, in the file of that lock alone.
+  func tell(printedAt: Date?, under path: String, work: HolderOfALock.Work?) throws -> [String] {
+    let lock = try FilesOfALock(of: path).lock
+    return held.withLock { held in
+      held.indices.filter { held[$0].files.lock == lock }.compactMap {
+        held[$0].printedAt = printedAt
+        return Self.say(work, in: &held[$0])
       }
-      return untold
     }
+  }
+
+  private static func say(_ work: HolderOfALock.Work?, in lock: inout HeldLock) -> String? {
+    guard isStillNamed(lock.files.holder, lock.holder) else { return nil }
+    do {
+      let new = try PlaceInTheLine(for: lock.files).becomeTheHolder(
+        saying: .thisProcess(since: lock.since, work: work, printedAt: lock.printedAt))
+      OneGateSteps.letGo(of: lock.holder)
+      lock.holder = new
+    } catch {
+      if interruptingSignal == nil { return "\(error)" }
+    }
+    return nil
+  }
+}
+
+/// Tells those that wait for the lock at `path` when what its holder runs printed last, nil where nothing runs that is
+/// looked at. The run goes on where they cannot be told, as it holds the lock all the same.
+func tellThoseThatWait(printedAt: Date?, under path: String) {
+  do {
+    for why in try LocksHeld.ofThisProcess.tell(
+      printedAt: printedAt, under: path, work: workNow())
+    {
+      throw Refused(why)
+    }
+  } catch {
+    say(
+      .failed(
+        "gate: those that wait for \(path) are not told when what runs printed last: \(error)"))
   }
 }
 

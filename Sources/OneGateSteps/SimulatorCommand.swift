@@ -29,7 +29,7 @@ package func runOnASimulator(
           words,
           // by which xcodebuild writes each line as it has it, where it would hold them back from a file
           environment: simulator.environment.merging(["NSUnbufferedIO": "YES"]) { $1 },
-          on: simulator.udid, clock: clock)
+          on: simulator.udid, turn: places.turn, clock: clock)
       }
       ended = end
       return end

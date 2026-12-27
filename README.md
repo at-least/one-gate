@@ -1622,11 +1622,12 @@ be deleted is said.
 
 On a Mac one simulator of OneGate's is at work at a time, whichever repository's gate or command asked for it, as each
 takes some gigabytes of memory and a good part of the cores: the next is made once the one before is deleted, and a run
-that waits for its turn is told who has it, as one that waits for a `"lock"` is. A step's bounds begin once it has its simulator. So a project cannot have two at once:
-work that has one and asks for a second (a step with `"simulator"` whose script runs `one-gate simulator`) would wait
-for itself, so it is refused at once and told to use the `{udid}` it was given. A step with no `"simulator"` whose
-script runs `one-gate simulator` waits within its own `"stops-after"`: `"simulator"` on the step itself takes the wait
-out.
+that waits for its turn is told who has it, as one that waits for a `"lock"` is. It is told too how long the program
+that the holder runs there has printed nothing, the command's or a step's. A step's bounds begin once it has its
+simulator. So a project cannot have two at once: work that has one and asks for a second (a step with `"simulator"`
+whose script runs `one-gate simulator`) would wait for itself, so it is refused at once and told to use the `{udid}` it
+was given. A step with no `"simulator"` whose script runs `one-gate simulator` waits within its own `"stops-after"`:
+`"simulator"` on the step itself takes the wait out.
 
 ### Install `one-gate`
 

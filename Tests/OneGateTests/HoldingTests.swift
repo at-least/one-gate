@@ -293,6 +293,22 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
   #expect(!own.said(at: at).contains("; for"))
 }
 
+/// By value, and nothing of it from a holder whose words say none, as an older one's.
+@Test func aHolderSaysHowLongWhatItRunsHasPrintedNothing() throws {
+  let at = Date(timeIntervalSince1970: 1_000_000)
+  var holder = HolderOfALock(
+    command: "one-gate simulator", process: 7, numbers: "another's", folder: "/a/folder", since: at,
+    work: nil)
+  let without = holder.said(at: at + 100)
+  #expect(!without.contains("printed nothing"), "\(without)")
+  holder.printedAt = at + 10
+  #expect(holder.said(at: at + 100) == "\(without); what it runs has printed nothing for 90s")
+  let words = String(decoding: try JSONEncoder().encode(holder), as: UTF8.self)
+  let older = words.replacing(/,?"printedAt":[0-9.e+-]+/, with: "")
+  #expect(older != words, "\(words)")
+  #expect(try JSONDecoder().decode(HolderOfALock.self, from: Data(older.utf8)).printedAt == nil)
+}
+
 /// Another program may have written the file, and a folder be named by whoever made it.
 @Test func aHolderTellsNoKeyOfAGateInsideItNorOfItsFolder() throws {
   try inFolder { folder in

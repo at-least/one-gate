@@ -367,6 +367,8 @@ private final class DescribedRun {
     let root: String
     let folder: String
     let udid: String?
+    /// The file of the turn for a simulator that the entry holds, where it is on one.
+    let turn: String?
     let clock: ClockOfBounds
 
     func filled(_ text: String) -> String {
@@ -383,7 +385,8 @@ private final class DescribedRun {
         environment: entry.environment.mapValues(filled),
         stoppingAfter: entry.stopsAfter.map(Duration.seconds) ?? programTimeBound,
         orSilentFor: entry.stopsWhenSilent,
-        fix: entry.fix.isEmpty ? fix : entry.fix, asItHangs: asItHangs, clock: clock)
+        fix: entry.fix.isEmpty ? fix : entry.fix, asItHangs: asItHangs, telling: turn,
+        clock: clock)
     }
 
     /// `refused` with what the entry says to do.
@@ -401,7 +404,7 @@ private final class DescribedRun {
     let holdsFolder = entry.filledIn.contains { $0.contains("{folder}") }
     let running = EntryRun(
       entry: entry, root: root, folder: holdsFolder ? try steps.folder : "", udid: udid,
-      clock: clock)
+      turn: udid == nil ? nil : simulators.turn, clock: clock)
     switch entry.kind {
     case .run(let words): try run(words, running)
     case .swiftTest(let tests): try test(tests, running)
@@ -562,7 +565,7 @@ private final class DescribedRun {
         environment: environment,
         stoppingAfter: running.entry.stopsAfter.map(Duration.seconds) ?? programTimeBound,
         orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
-        asItHangs: nil, clock: clock)
+        asItHangs: nil, telling: running.turn, clock: clock)
     }
     let buildOutput = buildLog
     var (listed, secondsOfTheList) = (XcodeTestsListed(), Int64(0))
@@ -820,7 +823,7 @@ private final class DescribedRun {
         ], destination: destination), in: running.root, environment: environment,
       stoppingAfter: running.entry.stopsAfter.map(Duration.seconds) ?? programTimeBound,
       orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
-      asItHangs: asItHangs, clock: clock)
+      asItHangs: asItHangs, telling: running.turn, clock: clock)
     guard end == .exited(0) else {
       throw Refused(
         "\(why(said, marks: xcodeMarks))\nxcodebuild ended with \(end.whatHappenedInAStep(mend: nil))"
@@ -841,7 +844,7 @@ private final class DescribedRun {
       environment: entry.environment.mapValues(running.filled),
       stoppingAfter: entry.stopsAfter.map(Duration.seconds) ?? programTimeBound,
       orSilentFor: entry.stopsWhenSilent,
-      fix: entry.fix, asItHangs: nil, clock: clock)
+      fix: entry.fix, asItHangs: nil, telling: running.turn, clock: clock)
     // what it runs is its own to know, so of tests that recorded none nothing is said
     for said in saidOfWarnings(in: output) { steps.say("\(entry.name): \(said)") }
     try refuse(words, endedWith: end, output: output, of: entry)
@@ -989,15 +992,16 @@ package typealias ClockOfBounds = @Sendable () -> ContinuousClock.Instant
 /// tests did. As the other `attemptInOneLog`, but with no bound of its length, with the times
 /// of its tests given to the run's timer, and with `silence` ended too once it printed nothing for that many seconds, its first line
 /// waited for as any other. One past a bound is ended by `asItHangs`, whose words are shown with the refusal, and let
-/// go of where that is nil. Both bounds go by `clock`, but where neither `silence` nor `asItHangs` is given: ProcessRunner
-/// waits then, by the system's.
+/// go of where that is nil. With `telling`, the file of a lock, those that wait for it are told how long the program has
+/// printed nothing. Both bounds go by `clock`, but where none of `silence`, `asItHangs` and `telling` is given:
+/// ProcessRunner waits then, by the system's.
 func attemptInOneLog(
   _ words: [String], in folder: String, environment: [String: String],
   stoppingAfter bound: Duration,
-  orSilentFor silence: Int?, fix: String, asItHangs: EndOfOneThatHangs?,
+  orSilentFor silence: Int?, fix: String, asItHangs: EndOfOneThatHangs?, telling: String? = nil,
   clock: ClockOfBounds = { .now }
 ) throws -> (end: End, log: String) {
-  if silence == nil, asItHangs == nil {
+  if silence == nil, asItHangs == nil, telling == nil {
     let (end, log) = try attemptInOneLog(
       words, in: folder, environment: .ofThisProcess(adding: environment), outputUpTo: .max,
       stoppingAfter: bound)
@@ -1016,6 +1020,8 @@ func attemptInOneLog(
       let stop = try program.stop()
       return (try trimmedText(of: output), "", stop)
     }
+    var toTheLine = telling.map { SilenceToldToThoseThatWait(under: $0) }
+    defer { toTheLine?.end() }
     var program = try Running(
       words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(file),
       errors: .file(file))
@@ -1044,6 +1050,7 @@ func attemptInOneLog(
       {
         TimeOfAStep.current?.waited(waited, for: "the machine's screen")
       }
+      toTheLine?.look(printed: printed != size)
       size = printed
       if quiet.ran > bound {
         let (text, seen, stop) = try endAsItHangs(program, printingTo: output)

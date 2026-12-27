@@ -33,6 +33,37 @@ struct QuietOfAProgram {
   }
 }
 
+/// The most often that those that wait are told of what a program prints, as each telling writes a file.
+private let secondsBetweenTellings = 10
+
+/// Tells those that wait for the lock at `lock` how long the program that its holder runs has printed nothing: from its
+/// start, then of each line within `secondsBetweenTellings`.
+struct SilenceToldToThoseThatWait {
+  private let lock: String
+  private var printed = Date()
+  private var told: Date
+  private var toldAt = ContinuousClock.now
+
+  /// Made before the program is started.
+  init(under lock: String) {
+    self.lock = lock
+    told = printed
+    tellThoseThatWait(printedAt: printed, under: lock)
+  }
+
+  mutating func look(printed didPrint: Bool) {
+    if didPrint { printed = Date() }
+    guard printed != told, ContinuousClock.now - toldAt >= .seconds(secondsBetweenTellings) else {
+      return
+    }
+    (told, toldAt) = (printed, .now)
+    tellThoseThatWait(printedAt: printed, under: lock)
+  }
+
+  /// Once the program has ended.
+  func end() { tellThoseThatWait(printedAt: nil, under: lock) }
+}
+
 /// A file that a program writes, passed on as it grows to a stream of this process's, in pieces.
 private struct PassedOnAsItGrows {
   let file: FileHandle
@@ -72,13 +103,15 @@ private func isOneFile(_ one: Int32, _ other: Int32) -> Bool {
 /// `secondsOfSilenceOnASimulator` is ended as hung, with the stacks of the apps in the simulator `udid`, and refused. So it
 /// writes into files, which are passed on as they grow. Both bounds go by `clock`.
 func endOfWatched(
-  _ words: [String], environment: [String: String], on udid: String,
+  _ words: [String], environment: [String: String], on udid: String, turn: String,
   stoppingAfter bound: Duration = programTimeBound, clock: ClockOfBounds
 ) throws -> End {
   try inFolder { folder in
     let output = "\(folder)/output"
     // one file where both streams are one here, by which their lines keep their order
     let errors = isOneFile(STDOUT_FILENO, STDERR_FILENO) ? output : "\(folder)/errors"
+    var toTheLine = SilenceToldToThoseThatWait(under: turn)
+    defer { toTheLine.end() }
     var program = try Running(
       words, environment: .ofThisProcess(adding: environment), output: .file(output),
       errors: .file(errors))
@@ -101,6 +134,7 @@ func endOfWatched(
         }
         let now = clock()
         let printed = try passOn()
+        toTheLine.look(printed: printed)
         _ = try quiet.look(at: now, printed: printed) {
           try streams.contains { try lastLine(of: $0.file).contains(waitsForTheScreen) }
         }
