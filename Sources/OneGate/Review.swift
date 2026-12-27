@@ -520,7 +520,9 @@ private func timeLeft(until end: ContinuousClock.Instant?, atMost most: Duration
 {
   guard let end else { return most }
   let left = end - .now
-  guard left > .zero else { throw Refused("the time for it was over") }
+  guard left > .zero else {
+    throw Refused("the time that this change of the findings has was over")
+  }
   return min(left, most)
 }
 
