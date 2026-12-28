@@ -1,7 +1,7 @@
 import SwiftSyntax
 
-/// Each file that a function writes in its own process and, further down, gives a mode by which its owner may run it, at
-/// the line of the writing. Linux starts no file that some process has open for writing ("Text file busy"), and a child
+/// Each file that a function writes in its own process and then gives a mode by which its owner may run it, at the line
+/// of the writing. Linux starts no file that some process has open for writing ("Text file busy"), and a child
 /// that another test starts holds a copy of each of this process's descriptors from its fork until its own program
 /// begins, that of the file being written among them.
 func programsWrittenInTheProcess(
@@ -12,11 +12,37 @@ func programsWrittenInTheProcess(
   return reader.found.sorted { $0.line < $1.line }
 }
 
-/// What one function does to the files it names, in the order of the source.
+/// For each `switch`, `if` and `#if` around a call, the one of its branches that the call stands in: one of them alone
+/// runs, or is compiled.
+private typealias Branches = [SyntaxIdentifier: SyntaxIdentifier]
+
+private func oneAloneRuns(_ a: Branches, _ b: Branches) -> Bool {
+  a.contains { choice, branch in b[choice].map { $0 != branch } ?? false }
+}
+
+private struct Written {
+  var at: AbsolutePosition
+  var line: Int
+  var file: String
+  var branches: Branches
+}
+
+private struct ModeGiven {
+  /// Where the source has it run: a deferred one at the end of the block that holds its `defer`.
+  var at: AbsolutePosition
+  var line: Int
+  var file: String
+  /// As the call was given it, which is what `install` is given.
+  var path: String
+  /// nil where it is no literal.
+  var mode: Int?
+  var branches: Branches
+}
+
+/// What one function does to the files it names.
 private struct DoneToFiles {
-  var writes: [(at: AbsolutePosition, line: Int, file: String)] = []
-  /// `path` is as the call was given it, which is what `install` is given.
-  var modes: [(at: AbsolutePosition, line: Int, file: String, path: String, mode: Int)] = []
+  var writes: [Written] = []
+  var modes: [ModeGiven] = []
 }
 
 private final class ProgramsWritten: SyntaxVisitor {
@@ -37,10 +63,19 @@ private final class ProgramsWritten: SyntaxVisitor {
 
   private func leave() {
     guard let done = functions.popLast() else { return }
+    let modes = done.modes.sorted { $0.at < $1.at }
     for write in done.writes {
-      guard let given = done.modes.first(where: { $0.file == write.file && $0.at >= write.at })
-      else { continue }
-      let mode = String(given.mode, radix: 8)
+      let later = modes.filter {
+        $0.file == write.file && $0.at >= write.at && !oneAloneRuns(write.branches, $0.branches)
+      }
+      // the mode that counts is the next one given: one that another stands before, on its way from the writing, is of a
+      // file that was closed and is opened again, as to be deleted
+      let next = later.enumerated().first { index, given in
+        later[..<index].allSatisfy { oneAloneRuns($0.branches, given.branches) }
+          && given.mode.map { $0 & 0o100 != 0 } == true
+      }?.element
+      guard let given = next, let value = given.mode else { continue }
+      let mode = String(value, radix: 8)
       let beside = "\(given.path) + \".text\""
       found.append(
         (
@@ -110,7 +145,43 @@ private final class ProgramsWritten: SyntaxVisitor {
 
   private func written(_ path: ExprSyntax, by call: FunctionCallExprSyntax) {
     functions[functions.count - 1].writes.append(
-      (call.position, line(of: call), chainOnOneLine(fileNamed(by: path))))
+      Written(
+        at: call.position, line: line(of: call), file: chainOnOneLine(fileNamed(by: path)),
+        branches: branches(around: call)))
+  }
+
+  private func branches(around call: FunctionCallExprSyntax) -> Branches {
+    var branches = Branches()
+    var node = Syntax(call)
+    while let parent = node.parent {
+      if node.is(SwitchCaseSyntax.self) {
+        // the list of the cases, or an `#if` of some, stands between a case and its `switch`
+        var choice = parent
+        while !choice.is(SwitchExprSyntax.self), let outer = choice.parent { choice = outer }
+        branches[choice.id] = node.id
+      } else if node.is(IfConfigClauseSyntax.self), let choice = parent.parent {
+        branches[choice.id] = node.id
+      } else if let choice = parent.as(IfExprSyntax.self),
+        node.id == choice.body.id || node.id == choice.elseBody?.id
+      {
+        branches[parent.id] = node.id
+      }
+      node = parent
+    }
+    return branches
+  }
+
+  private func runs(_ call: FunctionCallExprSyntax) -> AbsolutePosition {
+    var node = Syntax(call)
+    while let parent = node.parent {
+      if node.is(DeferStmtSyntax.self) {
+        var list = parent
+        while !list.is(CodeBlockItemListSyntax.self), let outer = list.parent { list = outer }
+        return list.endPosition
+      }
+      node = parent
+    }
+    return call.position
   }
 
   /// `attributes` is a dictionary written where it is given, as one held by a name says nothing here.
@@ -126,14 +197,12 @@ private final class ProgramsWritten: SyntaxVisitor {
   }
 
   private func made(_ path: ExprSyntax, mode: ExprSyntax, at call: FunctionCallExprSyntax) {
-    guard let literal = mode.as(IntegerLiteralExprSyntax.self)?.literal.text,
-      let value = valueOfInteger(literal), value & 0o100 != 0
-    else { return }
     functions[functions.count - 1].modes.append(
-      (
-        call.position, line(of: call), chainOnOneLine(fileNamed(by: path)), chainOnOneLine(path),
-        value
-      ))
+      ModeGiven(
+        at: runs(call), line: line(of: call), file: chainOnOneLine(fileNamed(by: path)),
+        path: chainOnOneLine(path),
+        mode: mode.as(IntegerLiteralExprSyntax.self).flatMap { valueOfInteger($0.literal.text) },
+        branches: branches(around: call)))
   }
 }
 

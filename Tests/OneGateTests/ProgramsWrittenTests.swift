@@ -56,50 +56,113 @@ func aProgramThatTheTestsProcessWritesIsFound(body: String, path: String) {
 }
 
 /// Each beside the form that is one change away from it and is found, which shows what lets it stand.
+private let aTest = "Tests/ATests/a.swift"
+
 @Test(arguments: [
   // a folder whose mode is changed
   (
     "try FileManager.default.createDirectory(atPath: other, withIntermediateDirectories: true)\n\(mode) other)",
-    "try data.write(toFile: other)\n\(mode) other)"
+    "try data.write(toFile: other)\n\(mode) other)",
+    aTest
   ),
   (
     "try data.write(toFile: other)\nchmod(other, 0o600)",
-    "try data.write(toFile: other)\nchmod(other, 0o700)"
+    "try data.write(toFile: other)\nchmod(other, 0o700)",
+    aTest
   ),
   // another file's mode
   (
     "try data.write(toFile: other)\n\(mode) folder)",
-    "try data.write(toFile: other)\n\(mode) other)"
+    "try data.write(toFile: other)\n\(mode) other)",
+    aTest
   ),
   (
     "try data.write(to: program)\n\(mode) URL(filePath: \"run\", relativeTo: program).path)",
-    "try data.write(to: program)\n\(mode) URL(filePath: program.path).path)"
+    "try data.write(to: program)\n\(mode) URL(filePath: program.path).path)",
+    aTest
   ),
   // a file that a child wrote
   (
     "try run([\"install\", folder, other])\n\(mode) other)",
-    "try data.write(toFile: other)\n\(mode) other)"
+    "try data.write(toFile: other)\n\(mode) other)",
+    aTest
   ),
   (
     "try run([\"cp\", folder, other])\nchmod(other, 0o755)",
-    "try data.write(toFile: other)\nchmod(other, 0o755)"
+    "try data.write(toFile: other)\nchmod(other, 0o755)",
+    aTest
   ),
   // what is not seen
   (
     "try data.write(toFile: other)\nfunc g() { chmod(other, 0o755) }",
-    "try data.write(toFile: other)\nlet g = { chmod(other, 0o755) }"
+    "try data.write(toFile: other)\nlet g = { chmod(other, 0o755) }",
+    aTest
   ),
   (
     "try data.write(toFile: other)\nchmod(other, mode)",
-    "try data.write(toFile: other)\nchmod(other, 493)"
+    "try data.write(toFile: other)\nchmod(other, 493)",
+    aTest
   ),
   (
     "chmod(other, 0o755)\ntry data.write(toFile: other)",
-    "try data.write(toFile: other)\nchmod(other, 0o7_55)"
+    "try data.write(toFile: other)\nchmod(other, 0o7_55)",
+    aTest
+  ),
+  // the mode that counts is the next one given: a file closed, and opened again to be deleted
+  (
+    "try data.write(toFile: other)\nchmod(other, 0)\nchmod(other, 0o700)",
+    "try data.write(toFile: other)\nchmod(other, 0o700)\nchmod(other, 0)",
+    aTest
+  ),
+  (
+    "try data.write(toFile: other)\nchmod(other, mode)\nchmod(other, 0o700)",
+    "try data.write(toFile: other)\nchmod(other, 0o700)\nchmod(other, mode)",
+    aTest
+  ),
+  // a deferred mode is given last, wherever its `defer` is written
+  (
+    "try data.write(toFile: other)\ndefer { chmod(other, 0o700) }\nchmod(other, 0)",
+    "try data.write(toFile: other)\ndefer { chmod(other, 0o700) }\nprint(other)",
+    aTest
+  ),
+  // two branches of which one alone runs
+  (
+    "switch other {\ncase \"a\": try data.write(toFile: other)\ndefault: chmod(other, 0o700)\n}",
+    "switch other {\ncase \"a\": try data.write(toFile: other)\nchmod(other, 0o700)\ndefault: break\n}",
+    aTest
+  ),
+  (
+    "if folder.isEmpty {\ntry data.write(toFile: other)\n} else {\nchmod(other, 0o700)\n}",
+    "if folder.isEmpty {\ntry data.write(toFile: other)\n} else {\nprint(1)\n}\nchmod(other, 0o700)",
+    aTest
+  ),
+  (
+    "#if os(Linux)\ntry data.write(toFile: other)\n#else\nchmod(other, 0o700)\n#endif",
+    "#if os(Linux)\ntry data.write(toFile: other)\n#endif\nchmod(other, 0o700)",
+    aTest
+  ),
+  // a mode in one branch hides none of the other's
+  (
+    "try data.write(toFile: other)\nif folder.isEmpty {\nchmod(other, 0)\n}\nchmod(other, 0o700)",
+    "try data.write(toFile: other)\nif folder.isEmpty {\nchmod(other, 0)\n} else {\nchmod(other, 0o700)\n}",
+    aTest
+  ),
+  // a program that stands among tests is none
+  (
+    "try data.write(toFile: other)\nchmod(other, 0o700)",
+    "try data.write(toFile: other)\nchmod(other, 0o700)",
+    "Tests/ATests/main.swift"
+  ),
+  (
+    "try data.write(toFile: other)\nchmod(other, 0o700)\n}\n@main enum Tool {\nstatic func main() {}\n}\nfunc g() {",
+    "try data.write(toFile: other)\nchmod(other, 0o700)",
+    aTest
   ),
 ])
-func whatIsNoProgramWrittenByTheTestsProcessStands(stands: String, isFound: String) {
-  #expect(found(in: stands) == [])
+func whatIsNoProgramWrittenByTheTestsProcessStands(
+  stands: String, isFound: String, standsIn: String
+) {
+  #expect(found(in: stands, of: standsIn) == [])
   #expect(found(in: isFound).count == 1)
 }
 
