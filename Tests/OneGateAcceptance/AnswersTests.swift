@@ -261,6 +261,50 @@ import Testing
   }
 }
 
+/// Where the project had closed its answer before it raised the point again, the point goes on as the new one all the same.
+@Test func anAnswerClosedBeforeItsPointWasRaisedAgainIsNotWrittenAnew() throws {
+  try besideALibrary { kite in
+    let id = try kite.raised("heron", "It hangs")
+    let heron = try kite.repository("heron")
+    #expect(try heron.review("close", id, "no-fault", "a frame has a byte").end == .exited(0))
+    let answer = try #require(try kite.ids(of: "kite", "answer").first)
+    #expect(try kite.review("close", answer, "not-taken-up", "it stays").end == .exited(0))
+    let again = try kite.raised("heron", "It hangs still", "--again", id)
+    let before = try kite.written(answer)
+    let (end, text) = try heron.review("close", id, "not-taken-up", "heron stands still")
+    #expect(end == .exited(0), "\(text)")
+    #expect(try kite.written(answer) == before)
+    #expect(try kite.ids(of: "kite", "answer") == [answer])
+    #expect(
+      text.contains(
+        "\(answer) was not written anew, as its project raised \(id) again: the point goes on as \(again)"
+      ),
+      "\(text)")
+  }
+}
+
+/// A point that an older OneGate closed has no answer: closing it anew writes none where it was raised again.
+@Test func aPointRaisedAgainWithNoAnswerIsGivenNoneAsItIsClosedAnew() throws {
+  try besideALibrary { kite in
+    let id = try kite.raised("heron", "It hangs")
+    let heron = try kite.repository("heron")
+    #expect(try heron.review("close", id, "no-fault", "a frame has a byte").end == .exited(0))
+    let answer = try #require(try kite.ids(of: "kite", "answer").first)
+    try write(
+      ["drop.sh": kite.anotherClone("git rm --quiet \(answer).md", as: "dropped")], in: kite.home)
+    let (dropped, log) = try kite.started(["sh", "-e", "\(kite.home)/drop.sh"], by: "exit 9")
+    try #require(dropped == .exited(0), "\(log)")
+    let again = try kite.raised("heron", "It hangs still", "--again", id)
+    let (end, text) = try heron.review("close", id, "not-taken-up", "heron stands still")
+    #expect(end == .exited(0), "\(text)")
+    #expect(try kite.ids(of: "kite", "answer") == [])
+    #expect(
+      text.contains(
+        "kite is given no answer, as it raised \(id) again: the point goes on as \(again)"),
+      "\(text)")
+  }
+}
+
 /// An answer that its project had closed takes no mark of being raised again, and the new point says it.
 @Test func aPointIsRaisedAgainOnceThoughItsAnswerWasClosedBefore() throws {
   try besideALibrary { kite in
