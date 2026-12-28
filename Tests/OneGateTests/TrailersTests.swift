@@ -665,6 +665,25 @@ func aRunOfAPartBesideUntestedNoneIsRefused(gate: String, untested: String, flag
   "none; make test will run once it is merged", "none; it runs on the branch's tip",
   // one run is over and another is to come
   "none of its own; the checks ran on the branch's tip; the whole gate is still to run",
+  "none (one-gate test runs after this push)",
+  "none; make test runs after the push",
+  "none; one-gate test, on the next commit",
+  "none; one-gate test, to follow",
+  "none; the whole gate will run once the build passes",
+  "none of its own; the checks passed, the whole gate is to follow",
+  "none (one-gate test and all tests of the program run on the last commit of this series); a text alone",
+  "none; the gate runs on the tip; one-gate test will check the files meet the standard",
+  "<none> (one-gate test runs on the last commit of this series); node --test x: 12 pass",
+  "none (documents only; notes on the gate on the branch's tip)",
+  "none; the whole gate will run, once the build passes",
+  "none; once the build passes the whole gate runs on the tip",
+  "none, a plan alone: the gate runs on the tip",
+  "none (the gate runs on the tip, a text alone)",
+  "none; nothing ran here: the gate runs on the tip",
+  "none; the whole gate on the tip has to pass",
+  "none; one-gate test --all on the next commit",
+  "none: it was not built, the gate runs on the tip",
+  "none; the gate ran on the branch's tip, the whole suite is to follow",
 ])
 func noGateWithARunToComeBesideUntestedNoneIsRefused(gate: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: none"]) { folder in
@@ -681,7 +700,8 @@ func noGateWithARunToComeBesideUntestedNoneIsRefused(gate: String) throws {
 }
 
 /// `Gate: none` beside `Untested: none` stands where it names no run to come: one that is over, wherever it ran, a change
-/// or a choice that is to come, or what a gate does by habit. So it does where a whole run is told to have ended.
+/// or a choice that is to come, a negation, a thing that is no run, or what a gate does by habit. So it does where a whole
+/// run is told to have ended.
 @Test(arguments: [
   "none", "<none>", "none (documents only)",
   "none of its own; the checks and tests ran on the branch's tip",
@@ -695,6 +715,42 @@ func noGateWithARunToComeBesideUntestedNoneIsRefused(gate: String) throws {
   "none (documents only: make test runs on the Mac alone)",
   "none, a plan alone (onegate test runs no step for plans/)",
   "none ran on it; the gate on the tip: one-gate test: \"gate: passed, every test step ran\"",
+  "none (documents only: the check of the links runs on each commit)",
+  "none (documents only: the check of the links runs on every commit)",
+  "none (documents only: the check of the links runs on each merge)",
+  "none (documents only: the check of the links runs on any branch)",
+  "none (documents only; one-gate test runs on every code commit)",
+  "none (documents only; make test runs on a merge to main alone)",
+  "none (documents only; one-gate test runs on the branch by night)",
+  "none (documents only; the gate runs on main's tip by night)",
+  "none (documents only; no gate runs on a commit of documents)",
+  "none (documents only; no step runs on this commit)",
+  "none (a plan alone; nothing runs on a plan commit)",
+  "none (a text alone; the check's wording is left to the user)",
+  "none (a plan alone; the test code follows)",
+  "none (documents only; a new check is still to come)",
+  "none of its own; one-gate test on the branch's tip: exit 0",
+  "none of its own; one-gate test on the branch's tip: ok",
+  "none of its own; one-gate test on the tip: \"gate: ok\"",
+  "none of its own; swift test on the tip: 1280 tests",
+  "none of its own; the whole gate completed on the branch's tip",
+  "none of its own; the checks met the standard on the branch's tip",
+  "none of its own; the checks were clean on the branch's tip",
+  "none of its own; the tests built on the branch's tip",
+  "none of its own; the whole gate, left to the stack's run, passed",
+  "none of its own; the whole gate, which is left to the stack's run, passed",
+  "none of its own; the whole gate runs on the branch's tip, and passed",
+  "none of its own; the whole gate on the branch's tip, every test step ran",
+  "none of its own; the whole gate on the branch's tip, exit 0",
+  "none of its own; once it was merged the gate on the tip passed",
+  "none (documents only; none of the steps runs on this commit)",
+  "none (documents only; one-gate test runs on the tip of every branch)",
+  "none (documents only; each night the gate runs on the tip)",
+  "none (documents only; the gate runs on the tip of the stack alone)",
+  "none (a text alone; it builds on the last commit)",
+  "none (documents only; a check runs on the commit message)",
+  "none of its own; make test passed with it in the tree, the whole gate runs on the branch's tip",
+  "none of its own; the suite has run on the stack's tip",
 ])
 func noGateThatNamesNoRunToComeStandsBesideUntestedNone(gate: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: none"]) { folder in

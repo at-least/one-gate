@@ -1,4 +1,5 @@
 import Foundation
+import RegexBuilder
 
 /// The trailers each commit's message ends with: what the gate ran and what nothing ran.
 let trailersOfACommit = ["Gate", "Untested"]
@@ -134,11 +135,22 @@ private func tellsTheEndOfASubcommand(_ said: String) -> Bool {
   }
 }
 
+/// The words by which a run is said to be still to come, wherever it is to run.
+private var wordsOfARunToCome: Regex<Substring> {
+  /follows|to follow|run next|will run|(?:is|are|still) to (?:run|come)|left to (?:the|a|one-?gate|make)/
+}
+
 /// Whether a text, lowercased and without its backticks, names a run as one that is to come.
 private func namesARunToCome(_ said: String) -> Bool {
   said.contains(
-    /\b(?:follows|to follow|run next|runs? after|see the next|will run|(?:is|are|still) to (?:run|come)|left to (?:the|a|one-?gate|make)|runs (?:on|at) (?:this|the|that)|(?:next|last) (?:commit|merge)|(?:on|at) (?:[\w'’-]+ ){0,3}?tip)\b/
-      .wordBoundaryKind(.simple))
+    Regex {
+      Anchor.wordBoundary
+      ChoiceOf {
+        wordsOfARunToCome
+        /runs? after|see the next|runs (?:on|at) (?:this|the|that)|(?:next|last) (?:commit|merge)|(?:on|at) (?:[\w'’-]+ ){0,3}?tip/
+      }
+      Anchor.wordBoundary
+    }.wordBoundaryKind(.simple))
 }
 
 /// Whether a `Gate:` names a run to come and tells of nothing how it ended, as it was written before the run whose end
@@ -151,45 +163,137 @@ private func namesOnlyARunToCome(_ value: String) -> Bool {
 
 /// Whether a `Gate:`, lowercased and without its backticks, answers that no run ended.
 private func beginsWithNone(_ said: String) -> Bool {
-  said.prefixMatch(of: /[\s*_(]*none\b/.wordBoundaryKind(.simple)) != nil
+  said.prefixMatch(of: /[\s*_(<]*none\b/.wordBoundaryKind(.simple)) != nil
 }
 
 /// Whether a `Gate:` that begins with `none` names a run to come, and no whole run that ended, so that `Untested: none`
-/// beside it is wrong. What `namesARunToCome` finds is not enough here, as that is read where nothing tells an end: a
-/// clause (up to a `;` or the end of a sentence) that tells of a run which is over names none to come by its place alone
-/// (`the checks ran on the branch's tip`), nor does one that names no run (`its code is in the next commit`), nor one of
-/// what a gate does by habit (`make test runs on the Mac alone`). Where the words do not tell, the answer is no: a right
-/// message that is refused costs more than a wrong one that passes.
+/// beside it is wrong. A clause (up to a `;` or the end of a sentence) that tells of a run which is over, a habit, a
+/// negation or a thing that is no run names none to come (`runsToCome`), and is read for a whole run that ended; so is
+/// what stands between other commas than a run to come. Where the words do not tell, the answer is no: a right message that
+/// is refused costs more than a wrong one that passes.
 private func answersNoneAndNamesARunToCome(_ value: String) -> Bool {
   let said = String(value.unicodeScalars.filter { $0 != "`" }).lowercased()
   guard beginsWithNone(said) else { return false }
-  let all = clauses(of: said).map(String.init)
-  let others = all.filter { !isOfARunToCome(clause: $0) }
-  return others.count < all.count && !namesAWholeRunThatEnded(others.joined(separator: ";"))
+  var namesOne = false
+  var others: [String] = []
+  for clause in clauses(of: said) {
+    let toCome = runsToCome(in: clause)
+    guard !toCome.isEmpty else {
+      others.append(String(clause))
+      continue
+    }
+    namesOne = true
+    others += partsBetweenCommas(of: clause).filter { part in
+      !toCome.contains { $0.overlaps(part.startIndex..<part.endIndex) }
+    }.map { withoutConditions(String($0)) }
+  }
+  return namesOne && !namesAWholeRunThatEnded(others.joined(separator: ";"))
 }
 
-private func isOfARunToCome(clause: String) -> Bool {
-  let aRun =
-    /\b(?:gates?|suites?|tests?|checks?|builds?|make|runs?)\b/.wordBoundaryKind(.simple)
-  let isOver =
-    /\b(?:ran|pass(?:es|ed)|succeeded|failed|ended|exited|green|(?:was|were|been|has|have) run)\b/
+private func partsBetweenCommas(of clause: Substring) -> [Substring] {
+  clause.split(separator: ",", omittingEmptySubsequences: false)
+}
+
+/// The name of a run, with the flags it is given. A build is one only by what stands before it, as a change `builds on the
+/// last commit`, too.
+private var nameOfARun: Regex<Substring> {
+  /\b(?:gates?|suites?|tests?|checks?|runs?|(?:the|swift|go|make|run|whole|full|all|release) builds?)(?:\s+--?[\w-]+)*(?![\w'’-])/
     .wordBoundaryKind(.simple)
-  let willRun =
-    /\b(?:follows|to follow|run next|will run|(?:is|are|still) to (?:run|come)|left to (?:the|a|one-?gate|make))\b/
-    .wordBoundaryKind(.simple)
-  let runsThere =
-    /\bruns (?:on|at) (?:[\w'’-]+ ){0,4}?(?:tip|commit|merge|series|branch|stack)\b/
-    .wordBoundaryKind(.simple)
-  let there =
-    /\b(?:on|at) (?:[\w'’-]+ ){0,3}?(?:tip|(?:next|last) (?:commit|merge))\b/
-    .wordBoundaryKind(.simple)
-  // the whole gate, which is to follow
-  let parts = clause.replacing(", which ", with: " which ").split(separator: ",")
-  return parts.contains { part in
-    if part.contains(there), part.contains(aRun), !clause.contains(isOver) { return true }
-    if part.contains(isOver) { return false }
-    return part.contains(runsThere) || part.contains(willRun) && part.contains(aRun)
+}
+
+/// A certain commit, merge, branch, series or stack, or a tip: one that its words tell from every other, by `the`, `this`,
+/// `that`, `its`, `next`, `last` or the name of its owner. The tip of any branch, and what is said of a commit
+/// (`the commit's files`, `the commit message`), are none.
+private var aCertainCommit: Regex<Substring> {
+  /(?:(?:the|this|that|its|next|last)|[^\s,:()'’]+['’]s?)\s+(?:(?!(?:an?|any|each|every|of|in|on|at|for|to|with|from|and|or|by)\s)[^\s,:()]+\s+){0,3}?(?:tip|commit|merge|branch|series|stack)(?![\w'’-])(?!\s+messages?\b)(?!\s+(?:of|to)\s+(?:an?|any|each|every)\b)/
+}
+
+/// The places where a clause, lowercased and without its backticks, names a run that is still to come: the name of a run
+/// with the words of one to come or a certain commit directly after it, or `runs on` or `runs at` a certain commit, whatever
+/// runs there. It names none where it says that nothing runs, calls a check or a test new, which is something to be
+/// written, tells what is done by habit (on each commit, by night, on a branch alone), or tells how that run ended.
+private func runsToCome(in clause: Substring) -> [Range<Substring.Index>] {
+  let named = Regex {
+    nameOfARun
+    /\s*,?(?:\s+(?:which|is|are|still))*\s+/
+    ChoiceOf {
+      Regex {
+        wordsOfARunToCome
+        Anchor.wordBoundary
+      }
+      Regex {
+        /(?:on|at)\s+/
+        aCertainCommit
+      }
+      /runs?\s+after\s+(?:(?:the|this|that|its|next|last)\b|[^\s,:()'’]+['’])/
+    }
+  }.wordBoundaryKind(.simple)
+  let runsThere = Regex {
+    /\bruns?\s+(?:on|at)\s+/
+    aCertainCommit
+  }.wordBoundaryKind(.simple)
+  return (clause.matches(of: named).map(\.range) + clause.matches(of: runsThere).map(\.range))
+    .filter { isToCome($0, in: clause) }
+}
+
+/// Whether the run that a clause names at `place` is still to come, by what is said of it between the commas round it and
+/// behind them, where no other run is named.
+private func isToCome(_ place: Range<Substring.Index>, in clause: Substring) -> Bool {
+  let begin = clause[..<place.lowerBound].lastIndex(of: ",").map(clause.index(after:))
+  let end = clause[place.upperBound...].firstIndex(of: ",") ?? clause.endIndex
+  let before = String(clause[(begin ?? clause.startIndex)..<place.lowerBound])
+  let itself = String(clause[place])
+  let after = String(clause[place.upperBound..<end])
+  let later = partsBetweenCommas(of: clause[end...]).map(String.init).filter {
+    !namesAnotherRun($0)
   }
+
+  // what the verb of this run is said of, and no more: `not built: the gate runs on the tip` denies nothing of the gate
+  let subject =
+    before.split(
+      separator: /[:(]|\b(?:but|as|since|because)\b/.wordBoundaryKind(.simple),
+      omittingEmptySubsequences: false
+    ).last.map(String.init) ?? ""
+  if subject.contains(/\b(?:no|not|nothing|never|none of (?:the|them|these))\b/) { return false }
+  if (subject + itself).contains(/\bnew\s+(?:[\w-]+\s+)?(?:checks?|tests?)\b/) { return false }
+
+  let byHabit =
+    /\b(?:any|each|every)\s+(?:[\w-]+\s+)?(?:commit|merge|branch|push|night)\b|\b(?:on|at|after|before|for|with)\s+an?\s+(?:[\w-]+\s+)?(?:commit|merge|branch)\b|\b(?:by|at)\s+night\b|\bnightly\b/
+    .wordBoundaryKind(.simple)
+  if ([subject + itself + after] + later).contains(where: { $0.contains(byHabit) }) { return false }
+  // on the tip alone, on the branch of the stack alone, and not `on the tip, a text alone`
+  if after.prefixMatch(of: /(?:\s+(?:of|to|in|on)(?:\s+[^\s,:()]+){1,2})*\s+alone\b/) != nil {
+    return false
+  }
+  let said = withoutConditions(before) + withoutConditions(itself + after)
+  return !([said] + later.map(withoutConditions)).contains(where: tellsThatARunIsOver)
+}
+
+/// Whether a part of a clause names a run of its own: `exit 0`, `1280 tests` and `every test step ran` are said of the one
+/// before it.
+private func namesAnotherRun(_ part: String) -> Bool {
+  part.replacing(
+    /\b(?:all|every|each|its|[0-9]+)\s+(?:(?:the|of|its)\s+)*(?:[\w-]+\s+)?(?:tests?|checks?|suites?)\b|\b(?:the|that)\s+run\b/
+      .wordBoundaryKind(.simple), with: ""
+  ).contains(nameOfARun)
+}
+
+/// A text without its conditions, as an end that stands in one tells of nothing: `once the build passes`. One goes up to a
+/// `:` or a parenthesis.
+private func withoutConditions(_ said: String) -> String {
+  said.replacing(
+    /\b(?:once|when|after|until|as soon as|if)\b[^:()]*/.wordBoundaryKind(.simple), with: "")
+}
+
+/// Whether a text, lowercased, without its backticks and its conditions, tells that a run is over: by an end or by words
+/// that it ran, and not by those of an end that is to come (`has to pass`) or of what did not run (`none ran`).
+private func tellsThatARunIsOver(_ said: String) -> Bool {
+  let told = said.replacing(
+    /\b(?:will|must|should|to)\s+(?:be\s+)?(?:pass(?:ed)?|exit|fail|refuse|clean|complete|green|built|ok)\b|\b(?:none|nothing|no [\w-]+)\s+(?:has\s+|was\s+|were\s+)?(?:ran|run)\b/
+      .wordBoundaryKind(.simple), with: "")
+  return tellsAnEnd(told)
+    || told.contains(
+      /\b(?:ran|ended|finished|(?:was|were|been|has|have|had) run)\b/.wordBoundaryKind(.simple))
 }
 
 /// The flag by which a text names a run that leaves tests out, as it was written, or nil: swift test's `--filter` and
