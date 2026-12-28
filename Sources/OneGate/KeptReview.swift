@@ -136,13 +136,15 @@ struct KeptReview {
   /// The review kept in `folder`, refused where its form is not the one that is read or it is not written as that is: nothing of it is a
   /// command, and no path of it leads outside the names of its findings. The refusal says what becomes of the review and of the
   /// folder, which it gives leave to delete only where nothing is lost by that; of what is none of OneGate's by its name, or
-  /// does not stand there, it says what to give in its place.
-  init(at folder: String) throws {
+  /// does not stand there, it says what to give in its place, and where one of `repository` lies, nil where the caller does
+  /// not know the repository.
+  init(at folder: String, of repository: String?) throws {
     func refused(_ why: String, _ mend: String) -> Refused {
       Refused("\(folder) is no kept review that can be sent, as \(why); \(mend)")
     }
     func notGiven(_ why: String) -> Refused {
-      refused(why, "give the folder in which a review was kept, \(Self.whereOneLies)")
+      refused(
+        why, "give the folder in which a review was kept, \(Self.whereOneLies(of: repository))")
     }
     let path = "\(folder)/\(manifestName)"
     /// Whether the folder is known to hold points that the session is told, which origin's note does not say were told.
@@ -440,15 +442,19 @@ struct KeptReview {
     "run one-gate review send \(folder) in a checkout of \(repository) on \(shortHostName()), which starts no reviewer"
   }
 
-  /// Where a folder lies, for a reader who has none of the lines of the run that kept it.
-  private static let whereOneLies =
-    "on the machine that made it, beside the review's answer, by a name that ends in .unsent"
+  /// Where a folder of `repository` lies, for a reader who has none of the lines of the run that kept it.
+  private static func whereOneLies(of repository: String?) -> String {
+    "on the machine that made it, beside the review's answer in ~/\(reviewsFolderInHome)/\(repository ?? "<repository>")/, "
+      + "by a name that ends in \(kept)"
+  }
 
   /// The mend of a push after which the run may write the review as failed, in whose finding its refusal stands: the folder goes
-  /// with that, and the finding is read when the run's lines are gone, so it says where a folder would lie, and gives no
-  /// command for one that may not be there.
-  static let sentWhereOneStands =
-    "send the folder in which the review was kept, where one stands there: \(whereOneLies)"
+  /// with that, and the finding is read when the run's lines are gone, so it says where a folder would lie, and gives the
+  /// command on the condition that one stands there, naming none.
+  static func sentWhereOneStands(in repository: String) -> String {
+    "where a folder in which the review was kept stands \(whereOneLies(of: repository)), run one-gate review send "
+      + "<that folder> in a checkout of \(repository) on that machine"
+  }
 
   /// Says how what is kept is sent, where the folder is still there. A run says it as it leaves the review that did not get
   /// through, before the line by which it says how it ended, or the refusal that ended it.
@@ -512,8 +518,10 @@ func sendKept(
   let path = URL(
     fileURLWithPath: given, relativeTo: URL(fileURLWithPath: folder, isDirectory: true)
   ).standardizedFileURL.path
-  let kept = try KeptReview(at: path)
-  let checkout = try ReviewedCheckout(holding: folder)
+  // the folder's own refusal comes first, and names the repository where this is a checkout of one
+  let ofCheckout = Result { try ReviewedCheckout(holding: folder) }
+  let kept = try KeptReview(at: path, of: try? ofCheckout.get().name)
+  let checkout = try ofCheckout.get()
   guard checkout.name == kept.repository else {
     throw Refused(
       "\(path) keeps a review of \(kept.repository), and this checkout is of \(checkout.name): run it in a checkout of "

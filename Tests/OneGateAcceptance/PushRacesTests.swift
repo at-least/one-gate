@@ -482,8 +482,9 @@ func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
     }
   }
 
-  /// Origin refuses the findings once and takes the failure that is written in their place: the review has that end alone, and
-  /// neither the run nor the finding names a folder to be sent, which would give it a second.
+  /// Origin refuses the findings once and takes the failure that is written in their place: the review has that end alone, so
+  /// nothing is kept and the run gives no command to send it, which would give the review a second end. The finding, written
+  /// before that is known, gives the command for a folder that stands, and names none.
   @Test func aReviewWhoseFailureGotToOriginKeepsNothingToBeSent() throws {
     try withARange { reviewed, tip in
       try reviewed.refuseTheFindingsOnce()
@@ -499,10 +500,11 @@ func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
       #expect(finding.contains("not now"), "\(finding)")
       #expect(
         finding.contains(
-          "on the machine that made it, beside the review's answer, by a name that ends in .unsent"),
-        "\(finding)")
+          "where a folder in which the review was kept stands on the machine that made it, beside the review's answer in "
+            + "~/\(reviewsFolderInHome)/kite/, by a name that ends in .unsent, run one-gate review send <that folder> in a "
+            + "checkout of kite on that machine"), "\(finding)")
       #expect(!finding.contains("last line"), "\(finding)")
-      #expect(!finding.contains("review send"), "\(finding)")
+      #expect(!finding.contains(/-[0-9a-f]{8}\.unsent/), "\(finding)")
       #expect(try reviewed.keptReviews() == [], "\(text)")
       #expect(!text.contains("review send"), "\(text)")
     }

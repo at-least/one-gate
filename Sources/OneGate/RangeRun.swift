@@ -312,7 +312,8 @@ func reviewRange(
         guard
           try underReview.writeFindings(
             of: answered, raised: raised, findings: findings, home: home, folder: folder,
-            mend: kept == nil ? orAgain : KeptReview.sentWhereOneStands, where: mayBeWritten,
+            mend: kept == nil ? orAgain : KeptReview.sentWhereOneStands(in: repository),
+            where: mayBeWritten,
             isOnTheDefaultBranch: { true }, say: say)
         else { return nil }
       } catch {
