@@ -159,6 +159,28 @@ private let aTest = "Tests/ATests/a.swift"
     "try data.write(toFile: other)\nchmod(other, 0o700)",
     aTest
   ),
+  // a file written empty holds no program to start
+  (
+    "FileManager.default.createFile(atPath: other, contents: nil, attributes: [.posixPermissions: 0o755])",
+    "FileManager.default.createFile(atPath: other, contents: data, attributes: [.posixPermissions: 0o755])",
+    aTest
+  ),
+  (
+    "FileManager.default.createFile(atPath: other, contents: Data(), attributes: [.posixPermissions: 0o755])",
+    "FileManager.default.createFile(atPath: other, contents: Data(\"#!/bin/sh\\n\".utf8), "
+      + "attributes: [.posixPermissions: 0o755])",
+    aTest
+  ),
+  (
+    "try Data().write(to: program)\n\(mode) program.path)",
+    "try Data(\"#!/bin/sh\\n\".utf8).write(to: program)\n\(mode) program.path)",
+    aTest
+  ),
+  (
+    "try \"\".write(to: program, atomically: true, encoding: .utf8)\n\(mode) program.path)",
+    "try \"\\(other)\".write(to: program, atomically: true, encoding: .utf8)\n\(mode) program.path)",
+    aTest
+  ),
 ])
 func whatIsNoProgramWrittenByTheTestsProcessStands(
   stands: String, isFound: String, standsIn: String

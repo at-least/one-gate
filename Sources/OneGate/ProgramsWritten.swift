@@ -122,9 +122,13 @@ private final class ProgramsWritten: SyntaxVisitor {
     case "write"
     where member?.base != nil && ["to", "toFile"].contains(labels.first ?? nil)
       && labels.dropFirst().allSatisfy { ["options", "atomically", "encoding"].contains($0) }:
-      written(arguments[0].expression, by: call)
+      if let text = member?.base, !isWrittenEmpty(text) {
+        written(arguments[0].expression, by: call)
+      }
     case "createFile" where member != nil && labels.first == "atPath":
-      written(arguments[0].expression, by: call)
+      if !(given("contents").map(isWrittenEmpty) ?? false) {
+        written(arguments[0].expression, by: call)
+      }
       made(arguments[0].expression, runBy: given("attributes"), at: call)
     case "setAttributes" where member != nil:
       if let path = given("ofItemAtPath") {
@@ -204,6 +208,18 @@ private final class ProgramsWritten: SyntaxVisitor {
         mode: mode.as(IntegerLiteralExprSyntax.self).flatMap { valueOfInteger($0.literal.text) },
         branches: branches(around: call)))
   }
+}
+
+/// Whether what is written is empty by what stands at the call: `nil`, `Data()` or `""`. A file of it is there for code
+/// that asks whether a program stands at a path, and holds none to start. What a name or another call gives is not known.
+private func isWrittenEmpty(_ contents: ExprSyntax) -> Bool {
+  if contents.is(NilLiteralExprSyntax.self) { return true }
+  if let text = contents.as(StringLiteralExprSyntax.self) {
+    return text.segments.allSatisfy { $0.as(StringSegmentSyntax.self)?.content.text == "" }
+  }
+  guard let call = contents.as(FunctionCallExprSyntax.self) else { return false }
+  return call.arguments.isEmpty && call.trailingClosure == nil
+    && ["Data", "Foundation.Data"].contains(chainOnOneLine(call.calledExpression))
 }
 
 private func valueOfInteger(_ literal: String) -> Int? {
