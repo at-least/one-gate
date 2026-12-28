@@ -155,7 +155,7 @@ private func namesARunToCome(_ said: String) -> Bool {
 
 /// Whether a `Gate:` names a run to come and tells of nothing how it ended, as it was written before the run whose end
 /// it is to tell. One that begins with `none` answers that no run ended, and may name what is to come where `Untested:`
-/// does too (`answersNoneAndNamesARunToCome`).
+/// does too (`namesARunToComeAndNoWholeRunThatEnded`).
 private func namesOnlyARunToCome(_ value: String) -> Bool {
   let said = String(value.unicodeScalars.filter { $0 != "`" }).lowercased()
   return !beginsWithNone(said) && namesARunToCome(said) && !tellsAnEnd(said)
@@ -166,14 +166,14 @@ private func beginsWithNone(_ said: String) -> Bool {
   said.prefixMatch(of: /[\s*_(<]*none\b/.wordBoundaryKind(.simple)) != nil
 }
 
-/// Whether a `Gate:` that begins with `none` names a run to come, and no whole run that ended, so that `Untested: none`
-/// beside it is wrong. A clause (up to a `;` or the end of a sentence) that tells of a run which is over, a habit, a
-/// negation or a thing that is no run names none to come (`runsToCome`), and is read for a whole run that ended; so is
-/// what stands between other commas than a run to come. Where the words do not tell, the answer is no: a right message that
-/// is refused costs more than a wrong one that passes.
-private func answersNoneAndNamesARunToCome(_ value: String) -> Bool {
-  let said = String(value.unicodeScalars.filter { $0 != "`" }).lowercased()
-  guard beginsWithNone(said) else { return false }
+/// Whether a `Gate:`, whatever it begins with, names a run to come and no whole run that ended, so that `Untested: none`
+/// beside it, which says that nothing is left to run, is wrong. The end of anything else (a build, a run of one file of
+/// tests, what a subcommand of OneGate prints) does not let it stand. A clause (up to a `;` or the end of a sentence)
+/// that tells of a run which is over, a habit, a negation or a thing that is no run names none to come (`runsToCome`),
+/// and is read for a whole run that ended; so is what stands between other commas than a run to come. Where the words do
+/// not tell, the answer is no: a right message that is refused costs more than a wrong one that passes.
+private func namesARunToComeAndNoWholeRunThatEnded(_ gate: String) -> Bool {
+  let said = String(gate.unicodeScalars.filter { $0 != "`" }).lowercased()
   var namesOne = false
   var others: [String] = []
   for clause in clauses(of: said) {
@@ -188,6 +188,25 @@ private func answersNoneAndNamesARunToCome(_ value: String) -> Bool {
     }.map { withoutConditions(String($0)) }
   }
   return namesOne && !namesAWholeRunThatEnded(others.joined(separator: ";"))
+    && !others.contains(where: tellsThatTheWholeGateEnded)
+}
+
+/// Whether a text, lowercased and without its backticks, tells that the whole gate ended, where it calls it the whole or
+/// the full gate or suite and does not name its command, by which alone `namesAWholeRunThatEnded` knows a run:
+/// `the whole gate: exit 0`. It reads the whole part between two commas in which that name stands, what is before the name
+/// too (`which passed the whole gate there`), without its conditions: the part tells that a run is over, and denies
+/// nothing by `not`, `never`, a word that ends in `n't`, or `no` before the name. The rule on a run of a part of the tests
+/// (`flagOfAPartOfTheTests`) does not ask this, but `namesAWholeRunThatEnded` alone.
+private func tellsThatTheWholeGateEnded(_ said: String) -> Bool {
+  said.split(separator: ",").contains { part in
+    guard part.contains(/\b(?:whole|full) (?:gate|suite)\b/.wordBoundaryKind(.simple)) else {
+      return false
+    }
+    let told = withoutConditions(String(part))
+    return !told.contains(
+      /\b(?:not|never)\b|n['’]t\b|\bno (?:whole|full)\b/.wordBoundaryKind(.simple))
+      && tellsThatARunIsOver(told)
+  }
 }
 
 private func partsBetweenCommas(of clause: Substring) -> [Substring] {
@@ -208,10 +227,17 @@ private var aCertainCommit: Regex<Substring> {
   /(?:(?:the|this|that|its|next|last)|[^\s,:()'’]+['’]s?)\s+(?:(?!(?:an?|any|each|every|of|in|on|at|for|to|with|from|and|or|by)\s)[^\s,:()]+\s+){0,3}?(?:tip|commit|merge|branch|series|stack)(?![\w'’-])(?!\s+messages?\b)(?!\s+(?:of|to)\s+(?:an?|any|each|every)\b)/
 }
 
+/// Holds where neither `this commit` nor `this branch` follows, but for a tip of it (`this branch's tip`).
+private var notThisCommitOrBranch: Regex<Substring> {
+  /(?!this\s+(?:commit|branch)(?![\w'’-]|\s+tip\b))/
+}
+
 /// The places where a clause, lowercased and without its backticks, names a run that is still to come: the name of a run
 /// with the words of one to come or a certain commit directly after it, or `runs on` or `runs at` a certain commit, whatever
-/// runs there. It names none where it says that nothing runs, calls a check or a test new, which is something to be
-/// written, tells what is done by habit (on each commit, by night, on a branch alone), or tells how that run ended.
+/// runs there. `this commit` and `this branch` tell where a run was made as well (`one-gate test, run on this commit`), so
+/// they name one to come behind a verb of one alone: `runs`, `is run`, `to run`. It names none where it says that nothing
+/// runs, calls a check or a test new, which is something to be written, tells what is done by habit (on each commit, by
+/// night, on a branch alone), or tells how that run ended.
 private func runsToCome(in clause: Substring) -> [Range<Substring.Index>] {
   let named = Regex {
     nameOfARun
@@ -223,13 +249,20 @@ private func runsToCome(in clause: Substring) -> [Range<Substring.Index>] {
       }
       Regex {
         /(?:on|at)\s+/
+        notThisCommitOrBranch
         aCertainCommit
       }
       /runs?\s+after\s+(?:(?:the|this|that|its|next|last)\b|[^\s,:()'’]+['’])/
     }
   }.wordBoundaryKind(.simple)
   let runsThere = Regex {
-    /\bruns?\s+(?:on|at)\s+/
+    ChoiceOf {
+      /\b(?:runs|(?:is|are|be|to|will)\s+run)\s+(?:on|at)\s+/
+      Regex {
+        /\brun\s+(?:on|at)\s+/
+        notThisCommitOrBranch
+      }
+    }
     aCertainCommit
   }.wordBoundaryKind(.simple)
   return (clause.matches(of: named).map(\.range) + clause.matches(of: runsThere).map(\.range))
@@ -270,9 +303,10 @@ private func isToCome(_ place: Range<Substring.Index>, in clause: Substring) -> 
 }
 
 /// Whether a part of a clause names a run of its own: `exit 0`, `1280 tests` and `every test step ran` are said of the one
-/// before it.
+/// before it, and a part that begins with a quotation mark is what that one printed, whatever words it has.
 private func namesAnotherRun(_ part: String) -> Bool {
-  part.replacing(
+  if part.prefixMatch(of: /\s*["“]/) != nil { return false }
+  return part.replacing(
     /\b(?:all|every|each|its|[0-9]+)\s+(?:(?:the|of|its)\s+)*(?:[\w-]+\s+)?(?:tests?|checks?|suites?)\b|\b(?:the|that)\s+run\b/
       .wordBoundaryKind(.simple), with: ""
   ).contains(nameOfARun)
@@ -440,9 +474,12 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
               + "(exit 0: 12 tests)); \(whereNoGateRan)"
             : "write what nothing ran, or none"))
     }
+    // what each `Gate:` says that is not refused yet for a run it was written before
+    var answers: [String] = []
     for (key, value) in trailers where key == "Gate" {
       // one that stands in place of an answer is told as that alone
-      if !isAPlaceholder(value, of: key), namesOnlyARunToCome(value) {
+      if isAPlaceholder(value, of: key) { continue }
+      if namesOnlyARunToCome(value) {
         isWrittenBeforeItsRun = true
         off.append(
           "commit \(parts[0]): Gate: says \(value), which names a run still to come and tells how nothing ended: write "
@@ -450,6 +487,7 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
         )
         continue
       }
+      answers.append(value)
       guard let (command, endsWithTheLineQuoted) = oneGatesCommandAlone(value) else { continue }
       let line = "\"\(beginningOfTheLastLineOfAPassedRun(skipping: []))\""
       off.append(
@@ -461,21 +499,29 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
           + "; \(whereNoGateRan)")
     }
     // `none` says that all ran
-    let gate = trailers.filter { $0.key == "Gate" }.map(\.value).joined(separator: "; ")
     let saysAllRan = trailers.contains {
       $0.key == "Untested" && withoutItsMarks($0.value) == "none"
     }
-    if saysAllRan, let flag = flagOfAPartOfTheTests(gate), !namesAWholeRunThatEnded(gate) {
-      off.append(
-        "commit \(parts[0]): Untested: says none, which is that all ran, though Gate: names a run of a part of the tests "
-          + "(\(flag)) and no whole run that ended: write Untested: the tests that \(flag) left out, left to one-gate "
-          + "test, or name the whole run in Gate: with the line it ended with")
+    // `none, a text alone` says no more than `none`; with any other word behind it, it may name what is still to run
+    let saysNoneAsATextAloneChanged = trailers.contains {
+      $0.key == "Untested"
+        && withoutItsMarks($0.value).wholeMatch(
+          of: /none\s*[,:(](?:\s*\b(?:a|as|and|only|alone|changed|texts?|comments?|documents?)\b)+/
+            .wordBoundaryKind(.simple)) != nil
     }
-    if saysAllRan {
-      for (key, value) in trailers where key == "Gate" && answersNoneAndNamesARunToCome(value) {
+    if saysAllRan || saysNoneAsATextAloneChanged {
+      let answered = answers.joined(separator: "; ")
+      // a run to come beside a run of a part is the same fault, and told as that of the part alone
+      if saysAllRan, let flag = flagOfAPartOfTheTests(answered), !namesAWholeRunThatEnded(answered)
+      {
+        off.append(
+          "commit \(parts[0]): Untested: says none, which is that all ran, though Gate: names a run of a part of the tests "
+            + "(\(flag)) and no whole run that ended: write Untested: the tests that \(flag) left out, left to one-gate "
+            + "test, or name the whole run in Gate: with the line it ended with")
+      } else if namesARunToComeAndNoWholeRunThatEnded(answered) {
         isWrittenBeforeItsRun = true
         off.append(
-          "commit \(parts[0]): Untested: says none, which is that nothing is left to run, though Gate: says \(value), "
+          "commit \(parts[0]): Untested: says none, which is that nothing is left to run, though Gate: says \(answered), "
             + "which names a run still to come: write Untested: one-gate test, which is still to run"
         )
       }
