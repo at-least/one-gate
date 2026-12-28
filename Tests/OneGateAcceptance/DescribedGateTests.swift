@@ -540,7 +540,7 @@ private func lines(_ name: String, among path: String) -> String {
       #expect(refused.log.contains(words), "\(refused.log)")
       #expect(
         refused.log.contains(
-          "the \"refuse-lines\" of src/rule reads files that are no text:"),
+          "the \"refuse-lines\" of src/rule reads files whose lines cannot be judged:"),
         "\(refused.log)")
     }
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/ran"))

@@ -1373,20 +1373,96 @@ private func commitAKey(in folder: String) throws {
   #expect(!others.contains(keyFound))
 }
 
+/// The lines that a `"refuse-lines"` of `pattern` prints of `text`, the whole of the file f, read in pieces of `most` bytes.
+private func linesTold(
+  of text: String, by pattern: String, ofAtMost most: Int = bytesReadAtOnce
+) throws -> [String] {
+  try inFolder { folder in
+    try write(["f": text], in: folder)
+    do {
+      try DescribedLines(pattern: pattern, among: ["."]).refuse(
+        in: ["f"], of: folder, fix: "f", ofAtMost: most)
+      return []
+    } catch let refused as Refused {
+      return refused.description.split(separator: "\n").dropLast().map(String.init)
+    }
+  }
+}
+
+/// A line of a private key's body does not say by itself whose it is: no form of a key takes it alone.
+@Test func aRefusedLineInTheMiddleOfAPrivateKeyIsToldWithoutTheKey() throws {
+  let short = "q7Zk3"
+  let pem = "\(line("BEGIN"))\n\(body(64))\n\(short)\n\(body(64))\n\(line("END"))"
+  #expect(try linesTold(of: short, by: "q7Zk3$") == ["f:1: \(short)"], "it is told alone")
+  #expect(try linesTold(of: "a\n\(pem)\n\(short)\n", by: "^q7Zk3$") == ["f:4: ", "f:7: \(short)"])
+  let whole = try linesTold(of: "a \(pem) b\n", by: ".")
+  #expect(whole == ["f:1: a <\(inPEM)>", "f:2: ", "f:3: ", "f:4: ", "f:5: b"])
+}
+
+/// Each line as the whole text's own is, each of its keys told by its kind on the line it begins on: with the keys of each
+/// kind, those behind what a program prints before one, and what only begins as one.
+@Test func aKeyIsMaskedInALineWhereverAPieceOfItsFileEnds() {
+  let key = anthropic.whole
+  let pem = [line("BEGIN"), body(64), body(12), body(40), line("END")].joined(separator: "\n")
+  let numbers = String(repeating: "1;", count: 200)
+  let texts =
+    madeUpKeys.map { "a\n\($0.whole) b\nc" } + madeUpKeys.flatMap(\.passing) + [
+      "\u{1B}[1;32m\(key)\u{1B}[0m\nc", "a\n\u{1B}[\(numbers)32m\(key)\nc", "%20\(key)",
+      "金鑰\(key)。",
+      "a\n--\(pem)-- b\n\(key)", "\(line("BEGIN"))\nof none\n\(key)",
+      pem.replacing("\n", with: "\\n"),
+      "-----\(pem)\n\n",
+    ]
+  let newline = UInt8(ascii: "\n")
+  var otherwise: [String] = []
+  for text in texts {
+    let expected = replacingKeys(in: text) { kind, key in
+      "<\(kind)>" + String(repeating: "\n", count: key.count { $0 == newline })
+    }.text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    let bytes = Array(text.utf8)
+    let ends = bytes.indices.filter { bytes[$0] == newline }
+    let places = zip([0] + ends.map { $0 + 1 }, ends + [bytes.count]).map { $0..<$1 }
+    // each place that a first piece can end at, and then pieces of one size
+    for (first, size) in bytes.indices.map({ ($0, bytes.count) }) + (1...9).map({ ($0, $0) }) {
+      var lines = LinesWithoutKeys(places) { $0 }
+      var (rest, next) = (bytes[...], first)
+      while !rest.isEmpty, lines.read(rest.prefix(next)) {
+        (rest, next) = (rest.dropFirst(next), size)
+      }
+      let told = lines.textEnds()
+      if told != expected {
+        otherwise.append("\(told) with the first piece of \(first), for \(expected)")
+      }
+    }
+  }
+  #expect(otherwise == [])
+}
+
+/// Nothing tells where it ends, so all that stands behind its beginning may be its body.
+@Test func aPrivateKeyWhoseEndIsNotHeldLeavesOutTheRestOfItsFile() throws {
+  let lines = Array(repeating: body(64), count: 3 * mostHeldOfAKey / 65)
+  let text = (["q7Z before", "a \(line("BEGIN"))"] + lines + ["q7Z after"]).joined(separator: "\n")
+  let told = try linesTold(of: text, by: "q7Z")
+  let begun = "<what begins as \(inPEM) does and has not ended \(mostHeldOfAKey) bytes on"
+  #expect(told.count == 61, "with how many lines more")
+  #expect(told.first == "f:1: q7Z before")
+  #expect(told[1...].prefix(59).allSatisfy { !$0.contains("q7Z") }, "\(told.prefix(5))")
+  let last = try linesTold(of: text, by: "after|BEGIN")
+  #expect(last.count == 2)
+  #expect(last.first?.hasPrefix("f:2: a \(begun)") == true, "\(last)")
+  #expect(last.last?.contains("after") == false, "\(last)")
+}
+
 /// Each other text that tells a line, a subject or what a program printed, beside the refusals of keys: a key in it is told
 /// by its kind, and read before the text is cut, as no part of one is known for a key.
 @Test func aKeyInALineOrASubjectThatIsToldIsToldByItsKind() throws {
   let kept = "<a GitHub token>"
   let long = String(repeating: "x", count: 230)
   let pem = "\(line("BEGIN"))\n\(body(64))\n\(body(64))\n\(line("END"))"
-  let refused = #expect(throws: Refused.self) {
-    try DescribedLines(pattern: "q7Z|last", among: ["."]).refuse(in: ["f"], fix: "f") { _ in
-      "\(long)=\(madeUpToken)\n\(pem)\nlast \(madeUpToken)\n"
-    }
-  }
-  let lines = refused?.description.split(separator: "\n").dropLast() ?? []
+  let lines = try linesTold(
+    of: "\(long)=\(madeUpToken)\n\(pem)\nlast \(madeUpToken)\n", by: "q7Z|last")
   #expect(
-    lines == ["f:1: \(long)=<a GitHub"[...], "f:3: ", "f:4: ", "f:6: last \(kept)"], "\(lines)")
+    lines == ["f:1: \(long)=<a GitHub", "f:3: ", "f:4: ", "f:6: last \(kept)"], "\(lines)")
 
   let printed = [line("BEGIN")] + Array(repeating: body(64), count: 40) + ["the end"]
   #expect(why(printed.joined(separator: "\n")) == "<\(inPEM)> end")

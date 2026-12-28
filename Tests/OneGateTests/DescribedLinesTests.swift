@@ -12,7 +12,10 @@ private let held = [
 
 private func refusal(_ lines: DescribedLines) -> String? {
   do {
-    try lines.refuse(in: Array(held.keys) + ["Sources/gone.swift"], fix: "use a Task") { held[$0] }
+    try inFolder { folder in
+      try write(held, in: folder)
+      try lines.refuse(in: held.keys + ["Sources/gone.swift"], of: folder, fix: "use a Task")
+    }
     return nil
   } catch {
     return "\(error)"
@@ -49,9 +52,7 @@ private func refusal(_ lines: DescribedLines) -> String? {
       atPath: "\(folder)/link", withDestinationPath: "real")
     func refusal(_ lines: DescribedLines) -> String {
       do {
-        try lines.refuse(in: ["utf16", "text", "link", "gone"], fix: "f") {
-          try textOfATrackedFile("\(folder)/\($0)")
-        }
+        try lines.refuse(in: ["utf16", "text", "link", "gone"], of: folder, fix: "f")
         return ""
       } catch { return "\(error)" }
     }
@@ -161,7 +162,7 @@ func aFileInAFolderThatMayNotBeReadIsNoneThatIsGone() throws {
       try refusal(whole, whole)
         == [1, 2].map {
           """
-          one-gate.json:\($0): the "refuse-lines" of p/c\($0 - 1) reads files that are no text:
+          one-gate.json:\($0): the "refuse-lines" of p/c\($0 - 1) reads files whose lines cannot be judged:
           \(folder)/logo.png is no text in UTF-8
           whether the files above hold what b takes cannot be told: name the files it is of by their "endings", or these in \
           "except"
@@ -174,15 +175,77 @@ func aFileInAFolderThatMayNotBeReadIsNoneThatIsGone() throws {
   }
 }
 
-@Test func theLinesShownAreCut() {
-  let refused = #expect(throws: Refused.self) {
-    try DescribedLines(pattern: "a", among: ["."]).refuse(in: ["f"], fix: "f") { _ in
-      String(repeating: "a", count: 9999) + "\n" + String(repeating: "a\n", count: 199)
+/// What a `"refuse-lines"` of `pattern` says of `bytes`, the whole of the file f, read in pieces of `most` bytes; nothing
+/// where it refuses none.
+private func said(
+  of bytes: some Sequence<UInt8>, by pattern: String, ofAtMost most: Int = bytesReadAtOnce
+) throws -> String {
+  try inFolder { folder in
+    try Data(bytes).write(to: URL(fileURLWithPath: "\(folder)/f"))
+    do {
+      try DescribedLines(pattern: pattern, among: ["."]).refuse(
+        in: ["f"], of: folder, fix: "mend it", ofAtMost: most)
+      return ""
+    } catch let refused as Refused {
+      return refused.description.replacing("\(folder)/", with: "")
     }
   }
-  #expect(refused?.description.contains("f:60: a\n(and 140 lines more)\n") == true)
+}
+
+@Test func theLinesShownAreCut() throws {
+  let said = try said(
+    of: (String(repeating: "a", count: 9999) + "\n" + String(repeating: "a\n", count: 199)).utf8,
+    by: "a")
+  #expect(said.contains("f:60: a\n(and 140 lines more)\n"))
   let long = "f:1: \(String(repeating: "a", count: 240))\n"
-  #expect(refused?.description.hasPrefix(long) == true, "a line of any length is cut at 240")
+  #expect(said.hasPrefix(long), "a line of any length is cut at 240")
+}
+
+/// The numbers are those that `isNewline` parts a whole text by, and a pattern is held to whole lines, wherever a piece of
+/// the file ends: within an end of a line of several bytes, a character of several, or a word the pattern takes.
+@Test func aLineIsJudgedWholeWhereverAPieceOfItsFileEnds() throws {
+  let ends = [
+    "\n", "\r\n", "\r", "\u{B}", "\u{C}", "\u{85}", "\u{2028}", "\u{2029}", "\n\r", "\r\r\n",
+  ]
+  let lines = ["kite", "a kite", "kite 風箏", "", "é\u{2027}kite"]
+  let text = ends.flatMap { end in lines.map { $0 + end } }.joined()
+  for whole in ["\u{FEFF}\(text)", "\(text)kite", "\(text)\r", "kite"] {
+    let expected = whole.replacing("\u{FEFF}", with: "")
+      .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated()
+      .filter { $1.hasPrefix("kite") }.map { "f:\($0 + 1): \($1)" }
+    for most in Array(1...9) + [bytesReadAtOnce] {
+      let told = try said(of: whole.utf8, by: "^kite", ofAtMost: most)
+        .split(separator: "\n").dropLast().map(String.init)
+      #expect(told == expected, "in pieces of \(most)")
+    }
+  }
+}
+
+/// It is told by its name alone, whichever of its lines were taken before the bytes that are none of a text's.
+@Test(arguments: [[0xFF], [0xC2], [0xE2, 0x80], [0xE2, 0x80, 0x0A], [0xF0, 0xE2, 0x80, 0xA8]])
+func aFileWhoseEndIsNoTextIsToldWithNoneOfItsLines(end: [UInt8]) throws {
+  #expect(
+    try said(of: Array("kite\nkite ".utf8) + end, by: "kite", ofAtMost: 4) == """
+      f is no text in UTF-8
+      whether the files above hold what kite takes cannot be told: name the files it is of by their "endings", or these in \
+      "except"
+      """)
+}
+
+/// A line is judged whole, so that one of any length would be held in memory.
+@Test func aLineLongerThanTheMostThatAreReadOfOneIsRefusedByItsNumber() throws {
+  let longest = [UInt8](repeating: UInt8(ascii: "a"), count: mostBytesOfALine - 4)
+  #expect(
+    try said(of: Array("b\n".utf8) + longest + Array("kite\n".utf8), by: "kite$").hasPrefix(
+      "f:2: aaa"))
+  for rest in ["", "\n", "\nkite\n"] {
+    #expect(
+      try said(of: Array("b\n".utf8) + longest + Array("kites\(rest)".utf8), by: "kite").hasPrefix(
+        """
+        f has more than \(mostBytesOfALine) bytes on line 2, the most that are read of one, as a line is judged whole
+        whether the files above hold what kite takes cannot be told: name the files
+        """))
+  }
 }
 
 /// Left behind, it would let the next such line of that file pass unseen.
@@ -248,9 +311,7 @@ func aRuleOnLinesThatCannotHoldIsRefused(lines: String, why: String) {
 @Test func aFileTheSystemDoesNotGiveEndsTheRunWithItsWords() throws {
   try inFolder { folder in
     let error = #expect(throws: NotRead.self) {
-      try DescribedLines(pattern: "b", among: ["."]).refuse(in: ["a.swift"], fix: "f") { _ in
-        try textInUTF8(ofFile: folder)
-      }
+      try eachPiece(ofFile: folder) { _ in true }
     }
     let said = error?.description ?? ""
     #expect(

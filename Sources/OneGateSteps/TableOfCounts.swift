@@ -57,18 +57,26 @@ package let countsOfSteps = CountsOfSteps(
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .detekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .gradleDetekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
-    case .refuseLines: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .refuseLines:
+      StepCount(
+        2,
+        "a file with a line longer than mostBytesOfALine is refused, as one that is no text in UTF-8 is, where a line of any "
+          + "length was judged: a check that read one may fail now",
+        sha256: "f515efd3")
     }
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "4fd51bd7e2fa9386af204c120b3582e67137df83b4e37bcbfff3410ff1e2fd53"
+package let hashOfWhatRunsAStep = "c098b62204964e02bbd592d56b460ebdaa5b46da7ad9678dcc9a8aaaab852be6"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "4fd51bd7: "
+  "c098b622: "
+  + "How a refuse-lines reads a file and masks what it prints is counted by its own kind alone, and what a look for "
+  + "keys that is given in pieces takes for a colour's numbers is of no other kind's judgement; and since the hash "
+  + "before that, "
   + "the plugins of a package's targets are read from swift package describe alone, which lists each that its dump "
   + "did, so a step's reads are held to the same paths and one start of a program fewer is made; and since the hash "
   + "before that, "

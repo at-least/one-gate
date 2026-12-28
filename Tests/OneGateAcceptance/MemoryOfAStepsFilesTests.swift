@@ -44,9 +44,11 @@ private func memoryHeld(in folder: String, ending end: End) throws -> (bytes: In
   #expect(long - short < 12_000_000, "\(short) bytes, then \(long)")
 }
 
-/// How many lines of a repository a `"refuse-lines"` takes, nothing bounds: of two, the one with 200 000 such lines more,
-/// 40 MB of them, is to cost less than half of that, and tells how many it did not print.
-@Test func theMemoryOfARefuseLinesDoesNotFollowHowManyLinesItTakes() throws {
+/// How many lines of a repository a `"refuse-lines"` takes, and how many one file holds, nothing bounds: 200 000 such lines
+/// more, 40 MB of them, are to cost less than half of that, in 200 files more as in one that is so much longer, and it is
+/// told how many were not printed.
+@Test(arguments: [(files: 201, thousands: 1), (files: 1, thousands: 201)])
+func theMemoryOfARefuseLinesDoesNotFollowHowManyLinesItTakes(files: Int, thousands: Int) throws {
   let check = """
             {
               "check": "no-kites",
@@ -54,8 +56,8 @@ private func memoryHeld(in folder: String, ending end: End) throws -> (bytes: In
               "fix": "delete the kites"
             }
     """
-  func held(ofFiles count: Int) throws -> Int {
-    let lines = String(repeating: "kite \(String(repeating: "a ", count: 100))\n", count: 1000)
+  func held(ofFiles count: Int, ofLines each: Int) throws -> Int {
+    let lines = String(repeating: "kite \(String(repeating: "a ", count: 100))\n", count: each)
     var files = [
       "src/a": "1",
       "one-gate.json": describedGate(describedStep("unit", "true"), checks: [check]),
@@ -63,10 +65,11 @@ private func memoryHeld(in folder: String, ending end: End) throws -> (bytes: In
     for number in 0..<count { files["lines/\(number)"] = lines }
     return try inRepository(files) { folder in
       let (bytes, said) = try memoryHeld(in: folder, ending: .exited(1))
-      try #require(said.contains("(and \(count * 1000 - 60) lines more)\n"), "\(said)")
+      try #require(said.contains("(and \(count * each - 60) lines more)\n"), "\(said)")
       return bytes
     }
   }
-  let (short, long) = (try held(ofFiles: 1), try held(ofFiles: 201))
-  #expect(long - short < 20_000_000, "\(short) bytes, then \(long)")
+  let few = try held(ofFiles: 1, ofLines: 1000)
+  let many = try held(ofFiles: files, ofLines: thousands * 1000)
+  #expect(many - few < 20_000_000, "\(few) bytes, then \(many)")
 }

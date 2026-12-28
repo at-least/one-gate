@@ -235,7 +235,7 @@ package struct KeysInAText {
   package mutating func textEnds() { goOn(rest: .none) }
 
   private mutating func goOn(rest: RestOfAText) {
-    look.goOn(in: HeldOfAText(bytes: held, rest: rest)) { kind, key in
+    look.goOn(in: HeldOfAText(bytes: held, isCut: before > 0, rest: rest)) { kind, key in
       let begins = lines.last { $0.start <= before + key.lowerBound }
       found.append((begins?.number ?? 1, kind))
     }
@@ -258,7 +258,76 @@ private enum RestOfAText {
 
 private struct HeldOfAText {
   let bytes: [UInt8]
+  /// Whether more of the text stood before them, which is no longer held.
+  var isCut = false
   var rest: RestOfAText
+}
+
+/// Lines of a text that is given piece by piece and may be of any length, each as it may be printed, with the keys looked
+/// for in the whole text: a key is told by its kind on the line it begins on, and what stands of it on the next ones is left
+/// out. No more is held than `KeysInAText` holds, and one of the lines. A key that is found with the whole text held is
+/// masked here too: of what may be one and has not come to its end after `mostHeldOfAKey` bytes nothing tells here where it
+/// ends, so nothing from its beginning to the text's end is told, but that it begins as its kind does.
+struct LinesWithoutKeys {
+  /// Where each stands in the text, in their order, with no end of a line.
+  private let places: [Range<Int>]
+  /// What is kept of a line, as one may be long.
+  private let kept: (String) -> String
+  private var told: [String] = []
+  /// Of the line after those told, as far as the look has come.
+  private var line: [UInt8] = []
+  private var look = LookForKeys(whatHasNotEnded: .leavesOutTheRest)
+  private var held: [UInt8] = []
+  /// How many bytes stand before those held.
+  private var before = 0
+  /// How many bytes of the text are told or left out.
+  private var through = 0
+
+  init(_ places: [Range<Int>], kept: @escaping (String) -> String) {
+    (self.places, self.kept) = (places, kept)
+  }
+
+  /// Whether more of the text is to be read.
+  mutating func read(_ piece: ArraySlice<UInt8>) -> Bool {
+    held += piece
+    goOn(rest: .toCome)
+    return told.count < places.count
+  }
+
+  /// Once all of the text is read, or as much as is asked for.
+  mutating func textEnds() -> [String] {
+    goOn(rest: .none)
+    go(to: .max) { _ in [] }
+    return told
+  }
+
+  private mutating func goOn(rest: RestOfAText) {
+    var keys: [(kind: String, bytes: Range<Int>)] = []
+    look.goOn(in: HeldOfAText(bytes: held, isCut: before > 0, rest: rest)) { keys.append(($0, $1)) }
+    let (held, before) = (held, before)
+    for (kind, key) in keys {
+      go(to: before + key.lowerBound) { held[($0.lowerBound - before)..<($0.upperBound - before)] }
+      let start = before + key.lowerBound
+      go(to: before + key.upperBound) { $0.lowerBound == start ? Array("<\(kind)>".utf8)[...] : [] }
+    }
+    go(to: before + look.at) { held[($0.lowerBound - before)..<($0.upperBound - before)] }
+    if let kind = look.leftOut { go(to: .max) { _ in Array("<\(kind)>".utf8)[...] } }
+    self.before += look.dropWhatIsLookedAt(of: &self.held)
+  }
+
+  /// Tells of each line, up to `end` of the text, what `words` gives for the bytes of it that stand there.
+  private mutating func go(to end: Int, telling words: (Range<Int>) -> ArraySlice<UInt8>) {
+    while told.count < places.count {
+      let place = places[told.count]
+      let part =
+        max(place.lowerBound, through)..<max(place.lowerBound, through, min(place.upperBound, end))
+      if !part.isEmpty { line += words(part) }
+      if end < place.upperBound { break }
+      told.append(kept(String(decoding: line, as: UTF8.self)))
+      line = []
+    }
+    through = max(through, end)
+  }
 }
 
 /// What stands there is told by bytes that are not held.
@@ -266,15 +335,30 @@ private struct GoesOnPastWhatIsHeld: Error {}
 
 /// Where a look for keys has come to in the bytes held of a text.
 private struct LookForKeys {
-  private var at = 0
+  /// What becomes of what may be a key and has not ended after `mostHeldOfAKey` bytes.
+  enum WhatHasNotEnded {
+    /// It is judged by what is held, and the look goes on behind that.
+    case isJudged
+    /// The look ends there, for a text to be told without its keys: a key that were judged by its first part would leave the
+    /// rest of it to be told.
+    case leavesOutTheRest
+  }
+
+  private(set) var at = 0
+  /// What stands where the look has ended before the text did, nil while it goes on.
+  private(set) var leftOut: String?
+  private let whatHasNotEnded: WhatHasNotEnded
   private var isInAWord = false
   /// How far before a word is looked for an escape or a terminal's colour that it stands behind.
   private static let before = 256
 
+  init(whatHasNotEnded: WhatHasNotEnded = .isJudged) { self.whatHasNotEnded = whatHasNotEnded }
+
   /// Gives `take` each key from where the look has come to. Where more of the text comes it stops at a word that may
   /// begin one whose end is not held, but no longer than for `mostHeldOfAKey` bytes: what may still be a key then is
-  /// told as what begins as one, and the look goes on behind what is held.
+  /// told as what begins as one, and the look goes on behind what is held, or ends there (`WhatHasNotEnded`).
   mutating func goOn(in text: HeldOfAText, _ take: (_ kind: String, _ bytes: Range<Int>) -> Void) {
+    if leftOut != nil { return }
     let bytes = text.bytes
     var endOfTheRun = at
     while at < bytes.count {
@@ -283,7 +367,7 @@ private struct LookForKeys {
         (at, isInAWord) = (at + 1, isOfAWord)
         continue
       }
-      if let last = lastHyphens(ofTheRowThatTheWordAt: at, beginsWithIn: bytes) {
+      if let last = lastHyphens(ofTheRowThatTheWordAt: at, beginsWithIn: text) {
         (at, isInAWord) = (last, false)
         continue
       }
@@ -291,7 +375,7 @@ private struct LookForKeys {
       var mayWait = false
       if case .toCome = text.rest {
         mayWait = bytes.count - at < mostHeldOfAKey
-        if !mayWait { held.rest = .leftOut }
+        if !mayWait, whatHasNotEnded == .isJudged { held.rest = .leftOut }
         if endOfTheRun <= at {
           endOfTheRun = bytes[at...].firstIndex { !mayBeInAKey.contains($0) } ?? bytes.count
         }
@@ -306,9 +390,14 @@ private struct LookForKeys {
         }
       } catch {
         if mayWait { return }
-        take(
+        let begun =
           "what begins as \(kindBegun(atTheWordAt: at, in: held)) does and has not ended \(mostHeldOfAKey) bytes on, "
-            + "where the look for its end stops", at..<bytes.count)
+          + "where the look for its end stops"
+        if whatHasNotEnded == .leavesOutTheRest {
+          leftOut = begun
+          return
+        }
+        take(begun, at..<bytes.count)
         (at, isInAWord) = (bytes.count, bytes.last.map(word.contains) == true)
       }
     }
@@ -328,9 +417,10 @@ private struct LookForKeys {
 /// may be a private key's and no other's. So a row of any length is passed over once, and none of it is waited with, or
 /// counted among the bytes that a key is waited for.
 private func lastHyphens(
-  ofTheRowThatTheWordAt start: Int, beginsWithIn bytes: [UInt8]
+  ofTheRowThatTheWordAt start: Int, beginsWithIn text: HeldOfAText
 ) -> Int? {
-  let row = bytes[(behindAnEscape(at: start, in: bytes) ?? start)...].prefix { $0 == dash }
+  let bytes = text.bytes
+  let row = bytes[(behindAnEscape(at: start, in: text) ?? start)...].prefix { $0 == dash }
   return row.count > fiveDashes.count ? row.endIndex - fiveDashes.count : nil
 }
 
@@ -357,7 +447,7 @@ private func keyOfAService(
   atTheWordAt start: Int, in text: HeldOfAText
 ) throws(GoesOnPastWhatIsHeld) -> (kind: String, bytes: Range<Int>)? {
   let bytes = text.bytes
-  let behindAnEscape = behindAnEscape(at: start, in: bytes)
+  let behindAnEscape = behindAnEscape(at: start, in: text)
   if let behindAnEscape, let key = try keyOfAService(from: behindAnEscape, in: text) { return key }
   if let key = try keyOfAService(from: start, in: text) { return key }
   let begun = behindAnEscape ?? start
@@ -367,9 +457,9 @@ private func keyOfAService(
 }
 
 /// Past the characters that a word begins with and that are an escape's or a terminal's colour's, nil where none are.
-private func behindAnEscape(at start: Int, in bytes: [UInt8]) -> Int? {
+private func behindAnEscape(at start: Int, in text: HeldOfAText) -> Int? {
   if start == 0 { return nil }
-  return escape(at: start - 1, in: bytes[...])?.endIndex ?? endOfAColour(at: start, in: bytes)
+  return escape(at: start - 1, in: text.bytes[...])?.endIndex ?? endOfAColour(at: start, in: text)
 }
 
 /// The key that begins at `start`: of two forms that stand there the longer, as one with more after a dot begins as one
@@ -475,16 +565,20 @@ private func escape(at: Int, in text: ArraySlice<UInt8>) -> ArraySlice<UInt8>? {
 
 /// Past the `32m` that begins at `start` where it ends what sets a terminal's colour (ESC `[1;32m`) or clears its line
 /// (ESC `[K`), as a program's output may have it before a key, ESC as it is or as a source or JSON writes it; nil where it
-/// does not. `start` is not the text's own beginning.
-private func endOfAColour(at start: Int, in bytes: [UInt8]) -> Int? {
+/// does not. `start` is not the text's own beginning. Numbers that begin before what is held are taken for a colour's, as a
+/// key behind them would else be told.
+private func endOfAColour(at start: Int, in text: HeldOfAText) -> Int? {
+  let bytes = text.bytes
   // most words stand behind neither
   guard "[;".utf8.contains(bytes[start - 1]) else { return nil }
   let number = bytes[start...].prefix(while: digits.contains)
-  guard let letter = bytes[number.endIndex...].first, "mK".utf8.contains(letter),
+  guard let letter = bytes[number.endIndex...].first, "mK".utf8.contains(letter) else { return nil }
+  guard
     let bracket = bytes[..<start].lastIndex(where: {
       !digits.contains($0) && $0 != UInt8(ascii: ";")
-    }), bytes[bracket] == UInt8(ascii: "[")
-  else { return nil }
+    })
+  else { return text.isCut ? number.endIndex + 1 : nil }
+  guard bytes[bracket] == UInt8(ascii: "[") else { return nil }
   let escapes = ["\u{1B}", #"\x1b"#, #"\u001b"#, #"\u{1b}"#, #"\033"#, #"\e"#]
   let before = String(decoding: bytes[..<bracket].suffix(6), as: UTF8.self).lowercased()
   return escapes.contains(where: before.hasSuffix) ? number.endIndex + 1 : nil
@@ -869,15 +963,6 @@ package func cutWithoutKeys(_ text: String, to part: PartOfAText) -> (
   case .firstLines(let most): return lines { $0.prefix(most) }
   case .lastLines(let most): return lines { $0.suffix(most) }
   }
-}
-
-/// The lines of `withoutKeys`, as many as `text` has, so that the number of each is that of the text's own.
-func linesWithoutKeys(_ text: String) -> [Substring] {
-  replacingKeys(in: text) { kind, key in
-    "<\(kind)>"
-      + String(
-        repeating: "\n", count: String(decoding: key, as: UTF8.self).count(where: \.isNewline))
-  }.text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
 }
 
 /// The kind of each key a text holds, with the number from 1 of the line it begins on, as `privateNamesByLine` counts
