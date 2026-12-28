@@ -654,7 +654,7 @@ private func refusalOfTheList(_ source: String, elsewhere: Set<String> = []) thr
         "kit/Package.swift": manifest("kit", "targets: [.target(name: \"Kit\")]"),
         "kit/Sources/Kit/k.swift": "",
       ], in: "\(folder)/..")
-    let kit = try answer(["realpath", "\(folder)/../kit"])
+    let kit = URL(fileURLWithPath: "\(folder)/../kit").resolvingSymlinksInPath().path
     let refused = #expect(throws: Refused.self) {
       try SwiftPackageRead(".", root: folder, files: Repository(holding: folder).files())
     }
