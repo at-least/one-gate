@@ -830,9 +830,13 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     be deleted. A writing and a mode in two cases of a `switch`, in the two sides of an `if` or in two clauses of an
     `#if` are no pair. The finding writes the mend: the text goes to a file beside it, and a child puts it in place
     (`install -m 755`). Where the repository has a helper that does this, calling it is the mend.
-    Not seen: a writing and a mode that stand in two functions, a mode that is no literal, a program written over one
-    that could be run already, `open(…, O_CREAT, 0o755)`, a folder of programs copied with their modes, and a case of
-    a `switch` that falls through to the one that gives the mode.
+    May be found wrongly: two files that two closures of one function call by one name.
+    Not seen: a writing and a mode that stand in two functions; a mode that is no literal; a mode that a child gives
+    (`chmod` run as a program) to the file that this process wrote, which is still this process's and can fail as
+    before; a file written by a helper or by a `FileHandle`; one file named by two different expressions; a program
+    that stands among tests itself (a `main.swift`, or a file that holds an `@main`); a program written over one that
+    could be run already; `open(…, O_CREAT, 0o755)`; a folder of programs copied with their modes; and a case of a
+    `switch` that falls through to the one that gives the mode.
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a
     release build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
