@@ -76,11 +76,28 @@ struct ShippedManifest: Equatable {
   }
 }
 
+/// `keptInATurn`, one run at a time in the clone, whose worktrees share the place and may keep one tree at once: what is
+/// read of it, filled and moved there is one turn, as a move after another's would fail, or replace the other's files with
+/// a manifest made before those came.
+private func store(
+  _ files: [(file: ShippedFile, from: String)], entry: String, at place: String,
+  of worktree: String,
+  builtFrom commit: String, say: (Line) -> Void
+) throws -> ShippedManifest {
+  let shared = try answer(
+    git(["rev-parse", "--path-format=absolute", "--git-common-dir"]), in: worktree)
+  return try whileHolding(
+    "\(shared)/one-gate-shipped.lock", what: "the shipped files kept in \(shared)", say: say
+  ) {
+    try keptInATurn(files, entry: entry, at: place, of: worktree, builtFrom: commit)
+  }
+}
+
 /// Puts the files into `place`, after the files kept there before from the same commit's files whose paths they do not
 /// have, which stay with the entries of their runs: a run of some parts adds to what a run of others kept for the same
 /// commit, and replaces what any run kept for another commit of the tree. Each file is copied
 /// and its copy's sha256 checked against the one it had when its step passed, before the folder is put in place whole.
-private func store(
+private func keptInATurn(
   _ files: [(file: ShippedFile, from: String)], entry: String, at place: String,
   of worktree: String,
   builtFrom commit: String
@@ -96,7 +113,7 @@ private func store(
     !new.contains($0.path)
   }
   .map { (file: $0, from: "\(place)/\(filesName)/\($0.path)") }
-  // a folder of its own, as another worktree of the clone may keep the same tree at once
+  // named for its maker, so that the folder a killed run left is known and deleted
   let making = "\(place)\(makingInfix)\(try MakerOfAThing.thisProcess().text)"
   if FileManager.default.fileExists(atPath: making) {
     try FileManager.default.removeItem(atPath: making)
@@ -149,7 +166,8 @@ func keepShipped(
   let place = shippedPlace(in: folder, tree: tree)
   let manifest = try store(
     shipped.flatMap(\.files).map { ($0, from: "\(repository.root)/\($0.path)") }, entry: entry,
-    at: place, of: repository.root, builtFrom: try repository.commitOfTheFiles() ?? noCommit)
+    at: place, of: repository.root, builtFrom: try repository.commitOfTheFiles() ?? noCommit,
+    say: say)
   say(
     .passed(
       "gate: kept \(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) for the tree \(tree) in \(place)"
@@ -173,7 +191,7 @@ func takeShipped(
   let place = shippedPlace(in: folder, tree: tree)
   _ = try store(
     kept.files.map { ($0, from: "\(from)/\(filesName)/\($0.path)") }, entry: entry, at: place,
-    of: repository.root, builtFrom: kept.builtFrom)
+    of: repository.root, builtFrom: kept.builtFrom, say: say)
   say(
     .passed(
       "gate: \(kept.files.map(\.path).joined(separator: " ")), shipped by the run in the container, are kept in "
