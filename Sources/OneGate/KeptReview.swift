@@ -289,10 +289,14 @@ struct KeptReview {
       if let key = keysOfServices(in: text.utf8).first {
         throw wrong("\(path) holds \(key.kind)")
       }
-      let kind = finding["kind"] ?? "none"
-      guard kindsThatReviewsRaise.contains(kind) else {
+      let given = finding["kind"] ?? ""
+      // by the bytes, as a comparison of texts takes the square of the length of a run of combining marks
+      guard let kind = kindsThatReviewsRaise.first(where: { $0.utf8.elementsEqual(given.utf8) })
+      else {
+        let (beginning, leavesOut) = cutWithoutKeys(given, to: .firstCharacters(200))
+        let told = beginning.isEmpty ? "none" : beginning + (leavesOut ? "…" : "")
         throw wrong(
-          "\(path) is of the kind \(kind), and a review raises findings of the kinds "
+          "\(path) is of the kind \(told), and a review raises findings of the kinds "
             + "\(kindsThatReviewsRaise.joined(separator: ", ")) alone")
       }
       if kind != "failed" { points += 1 }

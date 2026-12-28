@@ -586,6 +586,39 @@ func aKeptFindingOfAKindThatNoReviewWritesIsRefused(kind: String) throws {
   }
 }
 
+/// A kind that is far longer than any is refused, and the refusal shows its beginning alone. It is of combining marks, of
+/// which a comparison of texts orders each run first, in a time that is the square of its length: it is compared by its bytes.
+@Test func aKeptFindingWhoseKindIsFarTooLongIsRefusedByItsBeginning() throws {
+  // two classes in turn, so that there is something to order
+  let kind = String(repeating: "\u{301}\u{323}", count: 50_000)
+  try withAKeptReview { checkout, home, _, kept in
+    try write(
+      [
+        "findings/kite/a-1.md": findingFileOfATest.replacing("kind: range", with: "kind: \(kind)")
+      ], in: kept)
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    // by its bytes, as a letter and all its marks are one character
+    let said = Array((error?.description ?? "").utf8)
+    // past it the words are not looked for in it, as that would take as long as the comparison
+    try #require(said.count < 2_000)
+    #expect(names(.deleted, error))
+    #expect(
+      !said.ranges(of: Array("/findings/kite/a-1.md is of the kind  \u{301}\u{323}".utf8)).isEmpty)
+    #expect(!said.ranges(of: Array("…, and a review raises findings of the kinds ".utf8)).isEmpty)
+  }
+}
+
+/// A kind that is missing, and one that is there and empty, are told by the same word.
+@Test(arguments: ["", "kind:\n", "kind: \n"])
+func aKeptFindingWithNoKindIsRefusedAsOfNone(line: String) throws {
+  try withAKeptReview(points: [findingFileOfATest.replacing("kind: range\n", with: line)]) {
+    checkout, home, _, kept in
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(said.contains("a-1.md is of the kind none, and a review raises"), "\(said)")
+  }
+}
+
 /// A machine's file whose one reviewer has its reviews made by a command, and so gives none that tells a session.
 private func machineFileThatGivesReviewsAway(_ findings: String) -> String {
   """
