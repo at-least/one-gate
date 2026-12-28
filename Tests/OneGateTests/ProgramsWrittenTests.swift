@@ -55,8 +55,9 @@ func aProgramThatTheTestsProcessWritesIsFound(body: String, path: String) {
     ])
 }
 
-/// Each beside the form that is one change away from it and is found, which shows what lets it stand.
 private let aTest = "Tests/ATests/a.swift"
+
+/// Each beside the form that is one change away from it and is found, which shows what lets it stand.
 
 @Test(arguments: [
   // a folder whose mode is changed
