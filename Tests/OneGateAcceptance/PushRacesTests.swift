@@ -344,6 +344,20 @@ func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
     try makeExecutable("\(reviewed.folder)/findings.git/hooks/update")
   }
 
+  extension ReviewedRepository {
+    /// Has origin refuse the next push of the findings for a reason of its own, and take each after it.
+    func refuseTheFindingsOnce() throws {
+      let hook = "findings.git/hooks/update"
+      try write([hook: "#!/bin/sh\nrm \"$0\"\necho 'not now' >&2\nexit 1\n"], in: folder)
+      try makeExecutable("\(folder)/\(hook)")
+    }
+
+    /// Whether origin has refused that push.
+    func hasRefusedTheFindings() -> Bool {
+      !FileManager.default.fileExists(atPath: "\(folder)/findings.git/hooks/update")
+    }
+  }
+
   private func takeTheFindingsAgain(of reviewed: ReviewedRepository) throws {
     try FileManager.default.removeItem(atPath: "\(reviewed.folder)/findings.git/hooks/update")
   }
@@ -360,7 +374,7 @@ func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
     }
 
     /// The folders that keep a review of kite, by their paths.
-    fileprivate func keptReviews() throws -> [String] {
+    func keptReviews() throws -> [String] {
       let folder = "\(home)/.cache/one-gate/reviews/kite"
       return try FileManager.default.contentsOfDirectory(atPath: folder)
         .filter { $0.hasSuffix(".unsent") }.sorted().map { "\(folder)/\($0)" }
@@ -465,6 +479,44 @@ func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
       }
       let file = try reviewed.ofTheFindings("show", "main:\(id).md")
       #expect(file.contains("outcome: reviewed \(start)..\(tip)"), "\(file)")
+    }
+  }
+
+  /// Origin refuses the findings once and takes the failure that is written in their place: the review has that end alone, and
+  /// neither the run nor the finding names a folder to be sent, which would give it a second.
+  @Test func aReviewWhoseFailureGotToOriginKeepsNothingToBeSent() throws {
+    try withARange { reviewed, tip in
+      try reviewed.refuseTheFindingsOnce()
+      let (end, text) = try reviewed.review("range", by: raisesAPoint)
+      #expect(end == .exited(1), "\(text)")
+      try #require(reviewed.hasRefusedTheFindings(), "\(text)")
+      let noted = try reviewed.noted(on: tip).filter { $0.contains(" range ") }
+      try #require(noted.count == 1, "\(noted)")
+      #expect(noted[0].contains(" failed at "), "\(noted)")
+      let failed = "kite/failed-range-\(tip.prefix(12))-fake"
+      #expect(try reviewed.idsOfTheFindings() == [failed], "\(text)")
+      let finding = try reviewed.finding(failed)
+      #expect(finding.contains("not now"), "\(finding)")
+      #expect(!finding.contains("review send"), "\(finding)")
+      #expect(try reviewed.keptReviews() == [], "\(text)")
+      #expect(!text.contains("review send"), "\(text)")
+    }
+  }
+
+  /// Origin takes the finding of the failure and not its note, so the review has no end there: what it found stays, and the
+  /// last line names it.
+  @Test func aReviewWhoseFailureIsNotNotedStaysToBeSent() throws {
+    try withARange { reviewed, tip in
+      try reviewed.refuseTheFindingsOnce()
+      let hook = "kite.git/hooks/pre-receive"
+      try write([hook: "#!/bin/sh\nexit 1\n"], in: reviewed.folder)
+      try makeExecutable("\(reviewed.folder)/\(hook)")
+      let (end, text) = try reviewed.review("range", by: raisesAPoint)
+      #expect(end == .exited(1), "\(text)")
+      let kept = try reviewed.keptReviews()
+      try #require(kept.count == 1, "\(text)")
+      #expect(text.contains("run one-gate review send \(kept[0]) in a checkout of kite"), "\(text)")
+      #expect(try reviewed.noted(on: tip).allSatisfy { !$0.contains(" range ") }, "\(text)")
     }
   }
 

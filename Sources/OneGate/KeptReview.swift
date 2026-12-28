@@ -13,6 +13,10 @@ private let findingsName = "findings"
 /// new version within hours, and what was kept before has to be sent all the same. Raised where the folder's form changes.
 private let formOfAKeptReview = 1
 
+/// The kinds of the findings that a review raises: a point of a range or of a part of a path, and a failed review. The other
+/// kinds are what one repository tells another.
+private let kindsThatReviewsRaise = ["range", "path", "failed"]
+
 /// The most findings that a kept folder may name, its points and the failed reviews that it closes: of the points
 /// `pointsOfFoundBound` holds too, and a review closes one for each reviewer and commit of its range at the most.
 let findingsOfAKeptReviewBound = 1000
@@ -29,6 +33,12 @@ private let bytesOfKeptFindingsBound = 64 << 20
 /// write six bytes for one, and the ids, the lines and the message beside them.
 private let bytesOfAManifestBound = 16 << 20
 
+/// `sum` and `size` together, nil where that is more than `bound`, which `sum` is not. The size is compared with what is left of
+/// the bound, as one of nearly the largest Int, added first, would end the program.
+func sum(of sum: Int, and size: Int, atMost bound: Int) -> Int? {
+  size <= bound - sum ? sum + size : nil
+}
+
 /// What a review has to write on origin, kept on this machine until origin has it, so that one whose pushes did not get
 /// through is sent by `one-gate review send` and not made anew. It is a folder beside the reviews' answers, written whole and
 /// then named.
@@ -36,7 +46,7 @@ struct KeptReview {
   /// What of a manifest is read whatever its form.
   private struct Header: Decodable {
     var form: Int
-    /// The one that wrote it, for the words of a refusal alone.
+    /// The one that wrote it, for the words of a refusal alone, before which a key is looked for in it.
     var version: String
   }
 
@@ -118,14 +128,28 @@ struct KeptReview {
   }
 
   /// The review kept in `folder`, refused where its form is not the one that is read or it is not written as that is: nothing of it is a
-  /// command, and no path of it leads outside the names of its findings.
+  /// command, and no path of it leads outside the names of its findings. The refusal says what becomes of the review and of the
+  /// folder; of what is none of OneGate's by its name, or does not stand there, it says what to give in its place.
   init(at folder: String) throws {
-    func wrong(_ why: String) -> Refused {
-      Refused("\(folder) is no kept review that can be sent, as \(why)")
+    func refused(_ why: String, _ mend: String) -> Refused {
+      Refused("\(folder) is no kept review that can be sent, as \(why); \(mend)")
     }
+    func notGiven(_ why: String) -> Refused {
+      refused(why, "give the folder that the last line of a review's run names")
+    }
+    func wrong(_ why: String) -> Refused {
+      // any other folder may hold anything, and nobody is told to delete it
+      guard [kept, kept + beingWritten].contains(where: folder.hasSuffix) else {
+        return notGiven(why)
+      }
+      return refused(
+        why,
+        "nothing of it is sent, the review is made again where its end is not on origin, and the folder can be deleted"
+      )
+    }
+    try Self.refuseWhatIsNot(.typeDirectory, at: folder, called: notGiven)
     guard !folder.hasSuffix(beingWritten) else { throw wrong("it was never written whole") }
     let path = "\(folder)/\(manifestName)"
-    try Self.refuseWhatIsNot(.typeDirectory, at: folder, called: wrong)
     let size = try Self.refuseWhatIsNot(.typeRegular, at: path, called: wrong)
     guard size <= bytesOfAManifestBound else {
       throw wrong("\(path) holds more than the \(bytesOfAManifestBound) bytes that are read of one")
@@ -141,6 +165,9 @@ struct KeptReview {
     }
     // before the rest, which another form may write otherwise
     let header = try decoded(Header.self, from: data)
+    if let key = keysOfServices(in: header.version.utf8).first {
+      throw wrong("the version in \(path) holds \(key.kind)")
+    }
     guard header.form == formOfAKeptReview else {
       throw wrong(
         "it is of the form \(header.form), and the form \(formOfAKeptReview) is read; OneGate \(header.version) wrote it, "
@@ -187,12 +214,13 @@ struct KeptReview {
       guard parts.count > 2, manifest.findings.contains(id),
         parts.allSatisfy({ !["", ".", ".."].contains($0) && $0.lowercased() != ".git" })
       else { throw wrong("\(proof) is no path of a proof of one of its findings") }
-      ofProofs[id, default: 0] += try sizeOfAFile(proof, called: wrong)
-      guard ofProofs[id, default: 0] <= proofsBound else {
+      let size = try sizeOfAFile(proof, called: wrong)
+      guard let withThis = sum(of: ofProofs[id, default: 0], and: size, atMost: proofsBound) else {
         throw wrong(
           "with \(folder)/\(findingsName)/\(proof) the proofs of \(id) hold more than the \(proofsBound) bytes that a "
             + "point's may")
       }
+      ofProofs[id] = withThis
     }
     var ofFindings = 0
     for id in manifest.findings {
@@ -202,12 +230,12 @@ struct KeptReview {
         throw wrong(
           "\(file) holds more than the \(bytesOfAKeptFindingBound) bytes that a finding may")
       }
-      ofFindings += size
-      guard ofFindings <= bytesOfKeptFindingsBound else {
+      guard let withThis = sum(of: ofFindings, and: size, atMost: bytesOfKeptFindingsBound) else {
         throw wrong(
           "with \(file) its findings hold more than the \(bytesOfKeptFindingsBound) bytes that all of a review may"
         )
       }
+      ofFindings = withThis
     }
     // each is read once the sizes of all are known, one at a time
     try refuseTheFindings(called: wrong)
@@ -223,8 +251,8 @@ struct KeptReview {
     }
   }
 
-  /// Refuses a finding that is none, holds a key or is not open otherwise than as a failed review that a review closed, and more
-  /// points than one has.
+  /// Refuses a finding that is none, holds a key, is open and of a kind that no review raises, or is not open otherwise than as a
+  /// failed review that a review closed, and more points than one has.
   /// In a closed one no key is looked for: nothing of its text is written (`change(over:)`), and that is what stood on origin,
   /// where an older OneGate may have left a key that this one knows.
   private func refuseTheFindings(called wrong: (String) -> Refused) throws {
@@ -244,7 +272,13 @@ struct KeptReview {
       if let key = keysOfServices(in: text.utf8).first {
         throw wrong("\(path) holds \(key.kind)")
       }
-      if finding["kind"] != "failed" { points += 1 }
+      let kind = finding["kind"] ?? "none"
+      guard kindsThatReviewsRaise.contains(kind) else {
+        throw wrong(
+          "\(path) is of the kind \(kind), and a review raises findings of the kinds "
+            + "\(kindsThatReviewsRaise.joined(separator: ", ")) alone")
+      }
+      if kind != "failed" { points += 1 }
       guard points <= pointsOfFoundBound else {
         throw wrong("it holds more than the \(pointsOfFoundBound) points that one review has")
       }
@@ -384,6 +418,11 @@ struct KeptReview {
   var howItIsSent: String {
     "run one-gate review send \(folder) in a checkout of \(repository) on \(shortHostName()), which starts no reviewer"
   }
+
+  /// The mend of a push after which the run may write the review as failed, in whose finding its refusal stands: the folder goes
+  /// with that, so it is named by the run's last line alone, which knows whether it stays.
+  static let sentWhereTheRunNamesIt =
+    "send what the run's last line names as kept, where it names anything"
 
   /// Says how what is kept is sent, where the folder is still there: the last thing a run does that did not get it through.
   func saysWhereItStays(say: (Line) -> Void) {

@@ -256,7 +256,8 @@ func reviewRange(
       guard end.isTheLast(ofARangeThatIs: isTheLastTry) else { return [line] }
       return [line] + notReviewed.lines(of: reviewer, reviewed: reviewed)
     }
-    /// The line noted, nil for an end that is noted nowhere. What is kept of it goes once origin has it.
+    /// The line noted, nil for an end that is noted nowhere. What is kept goes once origin has the end, a failure in place of
+    /// what was found too: sent after it, the review would have two.
     func note(_ end: RangeReviewEnd) throws -> String? {
       let noted = lines(of: end)
       guard let line = noted.first else { return nil }
@@ -267,7 +268,7 @@ func reviewRange(
       for other in noted.dropFirst() {
         say(.passed("one-gate review: noted beside its end: \(other)"))
       }
-      if kept?.lines.first == line { kept?.remove(say: say) }
+      kept?.remove(say: say)
       return line
     }
     if notReviewed.isNoneToReview, try !mayBeWritten() { return nil }
@@ -306,12 +307,13 @@ func reviewRange(
       kept = underReview.keep(
         answered, raised: raised, folder: folder, lines: lines(of: answered.end),
         isOnTheDefaultBranch: true, say: say)
-      let mend = kept?.howItIsSent ?? "run the same command again"
+      let orAgain = "run the same command again"
       do {
         guard
           try underReview.writeFindings(
             of: answered, raised: raised, findings: findings, home: home, folder: folder,
-            mend: mend, where: mayBeWritten, isOnTheDefaultBranch: { true }, say: say)
+            mend: kept == nil ? orAgain : KeptReview.sentWhereTheRunNamesIt, where: mayBeWritten,
+            isOnTheDefaultBranch: { true }, say: say)
         else { return nil }
       } catch {
         try refuseIfInterrupted()
@@ -327,7 +329,8 @@ func reviewRange(
         guard
           try underReview.writeFindings(
             of: answered, raised: raised, findings: findings, home: home, folder: folder,
-            mend: mend, where: mayBeWritten, isOnTheDefaultBranch: { true }, say: say)
+            mend: kept?.howItIsSent ?? orAgain, where: mayBeWritten,
+            isOnTheDefaultBranch: { true }, say: say)
         else { return nil }
       }
       return answered.end

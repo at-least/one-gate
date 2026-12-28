@@ -142,10 +142,10 @@ private func closed(_ file: String) throws -> String {
 }
 
 /// A checkout of `kite` with its origin, a home whose machine's file gives the findings and a reviewer, and a review kept
-/// there whose one point is numbered 1.
+/// there whose one point is numbered 1: with no `line` one that is noted nowhere, as a branch's that came to its bound.
 private func withAKeptReview(
   standing: [String: String] = [:], points: [String] = [findingFileOfATest], failed: String? = nil,
-  line: String = "fake m range TIP..TIP 1", tell: String? = nil, proofs: [String: String] = [:],
+  line: String? = "fake m range TIP..TIP 1", tell: String? = nil, proofs: [String: String] = [:],
   _ work: (_ checkout: String, _ home: String, _ origin: String, _ kept: String) throws -> Void
 ) throws {
   try inRepository(["README.md": "kite\n"]) { checkout in
@@ -182,8 +182,8 @@ private func withAKeptReview(
     try makeExecutable("\(home)/tell")
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
     let kept = try KeptReview.keep(
-      in: "\(home)/kite.unsent", repository: "kite", reviewer: "fake", commit: tip,
-      lines: [line.replacing("TIP", with: tip)],
+      in: "\(home)/kite.unsent", repository: "kite", reviewer: "fake",
+      commit: line.map { _ in tip }, lines: line.map { [$0.replacing("TIP", with: tip)] } ?? [],
       change: ChangeOfFindings(
         try points.enumerated().map { index, file in
           try #require(Finding(id: "kite/a-\(index + 1)", file: file))
@@ -214,6 +214,14 @@ private func send(
 /// takes /private off a temporary folder's.
 private func asReviewSendNames(_ kept: String) -> String {
   URL(fileURLWithPath: kept).standardizedFileURL.path
+}
+
+/// Whether a refusal of a kept folder says what becomes of the review and of the folder.
+private func namesTheMendOfAKeptFolder(_ refusal: Refused?) -> Bool {
+  refusal?.description.hasSuffix(
+    "; nothing of it is sent, the review is made again where its end is not on origin, and the folder can be deleted"
+  )
+    == true
 }
 
 /// The bound ends before origin takes the push: the folder stays, the command is named again, and it sends it once the
@@ -545,6 +553,26 @@ private func saidWhereThePointsWereNotTold(_ kept: String, in checkout: String, 
   }
 }
 
+/// An open finding of a kind that no review writes, as what one repository tells another, is refused, with nothing pushed and the
+/// folder left.
+@Test(arguments: ["feedback", "answer"])
+func aKeptFindingOfAKindThatNoReviewWritesIsRefused(kind: String) throws {
+  try withAKeptReview(
+    points: [findingFileOfATest.replacing("kind: range", with: "kind: \(kind)")]
+  ) { checkout, home, origin, kept in
+    let before = try gitAnswer(["rev-parse", "main"], in: origin)
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(
+      said.contains("\(asReviewSendNames(kept))/findings/kite/a-1.md is of the kind \(kind)"),
+      "\(said)")
+    #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
+    #expect(
+      try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
+    #expect(FileManager.default.fileExists(atPath: kept))
+  }
+}
+
 /// A machine's file whose one reviewer has its reviews made by a command, and so gives none that tells a session.
 private func machineFileThatGivesReviewsAway(_ findings: String) -> String {
   """
@@ -641,6 +669,57 @@ func aLineOfATryThatLostIsNotTold(isAClosing: Bool) throws {
   }
 }
 
+/// A kept review goes to the repository it is of, whichever checkout it is sent from: that of another is refused, naming both.
+@Test func aKeptReviewIsNotSentFromACheckoutOfAnotherRepository() throws {
+  try withAKeptReview { checkout, home, origin, kept in
+    let before = try gitAnswer(["rev-parse", "main"], in: origin)
+    let folder = (checkout as NSString).deletingLastPathComponent
+    try FileManager.default.moveItem(atPath: "\(folder)/kite.git", toPath: "\(folder)/reed.git")
+    try git(["remote", "set-url", "origin", "\(folder)/reed.git"], in: checkout)
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    #expect(
+      error?.description
+        == "\(asReviewSendNames(kept)) keeps a review of kite, and this checkout is of reed: run it in a checkout of kite"
+    )
+    #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
+    #expect(
+      try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
+    #expect(FileManager.default.fileExists(atPath: kept))
+  }
+}
+
+/// A review by a reviewer whom the machine's file does not give is refused before anything is pushed, naming that file.
+@Test func aKeptReviewByAReviewerWhomTheMachineDoesNotGiveIsRefused() throws {
+  try withAKeptReview { checkout, home, origin, kept in
+    let before = try gitAnswer(["rev-parse", "main"], in: origin)
+    let file = ".config/one-gate/review.json"
+    let text = try String(contentsOfFile: "\(home)/\(file)", encoding: .utf8)
+    try write([file: text.replacing("\"name\": \"fake\"", with: "\"name\": \"other\"")], in: home)
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    #expect(
+      error?.description
+        == "\(asReviewSendNames(kept)) keeps a review by fake, whom \(home)/\(file) does not give: run it on the machine "
+        + "that made the review")
+    #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
+    #expect(
+      try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
+    #expect(FileManager.default.fileExists(atPath: kept))
+  }
+}
+
+/// A branch's review that came to its bound has points and no line: they are written, nothing is noted, and the folder goes.
+@Test func aKeptReviewWithNoLineIsWrittenAndNotedNowhere() throws {
+  try withAKeptReview(line: nil) { checkout, home, origin, kept in
+    let said = try send(kept, in: checkout, home: home)
+    #expect(try written("kite/a-1", on: origin) == findingFileOfATest)
+    #expect(said.contains { $0.contains("1 findings written to \(origin) as ") }, "\(said)")
+    #expect(!said.contains { $0.contains("noted") || $0.contains("is kept in") }, "\(said)")
+    #expect(
+      try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: kept))
+  }
+}
+
 /// A folder of another form, that was not written as it is read, or that would lead outside its findings is
 /// refused, and nothing is written.
 @Test(
@@ -662,7 +741,35 @@ func aKeptReviewThatIsWrittenWrongIsRefused(old: String, new: String, why: Strin
     let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
     #expect(error?.description.contains(why) == true, "\(error?.description ?? "")")
     #expect(error?.description.contains(asReviewSendNames(kept)) == true)
+    #expect(namesTheMendOfAKeptFolder(error), "\(error?.description ?? "")")
     #expect(try gitAnswer(["--git-dir", origin, "rev-parse", "main"], in: checkout) == findings)
+  }
+}
+
+/// A folder that a run was ended in the writing of was never whole: the refusal says what becomes of it.
+@Test func aKeptReviewThatWasNeverWrittenWholeIsRefused() throws {
+  try withAKeptReview { checkout, home, origin, kept in
+    let writing = "\(kept).writing"
+    try FileManager.default.moveItem(atPath: kept, toPath: writing)
+    let before = try gitAnswer(["rev-parse", "main"], in: origin)
+    let error = #expect(throws: Refused.self) { try send(writing, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(said.contains("\(asReviewSendNames(writing)) is no kept review"), "\(said)")
+    #expect(said.contains("it was never written whole"), "\(said)")
+    #expect(namesTheMendOfAKeptFolder(error), "\(said)")
+    #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
+  }
+}
+
+/// A path given by mistake is of nothing that OneGate wrote, so nobody is told that it can be deleted, but what to give.
+@Test(arguments: [".", "nowhere.unsent", "README.md"])
+func whatIsNoKeptFolderIsNotSaidToBeDeletable(given: String) throws {
+  try withAKeptReview { checkout, home, _, _ in
+    let error = #expect(throws: Refused.self) { try send(given, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(!said.contains("deleted"), "\(said)")
+    #expect(
+      said.hasSuffix("; give the folder that the last line of a review's run names"), "\(said)")
   }
 }
 
@@ -678,7 +785,7 @@ func aKeptReviewThatIsWrittenWrongIsRefused(old: String, new: String, why: Strin
 
 /// Where a kept folder may hold a key, written there by hand.
 enum PlaceOfAKey: CaseIterable {
-  case finding, nameOfAProof, proof, line, message, tell
+  case finding, nameOfAProof, proof, line, message, tell, version
 }
 
 /// A key goes to origin from no place of a folder: it is refused before anything is pushed, by its kind and where it stands, and
@@ -715,6 +822,11 @@ func aKeptReviewThatHoldsAKeyIsRefused(at place: PlaceOfAKey) throws {
     case .tell:
       try replace("the points", with: madeUpToken, in: "review.json")
       holding = "review.json"
+    case .version:
+      // of another form, whose refusal names the version
+      try replace("\"form\" : 1,", with: "\"form\" : 2,", in: "review.json")
+      try replace("\"\(oneGateVersion)\"", with: "\"\(madeUpToken)\"", in: "review.json")
+      holding = "review.json"
     }
     let before = try gitAnswer(["rev-parse", "main"], in: origin)
     let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
@@ -722,6 +834,7 @@ func aKeptReviewThatHoldsAKeyIsRefused(at place: PlaceOfAKey) throws {
     #expect(said.contains("a GitHub token"), "\(place)")
     #expect(said.contains("\(asReviewSendNames(kept))/\(holding)"), "\(place)")
     #expect(!showsAnyOfTheToken(said), "\(place)")
+    #expect(namesTheMendOfAKeptFolder(error), "\(place)")
     #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
     #expect(
       try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
@@ -760,7 +873,17 @@ func aFileOfAKeptReviewPastItsBoundIsRefusedUnread(path: String) throws {
     let said = error?.description ?? ""
     #expect(said.contains("\(asReviewSendNames(kept))/\(path)"))
     #expect(said.contains(" bytes"), "\(said)")
+    #expect(namesTheMendOfAKeptFolder(error), "\(said)")
   }
+}
+
+/// A size of which no file system of a test holds a file is past the bound as any other is, and is not added to end the program.
+@Test func aSizeIsComparedWithWhatIsLeftBeforeItIsAdded() {
+  #expect(sum(of: 3, and: 7, atMost: 10) == 10)
+  #expect(sum(of: 3, and: 8, atMost: 10) == nil)
+  #expect(sum(of: 10, and: 0, atMost: 10) == 10)
+  #expect(sum(of: 1, and: .max, atMost: 10) == nil)
+  #expect(sum(of: 1, and: .max, atMost: .max) == nil)
 }
 
 /// Findings of which each is as large as one may be are refused by their sizes together, at the first that is past what all may

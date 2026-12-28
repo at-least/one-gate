@@ -507,6 +507,26 @@ import Testing
     }
   }
 
+  /// Origin refuses the findings of a turn once and takes the note of its failure: the turn has that end alone, and nothing
+  /// names a folder to be sent.
+  @Test func aTurnWhoseFailureGotToOriginKeepsNothingToBeSent() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      let (opened, _) = try reviewed.opened()
+      try reviewed.refuseTheFindingsOnce()
+      let (end, text) = try reviewed.review(
+        "range", by: raisesOnePoint(about: "port/a.txt", notReading: "none"))
+      #expect(end == .exited(1), "\(text)")
+      try #require(reviewed.hasRefusedTheFindings(), "\(text)")
+      let lines = try reviewed.parts(on: opened)
+      try #require(lines.count == 1, "\(lines)")
+      #expect(lines[0].contains(" failed at "), "\(lines)")
+      #expect(try reviewed.idsOfTheFindings() == [], "\(text)")
+      #expect(text.contains("not now"), "\(text)")
+      #expect(try reviewed.keptReviews() == [], "\(text)")
+      #expect(!text.contains("review send"), "\(text)")
+    }
+  }
+
   /// A program that does not take the message leaves it to whoever ran the command, who is told so once the turn is noted.
   @Test func aMessageThatNobodyTookIsSaidWithTheTurnNoted() throws {
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
