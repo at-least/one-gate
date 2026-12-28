@@ -19,7 +19,6 @@
     object["reviewers"] = [other, fake]
     try JSONSerialization.data(withJSONObject: object).write(to: file)
     try write(["other.sh": "#!/bin/sh\n\(script)\n"], in: home)
-    try FileManager.default.setAttributes(
-      [.posixPermissions: 0o755], ofItemAtPath: "\(home)/other.sh")
+    try makeExecutable("\(home)/other.sh")
   }
 #endif

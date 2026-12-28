@@ -329,6 +329,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
           esac
           """,
         ], in: reviewed.home)
+      try makeExecutable("\(reviewed.home)/bin/systemd-run")
       for (line, missing) in [
         ("#!/no/such/node --x", "/no/such/node"), ("#!/usr/bin/env no-such-node", "no-such-node"),
       ] {
@@ -497,6 +498,7 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
 
           """,
         ], in: reviewed.home)
+      try makeExecutable("\(reviewed.home)/tell")
       try makeExecutable("\(reviewed.home)/bin/git")
       let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 1'")
       let log = ran.log

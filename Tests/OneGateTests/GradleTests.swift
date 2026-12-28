@@ -332,9 +332,11 @@ func aQuoteThatOpensNoStringHidesNoSuppression(quoted: String) {
     let answer = try #require(answerOfTheJava(onThePathOf: environment))
     #expect(answer.hasPrefix("cannot start java -version: "), "\(answer)")
     try write(["java": "#!/bin/sh\nexit 3\n"], in: folder)
+    try makeExecutable(java)
     #expect(
       answerOfTheJava(onThePathOf: environment) == "java -version ended with exit status 3: ")
     try write(["java": "#!/bin/sh\n"], in: folder)
+    try makeExecutable(java)
     #expect(answerOfTheJava(onThePathOf: environment) == nil)
   }
 }

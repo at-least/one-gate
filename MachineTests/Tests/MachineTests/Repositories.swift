@@ -64,6 +64,17 @@ func write(_ files: [String: String], in folder: String) throws {
   }
 }
 
+/// Makes the file at `path`, a program a test wrote, one that can be started: a copy of it that another process wrote
+/// takes its place. A file this process wrote may be open for writing still, in a child that another test's start of a
+/// program has forked and that has not begun its own program yet, and Linux starts no file that is open for writing
+/// ("Text file busy", a shell's status 126).
+func makeExecutable(_ path: String) throws {
+  try run(
+    [
+      "sh", "-c", #"cp "$1" "$1.made" && chmod 755 "$1.made" && mv -f "$1.made" "$1""#, "sh", path,
+    ], output: .ofThisProcess, errors: .ofThisProcess)
+}
+
 /// A `one-gate.json` of one part, `src`, whose steps `step` writes; `one-gate format` lays it out.
 func describedGate(_ steps: [String], systems: String = "\"linux\"") -> String {
   "{\"systems\": [\(systems)], \"parts\": [{\"part\": \"src\", \"steps\": [\(steps.joined(separator: ", "))]}]}\n"

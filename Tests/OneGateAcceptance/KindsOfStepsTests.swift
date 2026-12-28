@@ -471,6 +471,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       #expect(given.end == .exited(0), "\(given.log)")
 
       try write(["scripts/under.sh": "#!/bin/sh\nexec \"$@\" ADDRESS=here\n"], in: folder)
+      try makeExecutable("\(folder)/scripts/under.sh")
       let setting = try runs(in: folder)
       #expect(setting.end == .exited(1))
       #expect(
