@@ -1438,9 +1438,9 @@ private func linesTold(
   #expect(otherwise == [])
 }
 
-/// The numbers of a colour may be about as long as what is held before the place looked at (`LookForKeys.before`), so that
-/// the end of what is held falls in the escape before the `[`, right behind it or among them: the key behind is found and
-/// masked as in the text held whole, however the escape is written.
+/// The numbers of a colour may be longer than what is held before the place looked at (`LookForKeys.before`), so that the
+/// escape before the `[` is held no longer: the key behind is found and masked as in the text held whole, however the escape
+/// is written, and wherever a piece ends in it, behind it or among the numbers.
 @Test(arguments: ["\u{1B}", #"\x1b"#, #"\u001b"#, #"\u{1b}"#, #"\033"#, #"\e"#])
 func aKeyBehindALongColourIsFoundWhereverAPieceOfItsTextEnds(escape: String) {
   let key = madeUpToken
@@ -1491,6 +1491,126 @@ func aRefusedLineOfAPrivateKeyBehindALongColourIsToldWithoutTheKey(escape: Strin
   let text = "\(before)\(colour)32m\(pem)\n"
   try #require(text.utf8.count > bytesReadAtOnce)
   #expect(try linesTold(of: text, by: "^q7Zk3") == ["f:3: ", "f:4: ", "f:5: "])
+}
+
+/// One number of a colour may be longer than all that is held of a key: it is waited with no more than a row of hyphens is,
+/// and the key behind the colour is found and masked as in the text held whole, wherever among the numbers it stands. So
+/// much stands behind the key that the end of the text ends no wait.
+@Test func aKeyBehindAColourWithANumberOfAnyLengthIsReadAsHeldWhole() throws {
+  let pem = [line("BEGIN"), body(64), "q7Zk3", body(64), line("END")].joined(separator: "\n")
+  let escapes = ["\u{1B}", #"\x1b"#, #"\u001b"#, #"\u{1b}"#, #"\033"#, #"\e"#]
+  let after = String(repeating: "of no key\n", count: 3 * bytesReadAtOnce / 10)
+  let lengths = [mostHeldOfAKey - 1] + [0, 1, 2, 5].map { mostHeldOfAKey + $0 * bytesReadAtOnce }
+  var otherwise: [String] = []
+  for (at, length) in lengths.enumerated() {
+    let number = String(repeating: "1", count: length)
+    for (place, numbers) in [
+      ("alone", number), ("first", "\(number);32"), ("last", "1;\(number)"),
+      ("between", "1;\(number);32"),
+    ] {
+      let colour = "\(escapes[(at + place.utf8.count) % escapes.count])[\(numbers)m"
+      let text = "a\n\(colour)\(pem)\n\(after)"
+      let found = keysRead(ofLines: text.split(separator: "\n").map(String.init))
+      if found != ["2: \(inPEM)"] { otherwise.append("\(length) digits, \(place): found \(found)") }
+      let told = try linesTold(of: text, by: "^q7Zk3|BEGIN|32m<|1m<|^a$")
+      if told.first != "f:1: a" || told.dropFirst().contains(where: { $0.contains("q7Z") })
+        || told.count != 5
+      {
+        otherwise.append("\(length) digits, \(place): told \(told.map { $0.suffix(40) })")
+      }
+    }
+  }
+  #expect(otherwise.isEmpty, "\(otherwise.count) are read otherwise: \(otherwise)")
+}
+
+/// A colour's number longer than all that is held is dropped as it is passed over, and what stands behind it is held as
+/// behind no colour: no more than `mostHeldOfAKey` and two pieces.
+@Test func noMoreIsHeldForANumberOfAnyLength() {
+  let number = Array(repeating: UInt8(ascii: "1"), count: 4 * mostHeldOfAKey)
+  let behind =
+    "m\(line("BEGIN"))\n" + String(repeating: body(64) + "\n", count: 2 * mostHeldOfAKey / 65)
+  let text = Array("\u{1B}[".utf8) + number + Array(behind.utf8)
+  var keys = KeysInAText()
+  var lines = LinesWithoutKeys([0..<text.count]) { _ in "" }
+  var (most, mostInTheNumber, isAskedForMore) = (0, 0, true)
+  for start in stride(from: 0, to: text.count, by: bytesReadAtOnce) {
+    let piece = text[start..<min(start + bytesReadAtOnce, text.count)]
+    keys.read(piece)
+    if isAskedForMore { isAskedForMore = lines.read(piece) }
+    most = max(most, keys.held.count, lines.held.count)
+    if piece.endIndex <= number.count { mostInTheNumber = most }
+  }
+  keys.textEnds()
+  #expect(keys.found.map(\.kind) == [inPEM])
+  #expect(mostInTheNumber < bytesReadAtOnce)
+  #expect(most <= mostHeldOfAKey + 2 * bytesReadAtOnce)
+}
+
+/// What stands in a colour's numbers and what only looks like one is read as in the text held whole, wherever a piece ends:
+/// a Telegram bot's token begins with digits, and more of them begin none.
+@Test func aNumberThatIsNoColoursIsReadAsHeldWhole() {
+  let token = ":AA" + body(33)
+  let telegram = "a Telegram bot's token"
+  for escape in ["\u{1B}[", "\u{1B}[1;", "[", "a;"] {
+    for count in 7...19 {
+      let number = String("1234567890123456789".prefix(count))
+      let isAToken = (8...10).contains(count)
+      #expect(
+        kinds(in: escape + number + token) == (isAToken ? [telegram] : []), "\(escape)\(count)")
+      let isAColour = escape.hasPrefix("\u{1B}")
+      for letter in ["m", "K"] {
+        #expect(
+          kinds(in: escape + number + letter + anthropic.whole)
+            == (isAColour ? [anthropic.kind] : []),
+          "\(escape)\(count)\(letter)")
+      }
+      #expect(kinds(in: "\(escape)\(number)x\(anthropic.whole)") == [], "\(escape)\(count)x")
+    }
+  }
+  let far = String(repeating: "1", count: mostHeldOfAKey + 2 * bytesReadAtOnce)
+  let after = String(repeating: "of no key ", count: 3 * bytesReadAtOnce / 10)
+  for before in ["", "[", "\u{1B}", "\u{1B}[1:", "a;"] {
+    #expect(keysRead(ofLines: ["\(before)\(far)m\(anthropic.whole) \(after)"]) == [], "\(before)")
+  }
+}
+
+/// A private key with no last line ends with the word below its body, here a colour's first number, and the look goes on
+/// within that colour: the key behind it is found.
+@Test func aKeyBehindAColourThatBeginsInAnotherKeyIsFound() {
+  let first = [line("BEGIN"), body(64), "\u{1B}[1;32m"].joined(separator: "\n")
+  #expect(kinds(in: first + madeUpToken) == [inPEM, "a GitHub token"])
+}
+
+/// The body of a private key that begins at the end of what is held, behind space or in one run of base64 with what stands
+/// before it, or whose first line has no digit and the next one is not held whole: the key is told, or what begins as one.
+@Test func aPrivateKeyWhoseBodyOnlyBeginsInWhatIsHeldIsTold() {
+  let after = Array(repeating: body(64), count: 3 * bytesReadAtOnce / 64)
+  let wordless = body(64, of: "qZkXwRbM")
+  for part in [1, 39, 40] {
+    let held = mostHeldOfAKey - line("BEGIN").utf8.count - 1 - part
+    for (name, lines) in [
+      ("space", [String(repeating: " ", count: held) + body(64)]),
+      ("digits", ["\u{1B}[" + String(repeating: "1", count: held - 2) + "m" + body(64)]),
+      ("empty lines", [wordless + String(repeating: "\n", count: held - 64) + body(64)]),
+    ] {
+      let text = [line("BEGIN")] + lines + after
+      #expect(!keysOfServices(in: text.joined(separator: "\n").utf8).isEmpty, "\(name), \(part)")
+      var keys = KeysInAText()
+      keys.lineBegins(1)
+      // so that the look stands at the key's beginning with just so many bytes of it held
+      let bytes = Array(text.joined(separator: "\n").utf8)
+      keys.read(bytes[..<mostHeldOfAKey])
+      var rest = bytes[mostHeldOfAKey...]
+      while !rest.isEmpty {
+        keys.read(rest.prefix(bytesReadAtOnce))
+        rest = rest.dropFirst(bytesReadAtOnce)
+      }
+      keys.textEnds()
+      #expect(
+        keys.found.first?.kind.contains(inPEM) == true,
+        "\(name), \(part): \(keys.found.prefix(2))")
+    }
+  }
 }
 
 /// Nothing tells where it ends, so all that stands behind its beginning may be its body.
