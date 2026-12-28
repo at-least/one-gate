@@ -93,10 +93,11 @@ private func isAPlaceholder(_ value: String, of trailer: String) -> Bool {
 }
 
 /// Whether a text, lowercased, tells how something ended: by a word of an end, a number, or output it quotes between
-/// double quotes. A word more here lets a wrong message pass, a word less refuses a right one.
+/// double quotes. A word more here lets a wrong message pass, a word less refuses a right one. What a subcommand of
+/// OneGate prints last where it passed is an end, which a test holds by a run of each.
 private func tellsAnEnd(_ said: String) -> Bool {
   said.contains(
-    /\b(?:pass(?:es|ed)?|ok|exit(?:s|ed)?|fail(?:s|ed)?|refuse(?:s|d)?|clean|nothing|meets|met|green|built|completed?|succeeded)\b|[0-9]|"[^"]+"|“[^”]+”/
+    /\b(?:pass(?:es|ed)?|ok|exit(?:s|ed)?|fail(?:s|ed)?|refuse(?:s|d)?|clean|nothing|meets?|met|green|built|completed?|succeeded|changed (?:no files?|during this run)|ends? with gate:)(?!\w)|[0-9]|"[^"]+"|“[^”]+”/
       .wordBoundaryKind(.simple))
 }
 

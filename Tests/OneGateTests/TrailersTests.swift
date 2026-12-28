@@ -425,12 +425,90 @@ func aGateThatNamesOnlyARunToComeIsNoTrailer(gate: String) throws {
   "swift:passed; the gate on the tip", "63 tests of X; the gate on the tip",
   "the run printed \"Compiling\"; the gate on the tip",
   "the run printed “Compiling”; the gate on the tip",
+  "one-gate format changed no file; the whole gate is left to the run that lands the branch",
+  "one-gate standard: the files meet the standard; the gate on the tip",
   "none", "none (one-gate test runs on the last commit of this series)",
   "`none`: the whole gate follows",
 ])
 func aRunToComeBesideAnEndIsATrailer(gate: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: the whole gate"]) { folder in
     #expect(refusal(folder) == nil)
+  }
+}
+
+/// Each way to call a subcommand whose run a `Gate:` may tell, by a repository where it passes.
+private let runsAGateMayTell: [(words: [String], files: [String: String])] = [
+  (["standard"], [:]), (["format"], [:]),
+  (["format"], ["old.sh": "#!/bin/sh\necho  'laid out otherwise'\n"]),
+  (["test"], [:]), (["test", "p"], [:]), (["test", RunByHand.step, "p/unit"], [:]),
+  (["test", RunByHand.check, "p/look"], [:]), ([lookBeforeTest], [:]), (["trailers", "HEAD"], [:]),
+]
+
+/// What a subcommand prints last where it passed, `one-gate format` before the line of what it did not look at, is an end
+/// in its own words, written with no quotes and no number. The words are those of a run here.
+@Test(arguments: runsAGateMayTell)
+func whatASubcommandPrintsLastWhereItPassedTellsAnEnd(
+  words: [String], files: [String: String]
+) throws {
+  let gate = """
+    {
+      "systems": ["linux", "macOS"],
+      "parts": [
+        {
+          "part": "p",
+          "checks": [
+            {
+              "check": "look",
+              "run": ["true"],
+              "fix": "none is known"
+            }
+          ],
+          "steps": [
+            {
+              "step": "unit",
+              "run": ["true"],
+              "reads": ["a"],
+              "fix": "none is known"
+            }
+          ]
+        }
+      ]
+    }
+
+    """
+  var last = ""
+  try inRepository([descriptionFile: gate, "a": "1\n"].merging(files) { $1 }) { folder in
+    // a commit whose message has its trailers, for `trailers` to read
+    try write(["b": "1\n"], in: folder)
+    try commit("Title\n\nGate: swift test\nUntested: none", in: folder)
+    let described = try description(
+      reading: Data(gate.utf8), files: Repository(holding: folder).files())
+    var said: [Line] = []
+    let status: Int32
+    if words.first == "trailers" {
+      try refuseCommitsWithoutTheirTrailers(Array(words.dropFirst()), in: folder) {
+        said.append($0)
+      }
+      status = 0
+    } else if let byHand = try RunByHand(asked: words, of: described) {
+      status = byHand.run(in: folder, lock: nil) { said.append($0) }
+    } else {
+      status = gateRun(
+        words, on: described.systems, repository: folder, inAContainer: true,
+        say: { said.append($0) }, privateRepositories: { [] }, parts: { described.gateParts() })
+    }
+    #expect(status == 0, "\(said)")
+    guard case .passed(let text)? = said.last else {
+      Issue.record("\(words) said no pass: \(said)")
+      return
+    }
+    last = text.filter { !$0.isNumber && $0 != "\"" }
+  }
+  let message =
+    "Title\n\nGate: \(last); the whole gate is left to the run that lands the branch\n"
+    + "Untested: the whole gate, which runs on the branch's tip"
+  try withUnpushed([message]) { folder in
+    #expect(refusal(folder) == nil, "\(last)")
   }
 }
 
