@@ -142,10 +142,10 @@ private func closed(_ file: String) throws -> String {
 }
 
 /// A checkout of `kite` with its origin, a home whose machine's file gives the findings and a reviewer, and a review kept
-/// there whose one point is numbered 1.
+/// there whose one point is numbered 1: with no `line` one that is noted nowhere, as a branch's that came to its bound.
 private func withAKeptReview(
   standing: [String: String] = [:], points: [String] = [findingFileOfATest], failed: String? = nil,
-  line: String = "fake m range TIP..TIP 1", tell: String? = nil, proofs: [String: String] = [:],
+  line: String? = "fake m range TIP..TIP 1", tell: String? = nil, proofs: [String: String] = [:],
   _ work: (_ checkout: String, _ home: String, _ origin: String, _ kept: String) throws -> Void
 ) throws {
   try inRepository(["README.md": "kite\n"]) { checkout in
@@ -182,8 +182,8 @@ private func withAKeptReview(
     try makeExecutable("\(home)/tell")
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
     let kept = try KeptReview.keep(
-      in: "\(home)/kite.unsent", repository: "kite", reviewer: "fake", commit: tip,
-      lines: [line.replacing("TIP", with: tip)],
+      in: "\(home)/kite.unsent", repository: "kite", reviewer: "fake",
+      commit: line.map { _ in tip }, lines: line.map { [$0.replacing("TIP", with: tip)] } ?? [],
       change: ChangeOfFindings(
         try points.enumerated().map { index, file in
           try #require(Finding(id: "kite/a-\(index + 1)", file: file))
@@ -665,6 +665,57 @@ func aLineOfATryThatLostIsNotTold(isAClosing: Bool) throws {
     _ = try send(kept, in: checkout, home: home)
     let sent = try gitAnswer(["--git-dir", origin, "show", "main:kite/a-1.md"], in: checkout)
     #expect(sent.contains("# A"))
+    #expect(!FileManager.default.fileExists(atPath: kept))
+  }
+}
+
+/// A kept review goes to the repository it is of, whichever checkout it is sent from: that of another is refused, naming both.
+@Test func aKeptReviewIsNotSentFromACheckoutOfAnotherRepository() throws {
+  try withAKeptReview { checkout, home, origin, kept in
+    let before = try gitAnswer(["rev-parse", "main"], in: origin)
+    let folder = (checkout as NSString).deletingLastPathComponent
+    try FileManager.default.moveItem(atPath: "\(folder)/kite.git", toPath: "\(folder)/reed.git")
+    try git(["remote", "set-url", "origin", "\(folder)/reed.git"], in: checkout)
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    #expect(
+      error?.description
+        == "\(asReviewSendNames(kept)) keeps a review of kite, and this checkout is of reed: run it in a checkout of kite"
+    )
+    #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
+    #expect(
+      try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
+    #expect(FileManager.default.fileExists(atPath: kept))
+  }
+}
+
+/// A review by a reviewer whom the machine's file does not give is refused before anything is pushed, naming that file.
+@Test func aKeptReviewByAReviewerWhomTheMachineDoesNotGiveIsRefused() throws {
+  try withAKeptReview { checkout, home, origin, kept in
+    let before = try gitAnswer(["rev-parse", "main"], in: origin)
+    let file = ".config/one-gate/review.json"
+    let text = try String(contentsOfFile: "\(home)/\(file)", encoding: .utf8)
+    try write([file: text.replacing("\"name\": \"fake\"", with: "\"name\": \"other\"")], in: home)
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    #expect(
+      error?.description
+        == "\(asReviewSendNames(kept)) keeps a review by fake, whom \(home)/\(file) does not give: run it on the machine "
+        + "that made the review")
+    #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
+    #expect(
+      try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
+    #expect(FileManager.default.fileExists(atPath: kept))
+  }
+}
+
+/// A branch's review that came to its bound has points and no line: they are written, nothing is noted, and the folder goes.
+@Test func aKeptReviewWithNoLineIsWrittenAndNotedNowhere() throws {
+  try withAKeptReview(line: nil) { checkout, home, origin, kept in
+    let said = try send(kept, in: checkout, home: home)
+    #expect(try written("kite/a-1", on: origin) == findingFileOfATest)
+    #expect(said.contains { $0.contains("1 findings written to \(origin) as ") }, "\(said)")
+    #expect(!said.contains { $0.contains("noted") || $0.contains("is kept in") }, "\(said)")
+    #expect(
+      try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
     #expect(!FileManager.default.fileExists(atPath: kept))
   }
 }
