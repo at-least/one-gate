@@ -520,19 +520,36 @@ private func lines(_ name: String, among path: String) -> String {
 }
 
 /// What it is refused for stands in one-gate.json and the files, so its writer is told before anything of the gate runs,
-/// by the words of the check itself.
-@Test func aRefuseLinesAmongFilesThatAreNoTextIsRefusedBeforeTheFirstCheck() throws {
+/// by the words of the check itself, and before a pass of an earlier run is looked at.
+@Test(arguments: [
+  (
+    file: "logo.png", bytes: Data([0x89, 0x50, 0xFF, 0x00]),
+    why: "is no text in UTF-8"
+  ),
+  // one byte more than mostBytesOfALine, which no other package is given
+  (
+    file: "long.txt", bytes: Data(repeating: UInt8(ascii: "a"), count: (16 << 20) + 1),
+    why:
+      "has more than 16777216 bytes on line 1, the most that are read of one, as a line is judged whole"
+  ),
+])
+func aRefuseLinesAmongFilesWhoseLinesCannotBeJudgedIsRefusedBeforeTheFirstCheck(
+  file: String, bytes: Data, why: String
+) throws {
   try inRepository([
     "src/a": "1\n", ".gitignore": "ran\n",
     "one-gate.json": describedGate(
       describedStep("unit", "echo unit >> ran"),
       checks: [describedCheck("build", "echo build >> ran"), lines("rule", among: "src")]),
   ]) { folder in
-    let met = try oneGate("standard", in: folder)
+    let met = try oneGate("test", in: folder)
     #expect(met.end == .exited(0), "\(met.log)")
-    try Data([0x89, 0x50, 0xFF, 0x00]).write(to: URL(fileURLWithPath: "\(folder)/src/logo.png"))
+    #expect(met.log.contains("src: passed build rule unit"), "\(met.log)")
+    let ran = "\(folder)/ran"
+    try FileManager.default.removeItem(atPath: ran)
+    try bytes.write(to: URL(fileURLWithPath: "\(folder)/src/\(file)"))
     let words =
-      "/src/logo.png is no text in UTF-8\nwhether the files above hold what planted takes cannot be told: name the files it "
+      "/src/\(file) \(why)\nwhether the files above hold what planted takes cannot be told: name the files it "
       + "is of by their \"endings\", or these in \"except\""
     for asked in [["standard"], ["test"]] {
       let refused = try attemptInOneLog([try besideTheTests("one-gate")] + asked, in: folder)
@@ -542,8 +559,10 @@ private func lines(_ name: String, among path: String) -> String {
         refused.log.contains(
           "the \"refuse-lines\" of src/rule reads files whose lines cannot be judged:"),
         "\(refused.log)")
+      #expect(!refused.log.contains("passed"), "\(refused.log)")
+      #expect(!refused.log.contains("skipped"), "\(refused.log)")
     }
-    #expect(!FileManager.default.fileExists(atPath: "\(folder)/ran"))
+    #expect(!FileManager.default.fileExists(atPath: ran))
     let itself = try oneGate("test", "--check", "src/rule", in: folder)
     #expect(itself.end == .exited(1))
     #expect(itself.log.contains(words), "\(itself.log)")

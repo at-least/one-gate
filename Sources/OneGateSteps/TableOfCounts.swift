@@ -57,12 +57,7 @@ package let countsOfSteps = CountsOfSteps(
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .detekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .gradleDetekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
-    case .refuseLines:
-      StepCount(
-        2,
-        "a file with a line longer than mostBytesOfALine is refused, as one that is no text in UTF-8 is, where a line of any "
-          + "length was judged: a check that read one may fail now",
-        sha256: "f515efd3")
+    case .refuseLines: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     }
   })
 
@@ -74,9 +69,11 @@ package let hashOfWhatRunsAStep = "c098b62204964e02bbd592d56b460ebdaa5b46da7ad96
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
   "c098b622: "
-  + "How a refuse-lines reads a file and masks what it prints is counted by its own kind alone, and what a look for "
-  + "keys that is given in pieces takes for a colour's numbers is of no other kind's judgement; and since the hash "
-  + "before that, "
+  + "a \"refuse-lines\" judges its files piece by piece and refuses one with a line longer than mostBytesOfALine, which the "
+  + "standard refuses by the same reading before a pass of any step is looked at, its own pass being of one version, so "
+  + "no pass of such a check stands for that file; it drops a mark of the order of bytes before the first line, as "
+  + "Foundation did; and what it masks of a line it prints, or takes for a colour's numbers before a key, changes the "
+  + "words of a refusal alone; and since the hash before that, "
   + "the plugins of a package's targets are read from swift package describe alone, which lists each that its dump "
   + "did, so a step's reads are held to the same paths and one start of a program fewer is made; and since the hash "
   + "before that, "

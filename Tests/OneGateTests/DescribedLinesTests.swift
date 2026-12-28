@@ -221,6 +221,25 @@ private func said(
   }
 }
 
+/// The mark with which some editors begin a file is dropped as Foundation drops it from the text of a whole file: one, at
+/// the beginning alone, so that a check judges such a file the same by either.
+@Test func aMarkOfTheOrderOfBytesIsDroppedAsFoundationDropsIt() throws {
+  let mark = "\u{FEFF}"
+  let texts = ["\(mark)kite", "\(mark)\(mark)kite", "a\n\(mark)kite", mark, "\(mark)\nkite"]
+  for text in texts {
+    let whole = try #require(String(data: Data(text.utf8), encoding: .utf8))
+    let expected = whole.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+      .enumerated().filter { $1.unicodeScalars.starts(with: "kite".unicodeScalars) }
+      .map { "f:\($0 + 1): \($1)" }
+    #expect(expected.isEmpty == !["\(mark)kite", "\(mark)\nkite"].contains(text))
+    for most in [1, 2, 3, 4, bytesReadAtOnce] {
+      let told = try said(of: text.utf8, by: "^kite", ofAtMost: most)
+        .split(separator: "\n").dropLast().map(String.init)
+      #expect(told == expected, "\(text.debugDescription) in pieces of \(most)")
+    }
+  }
+}
+
 /// It is told by its name alone, whichever of its lines were taken before the bytes that are none of a text's.
 @Test(arguments: [[0xFF], [0xC2], [0xE2, 0x80], [0xE2, 0x80, 0x0A], [0xF0, 0xE2, 0x80, 0xA8]])
 func aFileWhoseEndIsNoTextIsToldWithNoneOfItsLines(end: [UInt8]) throws {
