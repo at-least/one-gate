@@ -64,9 +64,9 @@ below).
   not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them, or says in one
   what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
   `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none, `namesOnlyARunToCome`
-  which `Gate:` is refused for naming only a run still to come, `namesAWholeRunThatEnded` when `Untested: none` is refused
-  beside a run of a part of the tests, and `oneGatesCommandAlone` which for naming OneGate's
-  own command alone. A `Gate:` tells the end of a run, so the run comes before the commit, on the files it is then
+  which `Gate:` is refused for naming only a run still to come, `flagOfAPartOfTheTests` which flags make a run one of a
+  part of the tests, `namesAWholeRunThatEnded` when `Untested: none` is refused beside such a run, and
+  `oneGatesCommandAlone` which for naming OneGate's own command alone. A `Gate:` tells the end of a run, so the run comes before the commit, on the files it is then
   made of: `one-gate test` reads them as they lie, committed or not, and keeps its passes by the files, so the commit
   made of them needs no second run. Of several commits made before one whole run, each tells what ran for it alone, or
   `Gate: none`, and names under `Untested:` the run still to come; the last is made after `one-gate test` has passed on

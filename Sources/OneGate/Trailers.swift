@@ -116,18 +116,23 @@ private func namesOnlyARunToCome(_ value: String) -> Bool {
   return namesARunToCome(said) && !tellsAnEnd(said)
 }
 
-/// The flag by which a `Gate:` names a run of a part of the tests, as it was written, or nil: swift test's `--filter`,
-/// xcodebuild's `-only-testing`, and `--step` of OneGate's `test`.
-private func flagOfAPartOfTheTests(_ gate: String) -> String? {
-  if gate.contains(/--filter(?![\w-])/) { return "--filter" }
-  if gate.contains(/-only-testing(?![\w-])/) { return "-only-testing" }
-  if gate.contains(/one-?gate\stest\b[^;]*--step(?![\w-])/) { return "--step" }
+/// The flag by which a text names a run that leaves tests out, as it was written, or nil: swift test's `--filter` and
+/// `--skip`, which a program of tests started by itself takes too, xcodebuild's `-only-testing` and `-skip-testing`, and
+/// `--step` of OneGate's `test`. This is the one list of them. `--skip-build` leaves no test out, and `--skip` with no
+/// test named before it is another program's (`git rebase --skip`). `--check` is none, as it names a check and no run of
+/// tests: beside `Untested: none` it does not tell that a test was left out.
+private func flagOfAPartOfTheTests(_ said: String) -> String? {
+  if said.contains(/--filter(?![\w-])/) { return "--filter" }
+  if said.contains(/-only-testing(?![\w-])/) { return "-only-testing" }
+  if said.contains(/one-?gate\stest\b[^;]*--step(?![\w-])/) { return "--step" }
+  if said.contains(/test[^;]*\s--skip(?![\w-])/) { return "--skip" }
+  if said.contains(/-skip-testing(?![\w-])/) { return "-skip-testing" }
   return nil
 }
 
 /// Whether a `Gate:` names a run that may be of all the tests and tells how it ended: OneGate's `test` with neither a
-/// step, a check nor a part, `make test`, and another program's run of its tests with no word that leaves some out
-/// (`swift test --skip-build`, a whole package or target), of which the syntax does not tell whether it was all. A run is
+/// step, a check nor a part, `make test`, and another program's run of its tests with no flag that leaves some out
+/// (`flagOfAPartOfTheTests`; `swift test --skip-build`, a whole package or target), of which the syntax does not tell whether it was all. A run is
 /// read from its command to the next one named or the next `;` or sentence, so what another run ended with is not its
 /// end. Where this cannot tell, the answer is yes: a right message that is refused costs more than a wrong one that
 /// passes.
@@ -140,7 +145,9 @@ private func namesAWholeRunThatEnded(_ gate: String) -> Bool {
     for (number, run) in runs.enumerated() {
       let next = number + 1 < runs.count ? runs[number + 1].range.lowerBound : clause.endIndex
       let rest = clause[run.range.upperBound..<next]
-      if rest.contains(/(?:--filter|-only-testing|--step|--check|--skip)(?![\w-])/) { continue }
+      if flagOfAPartOfTheTests(String(clause[run.range.lowerBound..<next])) != nil { continue }
+      // a check alone is no run of the tests, whole or part
+      if rest.contains(/--check(?![\w-])/) { continue }
       // one-gate test fleet/unit
       if run.name.hasPrefix("one"),
         rest.prefixMatch(of: /(?:\s+--?[\w-]+)*\s+\p{L}[\w.-]*\/[\w.-]+/) != nil

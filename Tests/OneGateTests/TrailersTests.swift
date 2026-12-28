@@ -599,6 +599,15 @@ func theRefusalOfATrailerWrittenBeforeItsRunSaysTheOrder(message: String, saysTh
   ("swift test --filter X: 3 passed; one-gate test fleet/unit: passed", "none", "--filter"),
   ("swift test --filter X: 3 passed; swift test --skip Y: 9 passed", "none", "--filter"),
   ("swift test --filter X: 3 passed; xcodebuild build: succeeded", "none", "--filter"),
+  ("swift test --skip Y: 9 passed", "none", "--skip"),
+  ("`swift test --skip-build --skip Y`: 9 passed", "none", "--skip"),
+  ("OneGateTests-test-runner --skip X: passed", "none", "--skip"),
+  ("xcodebuild test -skip-testing:AppTests: passed", "none", "-skip-testing"),
+  (
+    "swift test --filter X: 3 passed; xcodebuild test -skip-testing:AppTests: passed", "none",
+    "--filter"
+  ),
+  ("swift test --skip Y: 9 passed; one-gate test --check p/look: passed", "none", "--skip"),
 ])
 func aRunOfAPartBesideUntestedNoneIsRefused(gate: String, untested: String, flag: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
@@ -629,6 +638,13 @@ func aRunOfAPartBesideUntestedNoneIsRefused(gate: String, untested: String, flag
   ("swift test --filter X: 3 passed", "the tests that --filter left out, left to one-gate test"),
   ("swift test --filter X: 3 passed", "none of the other tests"),
   ("git clone --filter-blob: passed", "none"),
+  ("swift test --skip-build: 1280 passed", "none"),
+  ("swift test --skip Y: 9 passed; swift test: 1280 passed", "none"),
+  ("xcodebuild test -skip-testing:A: passed; xcodebuild test: succeeded", "none"),
+  ("swift test --skip Y: 9 passed", "the tests that --skip left out, left to one-gate test"),
+  // a check is no run of tests, and what of git's --skip leaves out is a commit
+  ("one-gate test --check p/look: passed", "none"),
+  ("swift build: passed; git rebase --skip: ok", "none"),
 ])
 func aWholeRunOrWhatIsLeftOutBesideARunOfAPartIsATrailer(gate: String, untested: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
