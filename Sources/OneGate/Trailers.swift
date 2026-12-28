@@ -220,10 +220,17 @@ private var aCertainCommit: Regex<Substring> {
   /(?:(?:the|this|that|its|next|last)|[^\s,:()'’]+['’]s?)\s+(?:(?!(?:an?|any|each|every|of|in|on|at|for|to|with|from|and|or|by)\s)[^\s,:()]+\s+){0,3}?(?:tip|commit|merge|branch|series|stack)(?![\w'’-])(?!\s+messages?\b)(?!\s+(?:of|to)\s+(?:an?|any|each|every)\b)/
 }
 
+/// Holds where neither `this commit` nor `this branch` follows, but for a tip of it (`this branch's tip`).
+private var notThisCommitOrBranch: Regex<Substring> {
+  /(?!this\s+(?:commit|branch)(?![\w'’-]|\s+tip\b))/
+}
+
 /// The places where a clause, lowercased and without its backticks, names a run that is still to come: the name of a run
 /// with the words of one to come or a certain commit directly after it, or `runs on` or `runs at` a certain commit, whatever
-/// runs there. It names none where it says that nothing runs, calls a check or a test new, which is something to be
-/// written, tells what is done by habit (on each commit, by night, on a branch alone), or tells how that run ended.
+/// runs there. `this commit` and `this branch` tell where a run was made as well (`one-gate test, run on this commit`), so
+/// they name one to come behind a verb of one alone: `runs`, `is run`, `to run`. It names none where it says that nothing
+/// runs, calls a check or a test new, which is something to be written, tells what is done by habit (on each commit, by
+/// night, on a branch alone), or tells how that run ended.
 private func runsToCome(in clause: Substring) -> [Range<Substring.Index>] {
   let named = Regex {
     nameOfARun
@@ -235,13 +242,20 @@ private func runsToCome(in clause: Substring) -> [Range<Substring.Index>] {
       }
       Regex {
         /(?:on|at)\s+/
+        notThisCommitOrBranch
         aCertainCommit
       }
       /runs?\s+after\s+(?:(?:the|this|that|its|next|last)\b|[^\s,:()'’]+['’])/
     }
   }.wordBoundaryKind(.simple)
   let runsThere = Regex {
-    /\bruns?\s+(?:on|at)\s+/
+    ChoiceOf {
+      /\b(?:runs|(?:is|are|be|to|will)\s+run)\s+(?:on|at)\s+/
+      Regex {
+        /\brun\s+(?:on|at)\s+/
+        notThisCommitOrBranch
+      }
+    }
     aCertainCommit
   }.wordBoundaryKind(.simple)
   return (clause.matches(of: named).map(\.range) + clause.matches(of: runsThere).map(\.range))
@@ -282,9 +296,10 @@ private func isToCome(_ place: Range<Substring.Index>, in clause: Substring) -> 
 }
 
 /// Whether a part of a clause names a run of its own: `exit 0`, `1280 tests` and `every test step ran` are said of the one
-/// before it.
+/// before it, and a part that begins with a quotation mark is what that one printed, whatever words it has.
 private func namesAnotherRun(_ part: String) -> Bool {
-  part.replacing(
+  if part.prefixMatch(of: /\s*["“]/) != nil { return false }
+  return part.replacing(
     /\b(?:all|every|each|its|[0-9]+)\s+(?:(?:the|of|its)\s+)*(?:[\w-]+\s+)?(?:tests?|checks?|suites?)\b|\b(?:the|that)\s+run\b/
       .wordBoundaryKind(.simple), with: ""
   ).contains(nameOfARun)

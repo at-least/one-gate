@@ -718,6 +718,17 @@ private let anEndAndTheWholeGateToCome = [
   "one-gate format and one-gate standard (the files meet the standard); no program reads this text; the full gate is left to the end of the branch",
   "`one-gate standard`: `gate: the files meet the standard`; the full gate is left to the run that lands the branch",
   "node --test docs/x.test.ts: 12 pass, 0 fail; the whole gate, to follow",
+  "node --test x: exit 0; one-gate test on the last commit of this series",
+  "node --test x: exit 0; one-gate test on the branch's tip",
+  "node --test x: exit 0; one-gate test on this branch's tip",
+  "node --test x: exit 0; one-gate test on this branch tip",
+  "node --test x: exit 0; one-gate test runs on this commit next",
+  "node --test x: exit 0; one-gate test is run on this commit, whose result is in the report",
+  "node --test x: exit 0; one-gate test has to run on this commit",
+  "node --test x: exit 0; it will be run on this branch",
+  "node --test x: exit 0; the whole gate runs on this commit",
+  "node --test x: exit 0; one-gate test runs on this branch's last commit",
+  "node --test x: exit 0; one-gate test, run next on the tip",
 ]
 
 /// Whatever a `Gate:` tells the end of, `Untested: none` beside it says that nothing is left to run, which the whole gate
@@ -759,6 +770,15 @@ func anEndWithARunToComeStandsBesideAnUntestedThatNamesIt(gate: String) throws {
   "one-gate standard: the files meet the standard; the full suite passed; the gate runs on the tip",
   "one-gate standard: the files meet the standard; the gate runs on the tip\nGate: one-gate test: exit 0",
   "none of its own; the gate runs on the tip\nGate: make test: passed",
+  // where a run was made, with no verb of one to come
+  "one-gate test, run on this commit before its push; node --test x: exit 0",
+  "one-gate test on this commit",
+  "one-gate test on this commit; \"gate: passed, every test step ran\"",
+  "one-gate standard: the files meet the standard; the tests on this commit are unchanged",
+  // what a run printed, quoted behind a comma
+  "one-gate test on this branch, \"gate: passed, skipped p/unit, each for the reason on its line\"",
+  "one-gate test on the branch's tip, \"gate: passed, skipped p/unit, each for the reason on its line\"",
+  "one-gate test on the branch's tip, \u{201C}gate: passed, skipped p/unit, each for its reason\u{201D}",
 ])
 func anEndWithNoRunLeftToComeStandsBesideUntestedNone(gate: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: none"]) { folder in
