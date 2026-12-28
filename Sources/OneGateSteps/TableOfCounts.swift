@@ -62,13 +62,15 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "700996d232436c9cbecfc63d4ba347f3411cb2ff624ff819351b06264c917367"
+package let hashOfWhatRunsAStep = "dfe9617bb74f72a4df7dc1466dab927015b5e18c831e54ddaac7a73ea14b18b6"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "700996d2: "
+  "dfe9617b: "
+  + "the descriptors that a removal of a folder holds are closed by the end of what holds them, where a line closed "
+  + "each, at the same places, so the same is removed and left; and since the hash before that, "
   + "a comment tells which check holds that no array is made where a file is opened, so nothing is judged otherwise; "
   + "and since the hash before that, "
   + "the files that hold what a program of one-gate simulator prints have other names within their own folder, which "

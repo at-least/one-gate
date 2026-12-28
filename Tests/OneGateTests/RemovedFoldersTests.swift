@@ -338,23 +338,34 @@ private func foldersOpen(below limit: Int32) -> [Int32] {
   }
 }
 
-/// macOS gives a program that a shell starts 256 descriptors as a rule. In a process of its own, as the limit is the whole
-/// process's, and so are the descriptors that are open before and after.
+/// Lowers the limit of descriptors, to the 256 that macOS gives a program that a shell starts as a rule, and answers what it
+/// was.
+private func lowerTheLimitOfDescriptors(to number: rlim_t = 256) throws -> rlimit {
+  var limit = rlimit()
+  guard unsafe getrlimit(openFiles, &limit) == 0 else { throw Refused(systemsWords()) }
+  let before = limit
+  limit.rlim_cur = number
+  guard unsafe setrlimit(openFiles, &limit) == 0 else { throw Refused(systemsWords()) }
+  return before
+}
+
+/// It goes as deep as two descriptors for each folder allow, but for the few that it opens one more folder by. In a process of
+/// its own, as the limit is the whole process's, and so are the descriptors that are open before and after.
 @Test func aFolderDeeperThanTheDescriptorsReachIsLeftAndSaidAndAllBesideItGoes() async {
   await #expect(processExitsWith: .success) {
     try inFolder { folder in
       let removed = "\(folder)/removed"
       try write(["beside": "", "d/beside": ""], in: removed)
       try deepen("\(removed)/d", by: 300)
-      var limit = rlimit()
-      try #require(unsafe getrlimit(openFiles, &limit) == 0)
-      limit.rlim_cur = 256
-      try #require(unsafe setrlimit(openFiles, &limit) == 0)
+      var limit = try lowerTheLimitOfDescriptors()
       let before = foldersOpen(below: 256)
+      let free = (0..<Int32(256)).count { fcntl($0, F_GETFD) < 0 }
       let refused = #expect(throws: Refused.self) { try removeFolder(removed) }
       try #require(foldersOpen(below: 256) == before)
       let said = "\(String(describing: refused))"
-      try #require(said.contains("/d/d/d: "), "\(said)")
+      let left = try #require(said.components(separatedBy: ": ").first)
+      let deep = left.dropFirst(removed.count).split(separator: "/").count
+      try #require(deep >= (free - 4) / 2, "\(deep) folders deep with \(free) descriptors: \(said)")
       try #require(said.contains("Too many open files; not all that stands in "), "\(said)")
       try #require(try FileManager.default.contentsOfDirectory(atPath: removed) == ["d"])
       try #require(try FileManager.default.contentsOfDirectory(atPath: "\(removed)/d") == ["d"])
@@ -362,6 +373,81 @@ private func foldersOpen(below limit: Int32) -> [Int32] {
       try #require(unsafe setrlimit(openFiles, &limit) == 0)
       try removeFolder(removed)
       try #require(!isThere(removed))
+    }
+  }
+}
+
+/// The numbers of descriptors are given again as soon as they are free. So another folder is opened, by many, as the first
+/// name is about to be removed: one closed before its folder's last name is gone would have the removal take that name out
+/// of the other folder, and one closed twice would close the other folder's.
+@Test func aRemovalNeitherRemovesNorClosesWhatIsOpenedAsItGoes() async {
+  await #expect(processExitsWith: .success) {
+    for holds in ["d/a", "d/.keep"] {
+      try inFolder { folder in
+        let (removed, other) = ("\(folder)/removed", "\(folder)/other")
+        try write([holds: ""], in: removed)
+        // of a folder with nothing in it, the first that goes is the folder itself, out of the one around it
+        if holds == "d/.keep" { try FileManager.default.removeItem(atPath: "\(removed)/\(holds)") }
+        try write(["a": ""], in: other)
+        try FileManager.default.createDirectory(
+          atPath: "\(other)/d", withIntermediateDirectories: false)
+        var opened: [Int32] = []
+        try removeFolder(
+          removed,
+          beforeTheFirst: {
+            opened = (0..<20).map { _ in
+              unsafe open(other, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            }
+          })
+        try #require(!isThere(removed))
+        try #require(
+          try FileManager.default.contentsOfDirectory(atPath: other).sorted() == ["a", "d"])
+        var its = stat()
+        try #require(unsafe stat(other, &its) == 0)
+        try #require(opened.count == 20)
+        for descriptor in opened {
+          var now = stat()
+          try #require(unsafe fstat(descriptor, &now) == 0, "\(descriptor): \(systemsWords())")
+          try #require(IdentityOfAFolder(now) == IdentityOfAFolder(its))
+          close(descriptor)
+        }
+      }
+    }
+  }
+}
+
+/// With no descriptor left as the first name goes, the one of the reading is all there is for the look at what stayed and for
+/// the next reading, each of which comes once the reading before it has ended: beside a folder that stays, and where nothing
+/// does.
+@Test func aFolderIsReadAnewByTheDescriptorOfTheReadingBefore() async {
+  await #expect(processExitsWith: .success) {
+    _ = try lowerTheLimitOfDescriptors()
+    for stays in [["stays", "stays\(markOfWhatStays)"], []] {
+      try inFolder { folder in
+        let removed = "\(folder)/removed"
+        try write(["goes": ""], in: removed)
+        for name in stays {
+          try FileManager.default.createDirectory(
+            atPath: "\(removed)/\(name)", withIntermediateDirectories: false)
+        }
+        var taken: [Int32] = []
+        let answered = Result {
+          try removeFolder(
+            removed, leavingWhatIsKept: true,
+            beforeTheFirst: {
+              close(unsafe open("\(removed)/late", O_WRONLY | O_CREAT | O_CLOEXEC, 0o600))
+              while true {
+                let one = unsafe open("/dev/null", O_RDONLY | O_CLOEXEC)
+                if one < 0 { break }
+                taken.append(one)
+              }
+            })
+        }
+        for one in taken { close(one) }
+        try #require(taken.count > 0)
+        try #require(try answered.get() == stays.isEmpty)
+        try #require(try (namesIfThere(inFolder: removed) ?? []).sorted() == stays)
+      }
     }
   }
 }

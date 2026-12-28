@@ -265,7 +265,6 @@ private func mount(of descriptor: Int32) throws -> UInt64 {
 /// answers false. A name need be no UTF-8.
 func eachName(inFolderOf descriptor: Int32, _ look: (_ name: [CChar]) -> Bool) throws {
   let names = try NamesBeingRead(inFolderOf: descriptor)
-  defer { names.end() }
   while let name = try names.next() {
     if !look(name) { return }
   }
@@ -275,18 +274,13 @@ func eachName(inFolderOf descriptor: Int32, _ look: (_ name: [CChar]) -> Bool) t
 /// to read the folder alone, where the other asks for that to look into it too.
 func eachName(closing own: Int32, _ look: (_ name: [CChar]) -> Bool) throws {
   let names = try NamesBeingRead(closing: own)
-  defer { names.end() }
   while let name = try names.next() {
     if !look(name) { return }
   }
 }
 
-/// The names in a folder, read one after another. Whoever made it ends it, once.
-///
-/// It is no `~Copyable` that ends itself, nor is `FolderBeingRemoved`, which holds one: a removal keeps the folders it is in
-/// in an Array, which takes none, and UniqueArray, which does, is there from macOS 27 on alone. A reading is ended before
-/// the next of the same folder begins too, so that a removal at the limit of descriptors has one left for it.
-@safe private struct NamesBeingRead {
+/// The names in a folder, read one after another. The reading ends, and its descriptor is closed, as this is let go of.
+@safe private struct NamesBeingRead: ~Copyable {
   #if os(Linux)
     private let listing: OpaquePointer
   #else
@@ -294,7 +288,7 @@ func eachName(closing own: Int32, _ look: (_ name: [CChar]) -> Bool) throws {
   #endif
   private let toItsName: Int
 
-  /// By a descriptor of the folder that nothing was read of, which `end` closes, and this itself where it throws.
+  /// By a descriptor of the folder that nothing was read of, which is closed with this, and where it throws.
   init(closing own: Int32) throws {
     guard let toItsName = MemoryLayout<dirent>.offset(of: \dirent.d_name) else {
       close(own)
@@ -332,7 +326,7 @@ func eachName(closing own: Int32, _ look: (_ name: [CChar]) -> Bool) throws {
     }
   }
 
-  func end() { unsafe closedir(listing) }
+  deinit { unsafe closedir(listing) }
 }
 
 /// A name as `eachName` gives it, as text.
@@ -362,37 +356,56 @@ private struct SumOfNames: Equatable {
 }
 
 /// A folder that a removal is in: opened, and read up to one of its names.
-private struct FolderBeingRemoved {
+///
+/// It is a class, which alone may stand in an Array and close its descriptor as it is let go of: an Array takes nothing that
+/// is `~Copyable`. So the descriptor is open for as long as the folder is in the list, or is judged once it is out of it, and
+/// nothing closes it by hand. Closed sooner, its number might be another folder's by then, in which names would be removed.
+private final class FolderBeingRemoved {
   let descriptor: Int32
   let name: [CChar]
   let its: stat
   /// What the removal had left before it went into this one, from which each reading of it tells anew.
   let leftBefore: LeftByARemoval
-  /// The reading under way, and what became of the names it gave.
-  private(set) var names: NamesBeingRead
+  /// The reading under way, nil once it has given its last name or has failed: so its descriptor is free for what asks for
+  /// one then, the look at what stayed and the next reading, in a removal at the limit of descriptors too.
+  private var names: NamesBeingRead?
+  /// What became of the names that the reading gave.
   private(set) var stayed = SumOfNames()
   private(set) var gone = 0
   /// How many names the reading before this one gave, nil in the first.
   private(set) var readBefore: Int?
 
-  /// By a descriptor of the folder, which is closed where this throws and else by whoever made it.
+  /// By a descriptor of the folder, which is closed with this, and where it throws.
   init(closing descriptor: Int32, name: [CChar], its: stat, leftBefore: LeftByARemoval) throws {
-    do { names = try NamesBeingRead(inFolderOf: descriptor) } catch {
-      close(descriptor)
-      throw error
-    }
     self.descriptor = descriptor
     self.name = name
     self.its = its
     self.leftBefore = leftBefore
+    // from here on all of it is there, so that a throw closes the descriptor as it is let go of
+    names = nil
+    names = try NamesBeingRead(inFolderOf: descriptor)
   }
 
-  mutating func add(_ name: [CChar], isGone: Bool) {
+  deinit { close(descriptor) }
+
+  /// The next name of the reading, which has ended where there is none, and where it throws.
+  func next() throws -> [CChar]? {
+    do {
+      if let name = try names?.next() { return name }
+    } catch {
+      names = nil
+      throw error
+    }
+    names = nil
+    return nil
+  }
+
+  func add(_ name: [CChar], isGone: Bool) {
     if isGone { gone += 1 } else { stayed.add(name) }
   }
 
-  /// Once the reading before, of so many names, was ended.
-  mutating func readAnew(after read: Int) throws {
+  /// Once the reading before, of so many names, has ended.
+  func readAnew(after read: Int) throws {
     names = try NamesBeingRead(inFolderOf: descriptor)
     (stayed, gone, readBefore) = (SumOfNames(), 0, read)
   }
@@ -506,7 +519,7 @@ struct Removal {
     if let isGone = isGoneUnlessGoneInto(name, only: identity, in: parent) { return isGone }
     while true {
       let innermost = folders.count - 1
-      let next = Result { try folders[innermost].names.next() }
+      let next = Result { try folders[innermost].next() }
       if case .success(let name?) = next {
         namesRead += 1
         if let isGone = isGoneUnlessGoneInto(name, in: folders[innermost].descriptor) {
@@ -515,8 +528,7 @@ struct Removal {
         continue
       }
       // it is out of the folder from here on, so what is told of that stands in the one around it
-      var folder = folders.removeLast()
-      folder.names.end()
+      let folder = folders.removeLast()
       var isGone = false
       do {
         _ = try next.get()
@@ -533,7 +545,6 @@ struct Removal {
         isGone = leave(
           notAllSeen: self.path(of: folder.name), because: error, of: folder.its.st_uid)
       }
-      close(folder.descriptor)
       if folders.isEmpty { return isGone }
       folders[folders.count - 1].add(folder.name, isGone: isGone)
     }
