@@ -606,6 +606,65 @@ private func manifest(_ name: String, _ rest: String) -> String {
   }
 }
 
+/// Builds the package of a test target alone, whose one file is `source`, and gives what its list of tests is refused
+/// with.
+private func refusalOfTheList(_ source: String, elsewhere: Set<String> = []) throws -> String? {
+  try inRepository([
+    "Package.swift": manifest("Listed", "targets: [.testTarget(name: \"ListedTests\")]"),
+    "Tests/ListedTests/a.swift": source, ".gitignore": ".build/\n",
+  ]) { folder in
+    try run(
+      ["swift", "build", "--build-tests", "--quiet"], in: folder, output: .ofThisProcess,
+      errors: .ofThisProcess)
+    let package = try SwiftPackageRead(
+      ".", root: folder, files: Repository(holding: folder).files())
+    do {
+      _ = try listedSwiftTests(
+        of: DescribedSwiftTest(package: "."), package: package, elsewhere: elsewhere)
+      return nil
+    } catch let refused as Refused {
+      return refused.description
+    }
+  }
+}
+
+@Test func aListThatHoldsTestsOfXCTestIsRefused() throws {
+  let said = try refusalOfTheList(
+    "import XCTest\n\nfinal class Old: XCTestCase {\n  func testA() {}\n}\n")
+  #expect(
+    said
+      == "ListedTests.Old/testA\nthe tests above are XCTest's, which a \"swift-test\" does not count: write them by "
+      + "Swift Testing")
+}
+
+/// The one target that holds no test is the other system's, so no target is refused for it, and the package is.
+@Test func aPackageWhoseListHoldsNoTestIsRefused() throws {
+  let said = try refusalOfTheList("import Testing\n", elsewhere: ["ListedTests"])
+  #expect(said == "the package . has no test: add a test target, or take its step out")
+}
+
+@Test func aPackageThatTakesOneOutsideTheRepositoryByAPathIsRefused() throws {
+  try inRepository([
+    "Package.swift": manifest(
+      "Taking", "dependencies: [.package(path: \"../kit\")], targets: [.target(name: \"Taking\")]"),
+    "Sources/Taking/a.swift": "",
+  ]) { folder in
+    try write(
+      [
+        "kit/Package.swift": manifest("kit", "targets: [.target(name: \"Kit\")]"),
+        "kit/Sources/Kit/k.swift": "",
+      ], in: "\(folder)/..")
+    let kit = try answer(["realpath", "\(folder)/../kit"])
+    let refused = #expect(throws: Refused.self) {
+      try SwiftPackageRead(".", root: folder, files: Repository(holding: folder).files())
+    }
+    #expect(
+      refused?.description
+        == "the package . depends on the one in \(kit), which is outside the repository, so what its tests read is not "
+        + "known: run them by a \"run\", whose \"reads\" name what they can")
+  }
+}
+
 @Test func aFolderOfNoPackageIsRefused() throws {
   try inRepository(["a": ""]) { folder in
     let refused = #expect(throws: Refused.self) {
