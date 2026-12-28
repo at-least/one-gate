@@ -536,7 +536,7 @@ func readNextPart(
         let isWritten = try review.writeFindings(
           of: answered, line: try line(of: answered), raised: raised, findings: findings,
           home: home, folder: folder,
-          mend: kept?.howItIsSent ?? "run the same command again",
+          mend: kept == nil ? "run the same command again" : KeptReview.sentWhereTheRunNamesIt,
           where: mayBeWritten, say: say)
         return isWritten ? answered : nil
       } catch {
@@ -609,7 +609,8 @@ private func note(
     [line], on: read.commit, of: reviewer, in: clone, again: "\(again) in \(clone)",
     sending: kept?.folder, answer: answer, say: say)
   reaches(.noted)
-  if kept?.lines.first == line { kept?.remove(say: say) }
+  // a failure in place of what was found too: sent after it, the turn would have two ends
+  kept?.remove(say: say)
   say(.passed("one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
   if let notTold { throw notTold }
 }

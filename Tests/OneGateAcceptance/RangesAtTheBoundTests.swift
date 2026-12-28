@@ -184,6 +184,28 @@ import Testing
     }
   }
 
+  /// Origin refuses the points once and takes the end at the bound without them: the review has that end alone, and neither the
+  /// run nor the finding names a folder to be sent.
+  @Test func anEndAtTheBoundThatGotToOriginWithoutItsPointsKeepsNothingToBeSent() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      let commits = try reviewed.pushed(commits: 2)
+      try reviewed.refuseTheFindingsOnce()
+      let (end, text) = try reviewed.rangeWithTheBound(by: writesTwoPointsAndWaits)
+      #expect(end == .exited(81), "\(text)")
+      try #require(reviewed.hasRefusedTheFindings(), "\(text)")
+      let noted = try reviewed.ranges(on: commits)
+      try #require(noted.count == 1, "\(noted)")
+      #expect(noted[0].hasSuffix(ofTheBound), "\(noted)")
+      let failed = "kite/failed-range-\(commits[1].prefix(12))-fake"
+      #expect(try reviewed.idsOfTheFindings() == [failed], "\(text)")
+      let finding = try reviewed.finding(failed)
+      #expect(finding.contains("not now"), "\(finding)")
+      #expect(!finding.contains("review send"), "\(finding)")
+      #expect(try reviewed.keptReviews() == [], "\(text)")
+      #expect(!text.contains("review send"), "\(text)")
+    }
+  }
+
   /// The findings of a review name the file of its answer, which holds it still once the range was reviewed again.
   @Test func eachReviewOfARangeKeepsTheAnswerThatItsFindingsName() throws {
     try withRangesBegun(notReviewing: []) { reviewed, _ in

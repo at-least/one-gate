@@ -385,6 +385,11 @@ struct KeptReview {
     "run one-gate review send \(folder) in a checkout of \(repository) on \(shortHostName()), which starts no reviewer"
   }
 
+  /// The mend of a push after which the run may write the review as failed, in whose finding its refusal stands: the folder goes
+  /// with that, so it is named by the run's last line alone, which knows whether it stays.
+  static let sentWhereTheRunNamesIt =
+    "send what the run's last line names as kept, where it names anything"
+
   /// Says how what is kept is sent, where the folder is still there: the last thing a run does that did not get it through.
   func saysWhereItStays(say: (Line) -> Void) {
     guard FileManager.default.fileExists(atPath: folder) else { return }
