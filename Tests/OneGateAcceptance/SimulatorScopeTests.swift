@@ -1103,6 +1103,42 @@ private func stepOnASimulator(
   }
 }
 
+/// The build, the listing of its tests and their run are each given the entry's variables. What the run left is asked of
+/// the stand-in of xcrun, which holds no record, so the step does not pass.
+@Test func everyXcodebuildOfAStepOnASimulatorIsGivenItsIdInTheVariables() throws {
+  let gate = """
+    {"systems": ["macOS"], "parts": [{"part": "p", "steps": [{"step": "screens", "simulator": "iPhone 17 Pro",
+      "environment": {"A": "{udid}"}, "reads": ["a"], "fix": "mend it", "xcodebuild-test": {
+        "project": "Kite.xcodeproj", "scheme": "Kite", "destination": "id={udid}", "derived-data": "dd"}}]}]}
+    """
+  let xcodebuild = """
+    #!/bin/sh
+    for word; do
+      case $word in
+        id=*) of=${word#id=} ;;
+        build-for-testing | -enumerate-tests | -resultBundlePath) does=$word ;;
+        *.json)
+          echo '{"errors": [], "values": [{"enabledTests": [{"identifier": "KiteTests/flies()"}], "disabledTests": []}]}' >"$word" ;;
+      esac
+    done
+    echo "$does $of $A" >>"${0%/*}/given"
+    """
+  try besideTheStandIn(files: ["a": "a", ".gitignore": "state/\ndd/\n", "one-gate.json": gate]) {
+    folder, state in
+    try write(["xcodebuild": xcodebuild], in: state)
+    try makeExecutable("\(state)/xcodebuild")
+    let (_, text) = try attemptInOneLog(
+      [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds"], in: folder,
+      environment: .ofThisProcess(adding: environment(of: state)),
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    let given = try String(contentsOfFile: "\(state)/given", encoding: .utf8)
+    #expect(
+      given.wholeMatch(
+        of: /build-for-testing (id-\d+) \1\n-enumerate-tests \1 \1\n-resultBundlePath \1 \1\n/)
+        != nil, "\(given)\(text)")
+  }
+}
+
 @Test func aStepOnASimulatorWhoseScriptAsksForAnotherIsRefusedAtOnce() throws {
   let gate = try besideTheTests("interrupted-gate")
   let script = "\"\(gate)\" simulator \"${PATH%%:*}/holds\" echo worked \"$1\""
