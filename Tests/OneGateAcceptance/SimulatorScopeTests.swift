@@ -1088,6 +1088,21 @@ private func stepOnASimulator(
   ]
 }
 
+@Test func aStepOnASimulatorIsRunWithTheSimulatorsIdFilledIn() throws {
+  let script = "echo \"$1 $A\" >seen"
+  var files = stepOnASimulator(script, #""environment": {"A": "{udid}"}, "#)
+  files[".gitignore"] = "state/\nseen\n"
+  try besideTheStandIn(files: files) { folder, state in
+    let (end, text) = try attemptInOneLog(
+      [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds"], in: folder,
+      environment: .ofThisProcess(adding: environment(of: state)),
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(0), "\(text)")
+    let seen = try String(contentsOfFile: "\(folder)/seen", encoding: .utf8)
+    #expect(seen.wholeMatch(of: /id-(\d+) id-\1\n/) != nil, "\(seen)\(text)")
+  }
+}
+
 @Test func aStepOnASimulatorWhoseScriptAsksForAnotherIsRefusedAtOnce() throws {
   let gate = try besideTheTests("interrupted-gate")
   let script = "\"\(gate)\" simulator \"${PATH%%:*}/holds\" echo worked \"$1\""
