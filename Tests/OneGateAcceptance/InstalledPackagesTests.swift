@@ -91,6 +91,25 @@ private func withUv(
   }
 }
 
+/// A shell script is read with no package's types, so a lock above no other checked file is none that a run installs
+/// from: a run by hand as little as a plain one.
+@Test func aLockAboveAShellScriptAloneHasNoPackagesInstalledByAnyRun() throws {
+  let files = [
+    "tool/a.sh": "#!/bin/sh\nset -eu\necho a\n",
+    "tool/package.json": "{}\n",
+    "tool/package-lock.json": "{ \"lockfileVersion\": 3, \"packages\": {} }\n",
+    ".gitignore": "node_modules/\n",
+  ]
+  try with("npm", saying: "mkdir node_modules", in: files) { folder, environment in
+    try makeExecutable("\(folder)/tool/a.sh")
+    let plain = try oneGate("test", in: folder, environment: environment)
+    #expect(plain.end == .exited(0), "\(plain.log)")
+    let byHand = try oneGate("test", "src", in: folder, environment: environment)
+    #expect(byHand.end == .exited(0), "\(byHand.log)")
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/tool/node_modules"))
+  }
+}
+
 /// The record of a pass is the tree's, which each worktree of the clone reads, and the packages are the checkout's.
 @Test func aTreeThatMetTheStandardHasItsPackagesInstalledWhereTheyAreNot() throws {
   let lock = "{ \"lockfileVersion\": 3, \"packages\": {} }\n"
