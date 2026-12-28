@@ -509,8 +509,11 @@ func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
   }
 
   /// Origin takes the finding of the failure and not its note, so the review has no end there: what it found stays, and a
-  /// line of the run names the folder.
-  @Test func aReviewWhoseFailureIsNotNotedStaysToBeSent() throws {
+  /// line of the run names the folder. Sent once origin takes notes again, it writes the points and a finished end. The
+  /// failure's finding stands open then, as the notes were read before that end was among them, and the next writing closes
+  /// it: a closing of another finding, or a later review with no point.
+  @Test(arguments: [false, true])
+  func aReviewWhoseFailureIsNotNotedStaysToBeSent(theNextIsAClosing: Bool) throws {
     try withARange { reviewed, tip in
       try reviewed.refuseTheFindingsOnce()
       let hook = "kite.git/hooks/pre-receive"
@@ -522,6 +525,36 @@ func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
       try #require(kept.count == 1, "\(text)")
       #expect(text.contains("run one-gate review send \(kept[0]) in a checkout of kite"), "\(text)")
       #expect(try reviewed.noted(on: tip).allSatisfy { !$0.contains(" range ") }, "\(text)")
+      try #require(reviewed.hasRefusedTheFindings(), "\(text)")
+      let failed = "kite/failed-range-\(tip.prefix(12))-fake"
+      try #require(try reviewed.idsOfTheFindings() == [failed], "\(text)")
+
+      try FileManager.default.removeItem(atPath: "\(reviewed.folder)/\(hook)")
+      let sent = try reviewed.sent(kept[0])
+      #expect(sent.end == .exited(0), "\(sent.text)")
+      let point = "kite/range-\(tip.prefix(12))-fake-1"
+      #expect(try Set(reviewed.idsOfTheFindings()) == [failed, point], "\(sent.text)")
+      let noted = try reviewed.noted(on: tip).filter { $0.contains(" range ") }
+      try #require(noted.count == 1, "\(noted)")
+      #expect(noted[0].hasSuffix(" 1"), "\(noted)")
+      #expect(try reviewed.keptReviews() == [], "\(sent.text)")
+      #expect(try reviewed.finding(failed).contains("state: open"), "\(sent.text)")
+
+      let next: (end: End, text: String)
+      if theNextIsAClosing {
+        next = try reviewed.review("close", point, "no-fault", "it holds not")
+      } else {
+        _ = try reviewed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 3)
+        next = try reviewed.review("range", by: "echo 'Points raised: 0'")
+      }
+      #expect(next.end == .exited(0), "\(next.text)")
+      #expect(
+        next.text.contains(
+          "closed as reviewed, their last commits being reviewed by now: \(failed)"), "\(next.text)"
+      )
+      let closed = try reviewed.finding(failed)
+      #expect(closed.contains("state: closed"), "\(closed)")
+      #expect(closed.contains("outcome: reviewed "), "\(closed)")
     }
   }
 
