@@ -938,6 +938,12 @@ func eachGateLineIsToldForItsOwnFault(gates: [String], by words: [String]) throw
   "none (documents only; a check runs on the commit message)",
   "none of its own; make test passed with it in the tree, the whole gate runs on the branch's tip",
   "none of its own; the suite has run on the stack's tip",
+  "none of its own; the whole gate is recorded on the branch's tip",
+  "none of its own; the whole gate is clear on the branch's tip",
+  "none of its own; the gate on the branch's tip, a pass",
+  "none of its own; one-gate test done on the tip",
+  "none of its own; one-gate test on the tip (exit 0: 12 tests)",
+  "none of its own; the gate's record on the tip holds this tree",
 ])
 func noGateThatNamesNoRunToComeStandsBesideUntestedNone(gate: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: none"]) { folder in
