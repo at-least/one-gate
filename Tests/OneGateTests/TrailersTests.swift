@@ -863,6 +863,29 @@ func aRunToComeBesideUntestedNoneIsToldOnce(gate: String, by words: String) thro
   }
 }
 
+/// Each `Gate:` line is told for its own fault: one refused already is not read again for a run of a part of the tests or
+/// a run to come, and hides neither in another line.
+@Test(arguments: [
+  (["swift test --filter X runs on the branch's tip"], ["tells how nothing ended"]),
+  (
+    ["one-gate test --step p/unit runs on the tip", "none; the whole gate runs on the tip"],
+    ["tells how nothing ended", "Gate: says none; the whole gate runs on the tip, which names"]
+  ),
+  (
+    ["TODO: one-gate test: passed", "swift test --filter X: 3 passed"],
+    ["stands in place of an answer", "a run of a part of the tests (--filter)"]
+  ),
+])
+func eachGateLineIsToldForItsOwnFault(gates: [String], by words: [String]) throws {
+  let lines = gates.map { "Gate: \($0)\n" }.joined()
+  try withUnpushed(["Title\n\n\(lines)Untested: none"]) { folder in
+    let refused = try #require(refusal(folder))
+    let told = refused.split(separator: "\n").filter { $0.hasPrefix("commit ") }
+    #expect(told.count == words.count, "\(refused)")
+    for (line, said) in zip(told, words) { #expect(line.contains(said), "\(refused)") }
+  }
+}
+
 /// `Gate: none` beside `Untested: none` stands where it names no run to come: one that is over, wherever it ran, a change
 /// or a choice that is to come, a negation, a thing that is no run, or what a gate does by habit. So it does where a whole
 /// run is told to have ended.
