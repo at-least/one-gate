@@ -42,26 +42,20 @@ struct GateRun {
 /// Runs `words`, a gate's, in `folder`, all it prints in a new file of the folder `logs`; `name` is the repository's.
 /// Ended, the gate has `graceOfAGate`, after which it is killed: a cleanup that is not over by then is cut off.
 /// `began` is told that file once the gate has started, as where a signal comes there is no run to answer. `bound` is
-/// `longestRun` but in a test, which gives a shorter one.
+/// `longestRun` but in a test, which gives a shorter one, and `now`, by which that file is named, the time but in a test,
+/// which gives two runs one second.
 ///
 /// The gate is given a file beside that one to say in where it stopped, which is read here, so that no caller starts one
 /// without it. The file stays as long as the output does: a folder of this call's own could not be removed where the
 /// process has no file left to open, and the run would be lost with that error.
 func runOfAGate(
   _ words: [String], of name: String, in folder: String, environment: [String: String] = [:],
-  logs: String, stoppingAfter bound: Duration = longestRun,
+  logs: String, now: Date = Date(), stoppingAfter bound: Duration = longestRun,
   began isTold: (_ log: String) -> Void = { _ in }, say: (Line) -> Void
 ) throws -> GateRun {
-  let at = Date().formatted(.iso8601.timeSeparator(.omitted))
-  let stem =
-    "\(logs)/\(name)-\(at)-\(words.contains("--all") ? "all" : "again")"
-  // a second run begun in the same second keeps the first one's log
-  var path = "\(stem).txt"
-  var count = 1
-  while FileManager.default.fileExists(atPath: path) {
-    count += 1
-    path = "\(stem)-\(count).txt"
-  }
+  let at = now.formatted(.iso8601.timeSeparator(.omitted))
+  let path = try makeLog(
+    named: "\(logs)/\(name)-\(at)-\(words.contains("--all") ? "all" : "again")")
   say(.passed("\(name): \(words.joined(separator: " ")) began, its output in \(path)"))
   let began = ContinuousClock.now
   let whereItStopped = "\(path).stopped"
@@ -76,6 +70,30 @@ func runOfAGate(
   try refuseIfInterrupted()
   say(.passed("\(name): it ended after \(seconds(since: began))s with \(end.whatHappened)"))
   return GateRun(end: end, log: path, stopped: try WhereAGateStopped.read(from: whereItStopped))
+}
+
+/// Makes the empty file that a gate's output goes to, and answers its path: `<stem>.txt`, or where that stands
+/// `<stem>-2.txt` and so on.
+///
+/// It is made here and not by the start of the gate, some moments later: another run of a repository of the same name that
+/// begins in the same second would find no file yet and take the same name, and the output of both, and where each
+/// stopped, would be one run's.
+private func makeLog(named stem: String) throws -> String {
+  var path = "\(stem).txt"
+  var count = 1
+  while true {
+    do {
+      try makeFile(path, holding: Data())
+      return path
+    } catch let error as POSIXError where error.code == .EEXIST {
+      count += 1
+      path = "\(stem)-\(count).txt"
+    } catch {
+      throw Refused(
+        "\(path), the file for what the gate prints, cannot be made, so that gate was not started: "
+          + "\(systemsWords(of: error)): mend that and run the command again")
+    }
+  }
 }
 
 func removeOldLogs(

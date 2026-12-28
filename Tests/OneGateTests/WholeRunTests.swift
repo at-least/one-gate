@@ -126,6 +126,55 @@ func anOldLogThatCannotBeDeletedIsAnError() throws {
   }
 }
 
+/// A second run that begins and ends after the first one has its log's name, and before the first one's program starts,
+/// takes another name, so neither has the output of the other, nor where the other stopped.
+@Test func aRunThatBeginsBeforeAnotherOfItsSecondStartsItsProgramHasALogOfItsOwn() throws {
+  try inFolder { folder in
+    let now = Date()
+    func stop(of number: Int) -> WhereAGateStopped { .parts(["failed at p/of-run-\(number)"]) }
+    func run(_ number: Int, say: (Line) -> Void) throws -> GateRun {
+      let itsStop = "\(folder)/stop-\(number)"
+      try stop(of: number).write(to: itsStop)
+      return try runOfAGate(
+        ["sh", "-c", "echo run \(number); cp \"$0\" \"$\(whereItStoppedVariable)\"", itsStop],
+        of: "app", in: folder, logs: folder, now: now, say: say)
+    }
+    var second: Result<GateRun, any Error>?
+    var logsAsItBegan: [String] = []
+    let first = try run(1) { _ in
+      if second != nil { return }
+      logsAsItBegan = (try? names(inFolder: folder).filter { $0.hasSuffix(".txt") }) ?? []
+      second = Result { try run(2) { _ in } }
+    }
+    let runs = [first, try #require(second).get()]
+    #expect(logsAsItBegan.count == 1, "the log stands before it is told: \(logsAsItBegan)")
+    #expect(runs[1].log == "\(first.log.dropLast(".txt".count))-2.txt")
+    #expect(
+      try runs.map { try String(contentsOfFile: $0.log, encoding: .utf8) } == [
+        "run 1\n", "run 2\n",
+      ])
+    #expect(runs.map(\.stopped) == [stop(of: 1), stop(of: 2)])
+  }
+}
+
+/// Any other error than that a file of the name stands ends the run, with no other name tried and no gate started.
+@Test func aLogThatCannotBeMadeEndsTheRunBeforeItsGateStarts() throws {
+  try inFolder { folder in
+    var said: [Line] = []
+    let refused = #expect(throws: Refused.self) {
+      try runOfAGate(
+        ["touch", "\(folder)/started"], of: "app", in: folder, logs: "\(folder)/none",
+        say: { said.append($0) })
+    }
+    let told = "\(try #require(refused))"
+    #expect(told.hasPrefix("\(folder)/none/app-"), "\(told)")
+    #expect(told.contains("-again.txt, "), "\(told)")
+    #expect(told.contains(systemsWords(of: ENOENT)), "\(told)")
+    #expect(said.isEmpty, "\(said)")
+    #expect(try names(inFolder: folder).isEmpty)
+  }
+}
+
 /// The failure that is told would be lost with an error, so that git lists none is said in the list's place.
 @Test func aFailureIsToldThoughTheCommitThatPassedLastIsGone() throws {
   try inRepository(["a": "0"]) { folder in
