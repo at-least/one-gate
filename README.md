@@ -723,7 +723,8 @@ worktree's newest trees are kept, as many as `shippedTreesKept` in Sources/OneGa
 worktree's runs do not delete a stack's tree before its deploy; an older one is deleted and said, and so is each tree of
 a worktree that is gone. `one-gate shipped
 <folder>`, the folder an absolute path, gives a deploy the files kept for the tree of HEAD's commit, the copies' hashes
-checked, and builds nothing: it says each file given on a line of its own, its whole path alone, then what the runs left
+checked, and builds nothing: it says each file given on a line of its own, its whole path alone (before them, where it
+waits for a run that keeps files in the same clone, lines that begin with `one-gate: ` say so), then what the runs left
 to the other system, which did not pass here (`one-gate passed` tells whether it passed there). It refuses a checkout
 whose files are not HEAD's, a tree no full run passed for on this machine, files kept from another commit than HEAD's,
 naming both, a run whose pass is not recorded, and a tree whose run kept no file, each with the run that mends it. A
