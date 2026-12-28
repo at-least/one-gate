@@ -31,31 +31,38 @@ func refuseWhatTheSwiftRulesFind(
 
 /// The rules that find another thing, or write another mend, in a file of a target that tests alone are built of.
 private let rulesOfTestSupport: [SwiftRule] = [
-  .noCrashInTestSupport, .noAssert, .hostNameIsTheKernels,
+  .noCrashInTestSupport, .programWrittenByAChild, .noAssert, .hostNameIsTheKernels,
 ]
+
+/// The rules that find nothing where the gate does not build on Linux.
+private let rulesOfLinux: [SwiftRule] = [.testCompiledOnLinux, .programWrittenByAChild]
 
 /// What `rules` find in `files`, and which of them are no text in UTF-8. A package whose targets SwiftPM does not tell is a
 /// finding of its own, and its files are read as a program's. `test-compiled-on-linux` finds only in a file of a test
-/// target of a package, and nothing where the gate does not build on Linux.
+/// target of a package, and it and `program-written-by-a-child` find nothing where the gate does not build on Linux.
 func whatTheSwiftRulesFind(
   _ rules: [SwiftRule], in files: [String], repository: String, builtOnMacOS: Bool,
   builtOnLinux: Bool, describedBy packages: PackagesDescribed
 ) throws -> (findings: [String], notRead: [String]) {
+  let rules = builtOnLinux ? rules : rules.filter { !rulesOfLinux.contains($0) }
   let ofTestSupport = rules.filter(rulesOfTestSupport.contains)
-  let ofTestTargets = builtOnLinux ? rules.filter { $0 == .testCompiledOnLinux } : []
+  // those that find another thing in a file that SwiftPM builds as a test's
+  let ofTestTargets = rules.filter(rulesOfLinux.contains)
   let read = try fromEachText(files, in: repository) { file, text in
     // parsed once for both, as that is what takes the time
     let tree = Parser.parse(source: text)
+    let found = swiftFindings(
+      in: tree, of: file, builtOnMacOS: builtOnMacOS, by: rules, onlyTestsDependOn: nil)
     return (
-      found: swiftFindings(
-        in: tree, of: file, builtOnMacOS: builtOnMacOS, by: rules, onlyTestsDependOn: nil),
+      found: found,
       hangsOnItsTarget: namesWhatTestSupportIsAskedOf(text)
         && hangsOnItsTarget(tree, of: file, by: ofTestSupport),
-      // what is found where the file is a test target's, as most files hold no #if
-      ofATestTarget: !ofTestTargets.isEmpty && text.contains("#if")
+      // what is found besides where the file is a test target's, as most files hold no #if and give no mode
+      ofATestTarget: !ofTestTargets.isEmpty && namesWhatATestTargetIsAskedOf(text)
         ? swiftFindings(
           in: tree, of: file, builtOnMacOS: builtOnMacOS, by: ofTestTargets, onlyTestsDependOn: nil,
-          isOfATestTarget: true)
+          isOfATestTarget: true
+        ).filter { !found.contains($0) }
         : []
     )
   }
@@ -92,9 +99,14 @@ func whatTheSwiftRulesFind(
   )
 }
 
-/// Whether a stop, an assert or a host may be named there: most files name none, and are not walked for it.
+/// Whether a stop, an assert, a host or a mode may be named there: most files name none, and are not walked for it.
 private func namesWhatTestSupportIsAskedOf(_ text: String) -> Bool {
-  ["fatalError", "precondition", "assert", "hostName", "Host"].contains { text.contains($0) }
+  ["fatalError", "precondition", "assert", "hostName", "Host", "posixPermissions", "chmod"]
+    .contains { text.contains($0) }
+}
+
+private func namesWhatATestTargetIsAskedOf(_ text: String) -> Bool {
+  ["#if", "posixPermissions", "chmod"].contains { text.contains($0) }
 }
 
 /// Whether `rules` say another thing of the file where tests alone are built of its target.
@@ -146,6 +158,7 @@ enum SwiftRule: String, CaseIterable {
   case errorIsNamed = "error-is-named"
   case skipSaysWhy = "skip-says-why"
   case testCompiledOnLinux = "test-compiled-on-linux"
+  case programWrittenByAChild = "program-written-by-a-child"
   case stopSaysWhy = "stop-says-why"
   case noAssert = "no-assert"
   case entryCatches = "entry-catches"
@@ -163,8 +176,9 @@ enum SwiftRule: String, CaseIterable {
   /// A rule is refused but where it is said here to be coming.
   var stage: StageOfARule {
     switch self {
-    case .noCrashInTestSupport, .errorIsNamed, .skipSaysWhy, .testCompiledOnLinux, .noAssert,
-      .entryCatches, .argumentsAtEntry, .oneOwner, .warningStaysAnError, .escapeByScalars,
+    case .noCrashInTestSupport, .errorIsNamed, .skipSaysWhy, .testCompiledOnLinux,
+      .programWrittenByAChild, .noAssert, .entryCatches, .argumentsAtEntry, .oneOwner,
+      .warningStaysAnError, .escapeByScalars,
       .folderListIsSorted, .hostNameIsTheKernels:
       .coming
     default: .refused
@@ -319,6 +333,19 @@ private final class SwiftRules: SyntaxVisitor {
     let isATest = tests || isInATestsFolder
     find(.errorIsNamed) { expectationsOfAnyError(in: tree, converter: converter) }
     find(.skipSaysWhy) { tests ? testsLeftOutWithNoWords(in: tree, converter: converter) : [] }
+    // a program that stands among tests is none, and what SwiftPM builds as a test's is one wherever it stands
+    let isOfTests =
+      tests || isInATestsFolder && !isMain && !Self.holdsAnEntry(tree)
+      || targetOfTestsAlone != nil
+    find(.programWrittenByAChild) {
+      (isOfTests || isOfATestTarget)
+        // the fault is Linux's, and the body of an exit test runs in a process of its own, in which no other test
+        // starts a child
+        && !Self.importsAModuleOfApplesAlone(tree)
+        ? programsWrittenInTheProcess(
+          in: tree, converter: converter,
+          meetsNoChild: { self.isInAnExitTest($0) || Self.isLeftOut($0, on: "Linux") }) : []
+    }
     find(.noAssert) {
       isATest
         ? []
@@ -334,12 +361,8 @@ private final class SwiftRules: SyntaxVisitor {
       foldersListedInTheSystemsOrder(in: tree, converter: converter)
     }
     find(.hostNameIsTheKernels) {
-      // a program that stands among tests is none: it has no function that uses it, and may end itself
-      hostNamesAskedOfFoundation(
-        in: tree,
-        isOfTests: tests || isInATestsFolder && !isMain && !Self.holdsAnEntry(tree)
-          || targetOfTestsAlone != nil,
-        converter: converter)
+      // a program that stands among tests has no function that uses it, and may end itself
+      hostNamesAskedOfFoundation(in: tree, isOfTests: isOfTests, converter: converter)
     }
   }
 
@@ -770,14 +793,27 @@ private final class SwiftRules: SyntaxVisitor {
   /// unsafe. False only where, on every one of them, an `#if` around it surely leaves it out by what `value(of:on:)`
   /// reads, or an earlier clause of its `#if` is surely taken.
   private static func mayBeBuiltByAnAppleSDK(_ node: some SyntaxProtocol) -> Bool {
-    appleSystems.contains { system in
-      var ancestor = node.parent
-      while let current = ancestor {
-        ancestor = current.parent
-        guard let clause = current.as(IfConfigClauseSyntax.self) else { continue }
-        if leavesOut(clause, on: system) { return false }
+    appleSystems.contains { !isLeftOut(node, on: $0) }
+  }
+
+  /// Whether an `#if` around the node surely leaves it out where `system` is the target.
+  private static func isLeftOut(_ node: some SyntaxProtocol, on system: String) -> Bool {
+    var above = node.parent
+    while let here = above {
+      if let clause = here.as(IfConfigClauseSyntax.self), leavesOut(clause, on: system) {
+        return true
       }
-      return true
+      above = here.parent
+    }
+    return false
+  }
+
+  /// Whether the file imports, outside every `#if`, a module that Linux has none of, so that Linux compiles no such file.
+  private static func importsAModuleOfApplesAlone(_ tree: SourceFileSyntax) -> Bool {
+    tree.statements.contains {
+      $0.item.as(ImportDeclSyntax.self)?.path.first?.name.identifier.map {
+        modulesOfApplesAlone.contains($0.name)
+      } == true
     }
   }
 

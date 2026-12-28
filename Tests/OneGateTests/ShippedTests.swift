@@ -1,5 +1,6 @@
 import Foundation
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGate
@@ -735,5 +736,164 @@ func aManifestThatLacksALineIsRefused(_ lacking: [String]) throws {
     #expect(runGate([Part("unit") { _ in }], repository: folder, run: .all) { _ in } == 0)
     let said = refusal { try giveShipped(into: "\(folder)/../deploy", repository: folder) { _ in } }
     #expect(said.contains("no shipped file is kept for it"), "\(said)")
+  }
+}
+
+/// Two worktrees of a clone keep the files of one tree at once. The first's file is a pipe, so its copy stops between
+/// what it read of the place and its move there, and the second begins then. It waits for the first and adds to what that
+/// one kept: else the later move would replace the other's files, though the pass of their run is recorded.
+@Test func twoWorktreesThatKeepOneTreeAtOnceKeepBothRunsFiles() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    let other = "\(folder)-other"
+    try git(["worktree", "add", "--quiet", other], in: folder)
+    try write(["out/first": "first"], in: folder)
+    let first = ShippedFile(path: "out/first", sha256: try sha256(of: "\(folder)/out/first"))
+    let pipe = "\(folder)/out/first"
+    try FileManager.default.removeItem(atPath: pipe)
+    try run(["mkfifo", pipe], output: .ofThisProcess, errors: .ofThisProcess)
+    try write(["out/second": "second"], in: other)
+    let second = ShippedFile(path: "out/second", sha256: try sha256(of: "\(other)/out/second"))
+    let lines = Mutex<[String: [String]]>([:])
+    func keep(_ file: ShippedFile, in checkout: String, as entry: String) {
+      Thread.detachNewThread {
+        var end = "ended"
+        do {
+          try keepShipped(
+            [ShippedFiles(step: "build", files: [file])], of: Repository(holding: checkout),
+            tree: "t", entry: entry
+          ) { line in lines.withLock { $0[entry, default: []] += text([line]) } }
+        } catch { end = "failed: \(error)" }
+        lines.withLock { $0[entry, default: []].append(end) }
+      }
+    }
+    func saidBy(_ entry: String) -> [String] { lines.withLock { $0[entry] ?? [] } }
+    func hasEnded(_ entry: String) -> Bool {
+      saidBy(entry).contains { $0 == "ended" || $0.hasPrefix("failed: ") }
+    }
+
+    keep(first, in: folder, as: "first")
+    // opened for writing only once the first run's copy has opened it to read
+    var writing: Int32 = -1
+    try wait {
+      writing = unsafe open(pipe, O_WRONLY | O_NONBLOCK | O_CLOEXEC)
+      return writing >= 0
+    }
+    // two runs of one process name the folder they fill the same, where two processes never do: the first's is moved
+    // aside while the second begins, once the first's copy has made its file in it
+    let shipped = "\(folder)/.git/gate-shipped"
+    var making = ""
+    try wait {
+      making =
+        try FileManager.default.contentsOfDirectory(atPath: shipped)
+        .first { $0.contains(".making-") } ?? ""
+      return FileManager.default.fileExists(atPath: "\(shipped)/\(making)/files/out/first")
+    }
+    let aside = "\(folder)/../aside"
+    try FileManager.default.moveItem(atPath: "\(shipped)/\(making)", toPath: aside)
+    keep(second, in: other, as: "second")
+    try wait { hasEnded("second") || saidBy("second").contains { $0.contains("waiting for ") } }
+    try FileManager.default.moveItem(atPath: aside, toPath: "\(shipped)/\(making)")
+    try FileHandle(fileDescriptor: writing, closeOnDealloc: true).write(
+      contentsOf: Data("first".utf8))
+    try wait { hasEnded("first") && hasEnded("second") }
+
+    #expect(
+      saidBy("second").contains { $0.contains("waiting for the shipped files kept in ") },
+      "\(saidBy("second"))")
+    #expect(saidBy("first").last == "ended", "\(saidBy("first"))")
+    #expect(saidBy("second").last == "ended", "\(saidBy("second"))")
+    let place = "\(shipped)/t-\(GateSystem.current.rawValue)"
+    let manifest = try ShippedManifest(
+      parsing: try String(contentsOfFile: "\(place)/manifest", encoding: .utf8), of: "manifest")
+    #expect(manifest.entries == ["first", "second"], "\(saidBy("second"))")
+    #expect(manifest.files.map(\.path) == ["out/first", "out/second"])
+    #expect(said(in: "\(place)/files/out/first") == "first")
+    #expect(said(in: "\(place)/files/out/second") == "second")
+  }
+}
+
+/// What a deletion looked at is what it deletes. The other worktree is gone, so both of its trees are to be deleted, and
+/// as the first is said to be, this one keeps the second anew. That keep waits for the turn of the deletions: else the
+/// tree it kept, whose run's pass is recorded, would be deleted by what was looked at before it came.
+@Test func aTreeKeptAnewWhileOlderTreesAreDeletedStays() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    let other = "\(folder)-other"
+    try git(["worktree", "add", "--quiet", other], in: folder)
+    try write(["out/app": "x"], in: folder)
+    try write(["out/app": "x"], in: other)
+    let file = ShippedFile(path: "out/app", sha256: try sha256(of: "\(folder)/out/app"))
+    let shipped = [ShippedFiles(step: "build", files: [file])]
+    for tree in ["o1", "o2"] {
+      try keepShipped(shipped, of: Repository(holding: other), tree: tree, entry: "e") { _ in }
+    }
+    try git(["worktree", "remove", "--force", other], in: folder)
+
+    let lines = Mutex<[String]>([])
+    func saidAnew() -> [String] { lines.withLock { $0 } }
+    func hasEnded() -> Bool { saidAnew().contains { $0 == "ended" || $0.hasPrefix("failed: ") } }
+    var isBegun = false
+    try keepShipped(shipped, of: Repository(holding: folder), tree: "m", entry: "e") { line in
+      guard !isBegun, text([line]).contains(where: { $0.contains("gate-shipped/o1-") }) else {
+        return
+      }
+      isBegun = true
+      Thread.detachNewThread {
+        var end = "ended"
+        do {
+          try keepShipped(shipped, of: Repository(holding: folder), tree: "o2", entry: "anew") {
+            line in lines.withLock { $0 += text([line]) }
+          }
+        } catch { end = "failed: \(error)" }
+        lines.withLock { $0.append(end) }
+      }
+      #expect(throws: Never.self) {
+        try wait { hasEnded() || saidAnew().contains { $0.contains("waiting for ") } }
+      }
+    }
+    try wait { hasEnded() }
+
+    #expect(saidAnew().last == "ended", "\(saidAnew())")
+    let place = "\(folder)/.git/gate-shipped/o2-\(GateSystem.current.rawValue)"
+    #expect(said(in: "\(place)/manifest").contains("entry anew"), "\(saidAnew())")
+    #expect(said(in: "\(place)/files/out/app") == "x", "\(saidAnew())")
+  }
+}
+
+/// A run that keeps a tree's files anew removes the place and moves its own there, in its turn. A deploy that comes
+/// between the two, here while the test holds that turn and has the place moved aside, waits for it: else it would say
+/// that nothing is kept for a tree whose files are.
+@Test func aDeployWaitsForTheRunThatIsKeepingTheTreesFiles() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    try inFolder { target in
+      #expect(runGate([shipping(folder)], repository: folder, run: .all) { _ in } == 0)
+      let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: folder)
+      let place = "\(folder)/.git/gate-shipped/\(tree)-\(GateSystem.current.rawValue)"
+      let held = try takeTheLock("\(try gitFolder(of: folder))/one-gate-shipped.lock")
+      let aside = "\(folder)/../aside"
+      try FileManager.default.moveItem(atPath: place, toPath: aside)
+
+      let lines = Mutex<[String]>([])
+      func saidByIt() -> [String] { lines.withLock { $0 } }
+      func hasEnded() -> Bool { saidByIt().contains { $0 == "ended" || $0.hasPrefix("failed: ") } }
+      Thread.detachNewThread {
+        var end = "ended"
+        do {
+          try giveShipped(into: target, repository: folder) { line in
+            lines.withLock { $0 += text([line]) }
+          }
+        } catch { end = "failed: \(error)" }
+        lines.withLock { $0.append(end) }
+      }
+      try wait { hasEnded() || saidByIt().contains { $0.contains("waiting for ") } }
+      try FileManager.default.moveItem(atPath: aside, toPath: place)
+      close(held)
+      try wait { hasEnded() }
+
+      #expect(
+        saidByIt().contains { $0.contains("waiting for the shipped files kept in ") },
+        "\(saidByIt())")
+      #expect(saidByIt().last == "ended", "\(saidByIt())")
+      #expect(said(in: "\(target)/out/app") == "app 1")
+    }
   }
 }

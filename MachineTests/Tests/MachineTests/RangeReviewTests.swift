@@ -45,8 +45,7 @@
            "shown": ["\(home)/tools"], "memory": "24G"}
           """,
         ], in: home)
-      try FileManager.default.setAttributes(
-        [.posixPermissions: 0o755], ofItemAtPath: "\(home)/reviewer.sh")
+      try makeExecutable("\(home)/reviewer.sh")
       try work(checkout, home)
     }
   }
@@ -54,6 +53,7 @@
   /// The reviewer the next run starts.
   private func reviewer(_ script: String, in home: String) throws {
     try write(["reviewer.sh": "#!/bin/sh\n" + script], in: home)
+    try makeExecutable("\(home)/reviewer.sh")
   }
 
   /// Commits that add `files`, `daysAgo`, and pushes them: the commit.
@@ -322,8 +322,7 @@
       let hooks = "\((checkout as NSString).deletingLastPathComponent)/kite.git/hooks"
       try write(
         ["update": "#!/bin/sh\n[ \"$1\" != refs/notes/commit-review/fake ]\n"], in: hooks)
-      try FileManager.default.setAttributes(
-        [.posixPermissions: 0o755], ofItemAtPath: "\(hooks)/update")
+      try makeExecutable("\(hooks)/update")
       try reviewer(
         """
         printf '# A point\\n\\nIt was.\\n' > /review/found/1.md

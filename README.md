@@ -723,7 +723,8 @@ worktree's newest trees are kept, as many as `shippedTreesKept` in Sources/OneGa
 worktree's runs do not delete a stack's tree before its deploy; an older one is deleted and said, and so is each tree of
 a worktree that is gone. `one-gate shipped
 <folder>`, the folder an absolute path, gives a deploy the files kept for the tree of HEAD's commit, the copies' hashes
-checked, and builds nothing: it says each file given on a line of its own, its whole path alone, then what the runs left
+checked, and builds nothing: it says each file given on a line of its own, its whole path alone (before them, where it
+waits for a run that keeps files in the same clone, lines that begin with `one-gate: ` say so), then what the runs left
 to the other system, which did not pass here (`one-gate passed` tells whether it passed there). It refuses a checkout
 whose files are not HEAD's, a tree no full run passed for on this machine, files kept from another commit than HEAD's,
 naming both, a run whose pass is not recorded, and a tree whose run kept no file, each with the run that mends it. A
@@ -816,6 +817,35 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     Sources/OneGate/SwiftRules.swift). Only a file of a test target of a package is looked at, as SwiftPM says, so one
     that an Xcode project alone builds is passed over; a package of which SwiftPM does not tell is a finding of its
     own.
+  - `program-written-by-a-child`, which is coming, as `one-owner` is (below), in a gate whose `"systems"` name Linux: a
+    test that writes a program in its own process and runs it fails now and then with "Text file busy". Linux starts
+    no file that some process has open for writing, and a child that another test starts holds a copy of each of this
+    process's descriptors until its own program begins; a shell that looks the program up on `PATH` may even pass the
+    busy one over and run another of its name. `atomically: true` does not help, as the renamed file is the one the
+    child has open. Found, in a file of a test target or of a target that tests alone depend on, are both of these in
+    one function, its closures included: a file written by the process itself (`write(to:)`, `write(toFile:)`,
+    `createFile(atPath:)`) and, further down, the same file given a mode by which its owner may run it
+    (`setAttributes([.posixPermissions: 0o755], ofItemAtPath:)`, `chmod`, or `createFile`'s own `attributes:`), a mode
+    in a `defer` at the end of the block that holds it. The next mode given to the file is the one that counts: a file
+    given `0` or `0o600`, or a mode that is no literal, and `0o700` further down was closed and is opened again, as to
+    be deleted. A writing and a mode in two cases of a `switch`, in the two sides of an `if` or in two clauses of an
+    `#if` are no pair. A file written empty stands (`createFile` with `contents:` `nil` or `Data()`, `Data().write` and
+    `"".write`), as it holds no program to start; a name or a call whose value is not known counts as a text. So does a
+    writing in the body of an exit test (`processExitsWith:`), which runs in a process of its own in which no other test
+    runs, and what Linux does not compile, as the fault is Linux's: a writing in a clause of an `#if` that Linux leaves
+    out (`#if os(macOS)`, `#if canImport(AppKit)`), and any writing in a file that imports, outside every `#if`, a module
+    of Apple's alone (`import AppKit`). The finding writes the mend: the text goes to a file beside it, and a child puts
+    it in place (`install -m 755`). Where the repository has a helper that does this, calling it is the mend.
+    May be found wrongly: two files that two closures of one function call by one name; a file with a text that nothing
+    starts; a suite that the gate runs alone and one test after another; a helper that waits until nobody has the file
+    open for writing; and a file of a package that no entry builds on Linux and that does not tell so itself. The mend
+    is right for each of these too.
+    Not seen: a writing and a mode that stand in two functions; a mode that is no literal; a mode that a child gives
+    (`chmod` run as a program) to the file that this process wrote, which is still this process's and can fail as
+    before; a file written by a helper or by a `FileHandle`; one file named by two different expressions; a program
+    that stands among tests itself (a `main.swift`, or a file that holds an `@main`); a program written over one that
+    could be run already; `open(…, O_CREAT, 0o755)`; a folder of programs copied with their modes; a case of a
+    `switch` that falls through to the one that gives the mode; and a file written empty that a shell runs all the same.
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a
     release build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0

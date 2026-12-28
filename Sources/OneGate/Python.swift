@@ -405,46 +405,57 @@ private func installPythonPackages(ofLockIn lock: String, repository: String) th
   let environment = ProgramEnvironment.ofThisProcess(adding: ["VIRTUAL_ENV": ""])
   // extras are alternatives a user picks from, and may exclude each other
   let sync = ["uv", "sync", "--locked", "--all-packages", "--all-groups", "--no-install-workspace"]
-  if FileManager.default.fileExists(atPath: "\(folder)/.venv") {
-    // packages beside the lock's are the writer's, an extra's or the project itself
-    let (end, output) = try attemptInOneLog(
+  // packages beside the lock's are the writer's, an extra's or the project itself
+  func check() throws -> (end: End, log: String) {
+    try attemptInOneLog(
       uv + sync + ["--inexact", "--check"], in: folder, environment: environment)
-    if end == .exited(0) { return }
-    let install = "\(sync.joined(separator: " ")) --inexact in \(place)"
-    // uv sync says the same of a lock to make again and of a package that is not there
-    let (lockEnd, lockSaid) = try attemptInOneLog(
-      uv + ["uv", "lock", "--check"], in: folder, environment: environment)
-    switch lockEnd {
-    case .exited(0):
-      throw Refused(
-        "\(output)\n\(named).venv lacks what \(named)uv.lock names, which is what its pyproject.toml asks for: run "
-          + install)
-    case .exited(1):
-      throw Refused(
-        "\(lockSaid)\n\(named)uv.lock is not what its pyproject.toml asks for: run uv lock and then \(install)"
-      )
-    default:
-      throw Refused(
-        "\(lockSaid)\nwhether \(named).venv is what \(named)uv.lock names is not known, as uv lock --check ended with "
-          + "\(lockEnd.whatHappened): mend what uv says above, in \(place)")
-    }
   }
-  guard
-    try attemptInOneLog(git(["check-ignore", "--quiet", ".venv/a"]), in: folder).end == .exited(0)
-  else {
-    throw Refused(
-      "\(named).venv is not in .gitignore: add .venv/ there, as the gate installs the packages whose types it reads"
-    )
-  }
-  try installingWhole("\(folder)/.venv", named: "\(named).venv", say: say) {
-    try passing(
-      uv + sync, in: folder, environment: environment,
-      fix: "the packages of \(named)uv.lock were not installed, for what uv says above")
-  }
-  say(
-    .passed(
-      "gate: installed \(named).venv, which was not there, from its uv.lock, the repository's own projects left out"
-    ))
+  try installingOneAtATime(
+    in: repository, say: say,
+    isWhole: {
+      try FileManager.default.fileExists(atPath: "\(folder)/.venv") && check().end == .exited(0)
+    },
+    lookAndInstall: {
+      if FileManager.default.fileExists(atPath: "\(folder)/.venv") {
+        let (end, output) = try check()
+        if end == .exited(0) { return }
+        let install = "\(sync.joined(separator: " ")) --inexact in \(place)"
+        // uv sync says the same of a lock to make again and of a package that is not there
+        let (lockEnd, lockSaid) = try attemptInOneLog(
+          uv + ["uv", "lock", "--check"], in: folder, environment: environment)
+        switch lockEnd {
+        case .exited(0):
+          throw Refused(
+            "\(output)\n\(named).venv lacks what \(named)uv.lock names, which is what its pyproject.toml asks for: run "
+              + install)
+        case .exited(1):
+          throw Refused(
+            "\(lockSaid)\n\(named)uv.lock is not what its pyproject.toml asks for: run uv lock and then \(install)"
+          )
+        default:
+          throw Refused(
+            "\(lockSaid)\nwhether \(named).venv is what \(named)uv.lock names is not known, as uv lock --check ended with "
+              + "\(lockEnd.whatHappened): mend what uv says above, in \(place)")
+        }
+      }
+      guard
+        try attemptInOneLog(git(["check-ignore", "--quiet", ".venv/a"]), in: folder).end
+          == .exited(0)
+      else {
+        throw Refused(
+          "\(named).venv is not in .gitignore: add .venv/ there, as the gate installs the packages whose types it reads"
+        )
+      }
+      try installingWhole("\(folder)/.venv", named: "\(named).venv", say: say) {
+        try passing(
+          uv + sync, in: folder, environment: environment,
+          fix: "the packages of \(named)uv.lock were not installed, for what uv says above")
+      }
+      say(
+        .passed(
+          "gate: installed \(named).venv, which was not there, from its uv.lock, the repository's own projects left out"
+        ))
+    })
 }
 
 /// Sorts the imports of those files and lays them out, by ruff. It tells a module of the repository from an installed one

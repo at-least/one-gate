@@ -534,6 +534,7 @@ import Testing
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
       let (opened, _) = try reviewed.opened()
       try write(["tell": "#!/bin/sh\nexit 9\n"], in: reviewed.home)
+      try makeExecutable("\(reviewed.home)/tell")
       for turn in 1...3 {
         let (end, text) = try reviewed.review(
           "range", by: "echo 'Not read: port/a.txt'; echo 'Points raised: 0'")

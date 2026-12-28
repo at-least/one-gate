@@ -320,7 +320,7 @@
 
           """
         ], in: bin)
-      try run(["chmod", "755", "\(bin)/docker"], output: .ofThisProcess, errors: .ofThisProcess)
+      try makeExecutable("\(bin)/docker")
       let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
       let environment = ProgramEnvironment.ofThisProcess(adding: ["PATH": path])
       /// The ids of what docker holds with the label.
@@ -464,8 +464,7 @@
 
           """
         ], in: folder)
-      try run(
-        ["chmod", "+x", "\(folder)/fakebin/docker"], output: .ofThisProcess, errors: .ofThisProcess)
+      try makeExecutable("\(folder)/fakebin/docker")
       let path = try #require(ProcessInfo.processInfo.environment["PATH"])
       let ran = try oneGate(
         "test", "--all", in: folder,
@@ -528,7 +527,7 @@
           """
         ],
         in: bin)
-      try run(["chmod", "755", "\(bin)/docker"], output: .ofThisProcess, errors: .ofThisProcess)
+      try makeExecutable("\(bin)/docker")
       let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
       /// How the note `ref` gives this commit ends, after a run that ended with `status`.
       func noted(in ref: String, endingWith status: Int32) throws -> String {
@@ -589,7 +588,7 @@
 
           """
         ], in: bin)
-      try run(["chmod", "755", "\(bin)/docker"], output: .ofThisProcess, errors: .ofThisProcess)
+      try makeExecutable("\(bin)/docker")
       let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
       let ran = try oneGate(
         "test", "--all", "--note", "--unattended", in: folder,
@@ -686,7 +685,7 @@
       try git(["fetch", "--quiet", "origin"], in: folder)
       let bin = "\(folder)/../bin"
       try write(["jq": "#!/bin/sh\necho jq-of-the-machine\n"], in: bin)
-      try run(["chmod", "755", "\(bin)/jq"], output: .ofThisProcess, errors: .ofThisProcess)
+      try makeExecutable("\(bin)/jq")
       let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
       let environment = ProgramEnvironment.ofThisProcess(adding: ["PATH": path])
       let here = try oneGate("test", in: folder, environment: environment)

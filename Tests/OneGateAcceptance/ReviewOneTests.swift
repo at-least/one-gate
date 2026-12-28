@@ -209,6 +209,7 @@ import Testing
   @Test func pointsThatNobodyTookAreSaidOnceTheReviewIsNoted() throws {
     try withOne(.plan) { one in
       try write(["tell": "#!/bin/sh\nexit 3\n"], in: one.reviewed.home)
+      try makeExecutable("\(one.reviewed.home)/tell")
       let ran = try one.made(by: onePointFound)
       #expect(ran.ended(82), "\(ran.text)")
       #expect(try one.noted() == ["\(one.line)1"], "\(ran.text)")
@@ -424,6 +425,7 @@ import Testing
     }
     try run("its end is on origin", isNoted: true) {
       try write(["tell": "#!/bin/sh\nkill -TERM $PPID; sleep 900\n"], in: $0.home)
+      try makeExecutable("\($0.home)/tell")
     }
   }
 
