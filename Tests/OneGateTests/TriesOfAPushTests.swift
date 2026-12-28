@@ -826,6 +826,15 @@ func aFileOfAKeptReviewPastItsBoundIsRefusedUnread(path: String) throws {
   }
 }
 
+/// A size of which no file system of a test holds a file is past the bound as any other is, and is not added to end the program.
+@Test func aSizeIsComparedWithWhatIsLeftBeforeItIsAdded() {
+  #expect(sum(of: 3, and: 7, atMost: 10) == 10)
+  #expect(sum(of: 3, and: 8, atMost: 10) == nil)
+  #expect(sum(of: 10, and: 0, atMost: 10) == 10)
+  #expect(sum(of: 1, and: .max, atMost: 10) == nil)
+  #expect(sum(of: 1, and: .max, atMost: .max) == nil)
+}
+
 /// Findings of which each is as large as one may be are refused by their sizes together, at the first that is past what all may
 /// hold, and none of them is read.
 @Test func theFindingsOfAKeptReviewPastTheirBoundTogetherAreRefusedUnread() throws {

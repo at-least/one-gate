@@ -33,6 +33,12 @@ private let bytesOfKeptFindingsBound = 64 << 20
 /// write six bytes for one, and the ids, the lines and the message beside them.
 private let bytesOfAManifestBound = 16 << 20
 
+/// `sum` and `size` together, nil where that is more than `bound`, which `sum` is not. The size is compared with what is left of
+/// the bound, as one of nearly the largest Int, added first, would end the program.
+func sum(of sum: Int, and size: Int, atMost bound: Int) -> Int? {
+  size <= bound - sum ? sum + size : nil
+}
+
 /// What a review has to write on origin, kept on this machine until origin has it, so that one whose pushes did not get
 /// through is sent by `one-gate review send` and not made anew. It is a folder beside the reviews' answers, written whole and
 /// then named.
@@ -208,12 +214,13 @@ struct KeptReview {
       guard parts.count > 2, manifest.findings.contains(id),
         parts.allSatisfy({ !["", ".", ".."].contains($0) && $0.lowercased() != ".git" })
       else { throw wrong("\(proof) is no path of a proof of one of its findings") }
-      ofProofs[id, default: 0] += try sizeOfAFile(proof, called: wrong)
-      guard ofProofs[id, default: 0] <= proofsBound else {
+      let size = try sizeOfAFile(proof, called: wrong)
+      guard let withThis = sum(of: ofProofs[id, default: 0], and: size, atMost: proofsBound) else {
         throw wrong(
           "with \(folder)/\(findingsName)/\(proof) the proofs of \(id) hold more than the \(proofsBound) bytes that a "
             + "point's may")
       }
+      ofProofs[id] = withThis
     }
     var ofFindings = 0
     for id in manifest.findings {
@@ -223,12 +230,12 @@ struct KeptReview {
         throw wrong(
           "\(file) holds more than the \(bytesOfAKeptFindingBound) bytes that a finding may")
       }
-      ofFindings += size
-      guard ofFindings <= bytesOfKeptFindingsBound else {
+      guard let withThis = sum(of: ofFindings, and: size, atMost: bytesOfKeptFindingsBound) else {
         throw wrong(
           "with \(file) its findings hold more than the \(bytesOfKeptFindingsBound) bytes that all of a review may"
         )
       }
+      ofFindings = withThis
     }
     // each is read once the sizes of all are known, one at a time
     try refuseTheFindings(called: wrong)
