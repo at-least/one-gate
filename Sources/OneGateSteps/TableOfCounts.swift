@@ -62,13 +62,15 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "572e0a78fe5d58f6dc79129e85e75a1a4f8cea6052113c6a30ff5fd7d91c4595"
+package let hashOfWhatRunsAStep = "c2d5e2df1bb929e34ac615f2f187fba7e4d92d87fdf057dd7c93a9ec8a09433d"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "572e0a78: "
+  "c2d5e2df: "
+  + "the function that takes the SHA-256 of what \"leaves-unchanged\" names is called by that name, so no step is run "
+  + "otherwise; and since the hash before that, "
   + "a wait for a lock may be given an end, which no step's wait is given, so each waits as before; and since the hash "
   + "before that, "
   + "a function of the reader of JSON has a name that says it moves, and no step runs otherwise; and since the hash "

@@ -755,7 +755,8 @@ func aProgramThatPrintsOnIsEndedAtItsBound(silence: String) throws {
   }
 }
 
-/// The digests are taken by a program that is given the files by their paths, more of them than one program's words hold.
+/// The SHA-256 of each file is taken by a program that is given the files by their paths, more of them than one program's
+/// words hold.
 @Test func aFileOfAFolderThatIsToBeLeftUnchangedIsFoundAmongMoreThanOneProgramIsGiven() throws {
   let names = (1000..<2000).map { "made/\(String(repeating: "n", count: 200))\($0)" }
   let file = described(

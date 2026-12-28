@@ -837,7 +837,7 @@ private final class DescribedRun {
     let root = running.root
     let words = (entry.under + given).map(running.filled)
     let before = try entry.leavesUnchanged.map {
-      (path: $0, held: try digests(of: "\(root)/\($0)"))
+      (path: $0, held: try sha256OfEachFile(at: "\(root)/\($0)"))
     }
     let (end, output) = try attemptInOneLog(
       words, in: entry.folder.map { "\(root)/\($0)" } ?? root,
@@ -856,8 +856,9 @@ private final class DescribedRun {
         "\(named(words)) left no \(gone.joined(separator: " ")), which \"\(DescriptionKey.leavesUnchanged.rawValue)\" says it "
           + "writes: \(entry.fix)")
     }
-    let changed = try before.filter { try digests(of: "\(root)/\($0.path)") != $0.held }.map(
-      \.path)
+    let changed = try before.filter { path, held in
+      try sha256OfEachFile(at: "\(root)/\(path)") != held
+    }.map(\.path)
     guard changed.isEmpty else {
       let files = changed.joined(separator: " ")
       let keep =
@@ -914,9 +915,9 @@ private func withWhys(_ whys: [String], _ work: () throws -> Void) throws {
   }
 }
 
-/// The digest of what the file holds, or of each file of the folder by its path, as a file is of any length; nothing
-/// where none is there, so that one made is a change.
-private func digests(of path: String) throws -> [String: String] {
+/// The SHA-256 of the file, or of each file of the folder by its path, as a file is of any length; nothing where none is
+/// there, so that one made is a change.
+private func sha256OfEachFile(at path: String) throws -> [String: String] {
   guard FileManager.default.fileExists(atPath: path) else { return [:] }
   guard isFolder(path) else { return ["": try sha256(of: path)] }
   let files = try pathsBelow(folder: path).filter { !isFolder("\(path)/\($0)") }
