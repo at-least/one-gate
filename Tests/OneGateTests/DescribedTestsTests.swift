@@ -611,7 +611,7 @@ private func read(_ entry: String, systems: String = #"["linux", "macOS"]"#) thr
             version: "17",
             chosenBy: DescribedChoice(
               file: "sdk/build.gradle", holds: "JvmTarget.JVM_17", line: 2)),
-          plant: plant)))
+          plant: plant, setOfThePlant: 0)))
 }
 
 @Test(arguments: [

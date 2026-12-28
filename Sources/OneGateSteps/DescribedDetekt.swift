@@ -74,16 +74,17 @@ struct DescribedJvmTarget: Equatable, Sendable {
 
 /// What a `detekt` reads: each set of sources in a run of its own, as the build compiles it, by detekt's program.
 package struct DescribedDetekt: Equatable, Sendable {
-  var sourceSets: [[String]] = []
-  var jars: [DescribedJar] = []
+  let sourceSets: [[String]]
+  let jars: [DescribedJar]
   var androidPlatform: DescribedAndroidPlatform?
-  let jvmTarget: DescribedJvmTarget?
+  let jvmTarget: DescribedJvmTarget
   let plant: DescribedPlant
+  /// The place in `sourceSets` of the first that holds the plant's folder.
+  let setOfThePlant: Int
 
   /// `folder` is the run's own: the set that takes the plant is read in a copy there, so that a run that ends early
   /// leaves none among the sources.
   func refuseFindings(in root: String, folder: String) throws {
-    guard let jvmTarget else { throw Refused("no JVM target is named") }
     try jvmTarget.chosenBy.refuseAnother(
       than: "the JVM target \(jvmTarget.version)",
       fix:
@@ -92,12 +93,7 @@ package struct DescribedDetekt: Equatable, Sendable {
     let classpath = try self.classpath(in: root)
     let jdk = URL(fileURLWithPath: try programOnPath("java")).resolvingSymlinksInPath()
       .deletingLastPathComponent().deletingLastPathComponent().path
-    guard
-      let planted = sourceSets.firstIndex(where: { set in
-        set.contains { isInside(plant.folder, folder: $0) }
-      })
-    else { throw Refused("no source set holds the plant's folder") }
-    for (index, set) in sourceSets.enumerated() where index != planted {
+    for (index, set) in sourceSets.enumerated() where index != setOfThePlant {
       try refuseWhatDetektReports(
         reading: set.map { "\(root)/\($0)" }.joined(separator: ":"), classpath: classpath,
         jdkHome: jdk, jvmTarget: jvmTarget.version)
@@ -108,7 +104,7 @@ package struct DescribedDetekt: Equatable, Sendable {
     let copy = "\(folder)/detekt-\(UUID().uuidString)"
     do {
       try refuseFindings(
-        of: sourceSets[planted], plant: plant, in: root, copiedTo: copy, words: words)
+        of: sourceSets[setOfThePlant], plant: plant, in: root, copiedTo: copy, words: words)
     } catch let refused as Refused {
       // a finding is named where it is mended
       throw Refused("\(refused)".replacing("\(copy)/", with: ""), end: refused.end)

@@ -318,15 +318,20 @@ extension DescriptionReader {
       }
     }
     guard let plant = plant(of: own) else { return nil }
-    if !sourceSets.contains(where: { $0.contains { isInside(plant.folder, folder: $0) } }) {
+    let setOfThePlant = sourceSets.firstIndex { set in
+      set.contains { isInside(plant.folder, folder: $0) }
+    }
+    guard let setOfThePlant else {
       refuse(
         own.line(of: .plant),
         "\(own.what) plants in \"\(plant.folder)\", which stands in none of its \"source-sets\", so no run would read it: name "
           + "a folder in one of \(quoted(sourceSets.flatMap(\.self)))")
+      return nil
     }
+    guard let jvmTarget else { return nil }
     return DescribedDetekt(
       sourceSets: sourceSets, jars: jars, androidPlatform: androidPlatform, jvmTarget: jvmTarget,
-      plant: plant)
+      plant: plant, setOfThePlant: setOfThePlant)
   }
 
   private mutating func refuseASetDetektCannotRead(_ set: [String], of own: Fields) {
@@ -387,7 +392,7 @@ extension DescriptionReader {
         builtFrom(gradle: detekt.project) + [detekt.plant.folder]
       case .detekt(let detekt):
         detekt.sourceSets.flatMap(\.self) + detekt.jars.map(\.chosenBy.file)
-          + [detekt.androidPlatform?.chosenBy.file, detekt.jvmTarget?.chosenBy.file].compactMap(
+          + [detekt.androidPlatform?.chosenBy.file, detekt.jvmTarget.chosenBy.file].compactMap(
             \.self)
       }
     if case .refuseLines(let lines) = entry.kind, lines.among.contains(DescribedLines.everywhere) {

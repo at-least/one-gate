@@ -62,13 +62,16 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "c2d5e2df1bb929e34ac615f2f187fba7e4d92d87fdf057dd7c93a9ec8a09433d"
+package let hashOfWhatRunsAStep = "7104ed6abb06d78807f9a1fabf8701be1a3cd600aabcbcdb8721d818a55b4e31"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "c2d5e2df: "
+  "7104ed6a: "
+  + "a \"detekt\" is made of its source sets, its jars, its JVM target and the place of the set that takes the plant, "
+  + "as the reader of one-gate.json asks for each and refuses an entry without it, so no file is read or refused "
+  + "otherwise; and since the hash before that, "
   + "the function that takes the SHA-256 of what \"leaves-unchanged\" names is called by that name, so no step is run "
   + "otherwise; and since the hash before that, "
   + "a wait for a lock may be given an end, which no step's wait is given, so each waits as before; and since the hash "
