@@ -392,6 +392,18 @@ func theRefusalOfACommandAloneGivesLinesThatPass(gate: String, command: String?)
   "onegate test on this commit's tip", "`one-gate test` runs on the tip",
   // a command in backticks is no output quoted
   "`swift build`, then the gate on the tip",
+  // the words of an end, said of no run that ended
+  "one-gate test will run on the tip to verify the files meet the standard",
+  "make test will run on the tip once the changes meet the requirement",
+  "the gate on the tip, once both branches meet",
+  "this commit changed no files; one-gate test runs on the tip",
+  "this commit changed no file; one-gate test runs on the tip",
+  "files changed during this run; one-gate test runs on the tip",
+  "the message ends with Gate: and Untested:; the whole gate runs on the tip",
+  "one-gate standard, to see that the files meet the standard; the gate on the tip",
+  "one-gate standard runs on the tip: the files meet the standard",
+  "one-gate format; this commit changed no file; the gate on the tip",
+  "one-gate standard; one-gate format: the files meet the standard; the gate on the tip",
 ])
 func aGateThatNamesOnlyARunToComeIsNoTrailer(gate: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: none"]) { folder in
@@ -427,6 +439,9 @@ func aGateThatNamesOnlyARunToComeIsNoTrailer(gate: String) throws {
   "the run printed “Compiling”; the gate on the tip",
   "one-gate format changed no file; the whole gate is left to the run that lands the branch",
   "one-gate standard: the files meet the standard; the gate on the tip",
+  "one-gate standard (the files meet the standard); the gate on the tip",
+  "`.build/program/debug/one-gate standard`: the files meet the standard; the gate on the tip",
+  "one-gate format changed no file; the gate on the tip",
   "none", "none (one-gate test runs on the last commit of this series)",
   "`none`: the whole gate follows",
 ])
@@ -445,7 +460,7 @@ private let runsAGateMayTell: [(words: [String], files: [String: String])] = [
 ]
 
 /// What a subcommand prints last where it passed, `one-gate format` before the line of what it did not look at, is an end
-/// in its own words, written with no quotes and no number. The words are those of a run here.
+/// in its own words, written after its command with no quotes and no number. The words are those of a run here.
 @Test(arguments: runsAGateMayTell)
 func whatASubcommandPrintsLastWhereItPassedTellsAnEnd(
   words: [String], files: [String: String]
@@ -505,7 +520,7 @@ func whatASubcommandPrintsLastWhereItPassedTellsAnEnd(
     last = text.filter { !$0.isNumber && $0 != "\"" }
   }
   let message =
-    "Title\n\nGate: \(last); the whole gate is left to the run that lands the branch\n"
+    "Title\n\nGate: one-gate \(words.joined(separator: " ")): \(last); the whole gate is left to the run that lands the branch\n"
     + "Untested: the whole gate, which runs on the branch's tip"
   try withUnpushed([message]) { folder in
     #expect(refusal(folder) == nil, "\(last)")
@@ -600,6 +615,20 @@ func theRefusalOfATrailerWrittenBeforeItsRunSaysTheOrder(message: String, saysTh
   ("swift test --filter X: 3 passed; one-gate test fleet/unit: passed", "none", "--filter"),
   ("swift test --filter X: 3 passed; swift test --skip Y: 9 passed", "none", "--filter"),
   ("swift test --filter X: 3 passed; xcodebuild build: succeeded", "none", "--filter"),
+  // the end of another subcommand than a run of the tests
+  (
+    "swift test --filter X: 3 passed; one-gate test will run on the tip to check the files meet the standard",
+    "none", "--filter"
+  ),
+  (
+    "swift test --filter X: 3 passed; one-gate test on the tip (this commit changed no file)",
+    "none",
+    "--filter"
+  ),
+  (
+    "swift test --filter X: 3 passed; one-gate test on the tip, one-gate standard: the files meet the standard",
+    "none", "--filter"
+  ),
   ("swift test --skip Y: 9 passed", "none", "--skip"),
   ("`swift test --skip-build --skip Y`: 9 passed", "none", "--skip"),
   ("OneGateTests-test-runner --skip X: passed", "none", "--skip"),

@@ -92,13 +92,46 @@ private func isAPlaceholder(_ value: String, of trailer: String) -> Bool {
   )
 }
 
-/// Whether a text, lowercased, tells how something ended: by a word of an end, a number, or output it quotes between
-/// double quotes. A word more here lets a wrong message pass, a word less refuses a right one. What a subcommand of
-/// OneGate prints last where it passed is an end, which a test holds by a run of each.
+/// The clauses of what a `Gate:` says: each goes up to a `;` or the end of a sentence.
+private func clauses(of said: String) -> [Substring] {
+  said.split(separator: /;|\.\s/)
+}
+
+/// Whether a text, lowercased and without its backticks, tells how something ended: by one of the words of an end, or by
+/// what a subcommand of OneGate prints last where it passed.
 private func tellsAnEnd(_ said: String) -> Bool {
+  hasAWordOfAnEnd(said) || tellsTheEndOfASubcommand(said)
+}
+
+/// Whether a text, lowercased, has a word of an end, a number, or output it quotes between double quotes. A word more here
+/// lets a wrong message pass, a word less refuses a right one.
+private func hasAWordOfAnEnd(_ said: String) -> Bool {
   said.contains(
-    /\b(?:pass(?:es|ed)?|ok|exit(?:s|ed)?|fail(?:s|ed)?|refuse(?:s|d)?|clean|nothing|meets?|met|green|built|completed?|succeeded|changed (?:no files?|during this run)|ends? with gate:)(?!\w)|[0-9]|"[^"]+"|“[^”]+”/
+    /\b(?:pass(?:es|ed)?|ok|exit(?:s|ed)?|fail(?:s|ed)?|refuse(?:s|d)?|clean|nothing|meets|met|green|built|completed?|succeeded)\b|[0-9]|"[^"]+"|“[^”]+”/
       .wordBoundaryKind(.simple))
+}
+
+/// Whether a text, lowercased and without its backticks, gives a subcommand of OneGate and behind it, in the same clause,
+/// what that prints last where it passed, in words that `hasAWordOfAnEnd` does not have; a test holds by a run of each
+/// subcommand that its words are known. Said of anything else such words tell no end (`this commit changed no file`), nor
+/// where a run to come stands between the two, or a purpose (`one-gate standard, to see that the files meet the standard`).
+private func tellsTheEndOfASubcommand(_ said: String) -> Bool {
+  clauses(of: said).contains { clause in
+    clause.matches(of: /(?<program>[\w-]+)\s+(?<subcommand>standard|format|trailers)(?![\w-])/)
+      .contains { command in
+        let behind = clause[command.range.upperBound...]
+        let itsEnd =
+          switch command.subcommand {
+          case "standard": behind.firstRange(of: /\bmeet the standard(?!\w)/)
+          case "format": behind.firstRange(of: /\bchanged (?:no file|during this run)(?!\w)/)
+          default: behind.firstRange(of: /\bends? with gate:/)
+          }
+        guard programsOfAGate.contains(String(command.program)), let itsEnd else { return false }
+        let between = String(behind[..<itsEnd.lowerBound])
+        return !namesARunToCome(between)
+          && !between.contains(/\b(?:will|to)\b/.wordBoundaryKind(.simple))
+      }
+  }
 }
 
 /// Whether a text, lowercased and without its backticks, names a run as one that is to come.
@@ -130,9 +163,9 @@ private func beginsWithNone(_ said: String) -> Bool {
 private func answersNoneAndNamesARunToCome(_ value: String) -> Bool {
   let said = String(value.unicodeScalars.filter { $0 != "`" }).lowercased()
   guard beginsWithNone(said) else { return false }
-  let clauses = said.split(separator: /;|\.\s/).map(String.init)
-  let others = clauses.filter { !isOfARunToCome(clause: $0) }
-  return others.count < clauses.count && !namesAWholeRunThatEnded(others.joined(separator: ";"))
+  let all = clauses(of: said).map(String.init)
+  let others = all.filter { !isOfARunToCome(clause: $0) }
+  return others.count < all.count && !namesAWholeRunThatEnded(others.joined(separator: ";"))
 }
 
 private func isOfARunToCome(clause: String) -> Bool {
@@ -177,13 +210,13 @@ private func flagOfAPartOfTheTests(_ said: String) -> String? {
 /// step, a check nor a part, `make test`, and another program's run of its tests with no flag that leaves some out
 /// (`flagOfAPartOfTheTests`; `swift test --skip-build`, a whole package or target), of which the syntax does not tell whether it was all. A run is
 /// read from its command to the next one named or the next `;` or sentence, so what another run ended with is not its
-/// end. Where this cannot tell, the answer is yes: a right message that is refused costs more than a wrong one that
-/// passes.
+/// end, and what another subcommand of OneGate prints (`tellsTheEndOfASubcommand`) is none of it. Where this cannot tell,
+/// the answer is yes: a right message that is refused costs more than a wrong one that passes.
 private func namesAWholeRunThatEnded(_ gate: String) -> Bool {
   let command =
     /(?:^|[^\w-])(?<name>one-?gate\stest|make test|swift test|xcodebuild|go test|npm test)(?![\w-])/
   let bare = String(gate.unicodeScalars.filter { $0 != "`" })
-  for clause in bare.split(separator: /;|\.\s/) {
+  for clause in clauses(of: bare) {
     let runs = clause.matches(of: command)
     for (number, run) in runs.enumerated() {
       let next = number + 1 < runs.count ? runs[number + 1].range.lowerBound : clause.endIndex
@@ -199,7 +232,7 @@ private func namesAWholeRunThatEnded(_ gate: String) -> Bool {
       }
       // xcodebuild builds, too
       if run.name == "xcodebuild", !rest.contains(/\btest\b/) { continue }
-      if tellsAnEnd(rest.lowercased()) { return true }
+      if hasAWordOfAnEnd(rest.lowercased()) { return true }
     }
   }
   return false
