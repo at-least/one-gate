@@ -816,6 +816,19 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     Sources/OneGate/SwiftRules.swift). Only a file of a test target of a package is looked at, as SwiftPM says, so one
     that an Xcode project alone builds is passed over; a package of which SwiftPM does not tell is a finding of its
     own.
+  - `program-written-by-a-child`, which is coming, as `one-owner` is (below), in a gate whose `"systems"` name Linux: a
+    test that writes a program in its own process and runs it fails now and then with "Text file busy". Linux starts
+    no file that some process has open for writing, and a child that another test starts holds a copy of each of this
+    process's descriptors until its own program begins; a shell that looks the program up on `PATH` may even pass the
+    busy one over and run another of its name. `atomically: true` does not help, as the renamed file is the one the
+    child has open. Found, in a file of a test target or of a target that tests alone depend on, are both of these in
+    one function, its closures included: a file written by the process itself (`write(to:)`, `write(toFile:)`,
+    `createFile(atPath:)`) and, further down, the same file given a mode by which its owner may run it
+    (`setAttributes([.posixPermissions: 0o755], ofItemAtPath:)`, `chmod`, or `createFile`'s own `attributes:`). The
+    finding writes the mend: the text goes to a file beside it, and a child puts it in place (`install -m 755`). Where
+    the repository has a helper that does this, calling it is the mend. Not seen: a writing and a mode that stand in two
+    functions, a mode that is no literal, a program written over one that could be run already,
+    `open(…, O_CREAT, 0o755)`, and a folder of programs copied with their modes.
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a
     release build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
