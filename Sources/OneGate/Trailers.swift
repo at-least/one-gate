@@ -526,8 +526,9 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
       {
         off.append(
           "commit \(parts[0]): Untested: says none, which is that all ran, though Gate: names a run of a part of the tests "
-            + "(\(flag)) and no whole run that ended: write Untested: the tests that \(flag) left out, left to one-gate "
-            + "test, or name the whole run in Gate: with the line it ended with")
+            + "(\(flag)) and no whole run by its command with how it ended: write Untested: the tests that \(flag) left "
+            + "out, left to one-gate test, or name the whole run in Gate: by its command with the line it ended with "
+            + "(Gate: …; one-gate test: \"<the line it ended with>\")")
       } else if namesARunToComeAndNoWholeRunThatEnded(answered) {
         isWrittenBeforeItsRun = true
         off.append(

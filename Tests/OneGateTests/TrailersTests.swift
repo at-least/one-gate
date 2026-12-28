@@ -647,6 +647,9 @@ func theRefusalOfATrailerWrittenBeforeItsRunSaysTheOrder(message: String, saysTh
   ("swift test --filter X: 3 passed; swift test (--skip Y): 9 passed", "none", "--filter"),
   ("swift test --filter X: 3 passed; make test --step unit: passed", "none", "--filter"),
   ("swift test --filter X: 3 passed; swift test `--skip` Y: 9 passed", "none", "--filter"),
+  // an end told of the whole gate, which is not named by its command
+  ("swift test --filter X: 3 passed; the whole gate: exit 0", "none", "--filter"),
+  ("swift test --filter X: 3 passed; the full suite passed", "none", "--filter"),
 ])
 func aRunOfAPartBesideUntestedNoneIsRefused(gate: String, untested: String, flag: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
@@ -656,8 +659,9 @@ func aRunOfAPartBesideUntestedNoneIsRefused(gate: String, untested: String, flag
       #expect(
         line
           == "commit \(short) Title: Untested: says none, which is that all ran, though Gate: names a run of a part of "
-          + "the tests (\(flag)) and no whole run that ended: write Untested: the tests that \(flag) left out, left to "
-          + "one-gate test, or name the whole run in Gate: with the line it ended with")
+          + "the tests (\(flag)) and no whole run by its command with how it ended: write Untested: the tests that \(flag) "
+          + "left out, left to one-gate test, or name the whole run in Gate: by its command with the line it ended with "
+          + "(Gate: …; one-gate test: \"<the line it ended with>\")")
     }
   }
 }
