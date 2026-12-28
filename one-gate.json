@@ -45,7 +45,7 @@
         },
         {
           "check": "a-programs-output-is-read-apart-from-its-errors-in-one-place",
-          "why": "attempt starts a program, reads what it printed and tells of a file it cannot read: the same written out by hand is a second place for each. It does not see: the two files under other names than output and errors, or named over two lines",
+          "why": "attempt starts a program, reads what it printed and tells of a file it cannot read: the same written out by hand is a second place for each. It does not see: the two files under other names than output and errors, or named over two lines; and all of Sources/OneGateSteps, where attempt itself stands and other places name them so by right. One there that passes on what is printed while the program runs, as attempt cannot, names its files for what they hold",
           "refuse-lines": {
             "pattern": "output: \\.file\\(output\\), errors: \\.file\\(errors\\)",
             "among": ["Sources/OneGate"]

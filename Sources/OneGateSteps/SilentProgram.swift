@@ -114,24 +114,24 @@ func endOfWatched(
   clock: ClockOfBounds
 ) throws -> End {
   try inFolder { folder in
-    let output = "\(folder)/output"
+    let printedToOutput = "\(folder)/printed-to-standard-output"
     // one file where both streams are one here, by which their lines keep their order
     let areOne = isOneFile(STDOUT_FILENO, STDERR_FILENO)
-    let errors = areOne ? output : "\(folder)/errors"
+    let printedToErrors = areOne ? printedToOutput : "\(folder)/printed-to-standard-error"
     var toTheLine = SilenceToldToThoseThatWait(under: turn, at: clock())
     defer { toTheLine.end() }
     var program = try Running(
-      words, environment: .ofThisProcess(adding: environment), output: .file(output),
-      errors: .file(errors))
+      words, environment: .ofThisProcess(adding: environment), output: .file(printedToOutput),
+      errors: .file(printedToErrors))
     var streams = [
       try PassedOnAsItGrows(
-        output, of: named(words), to: STDOUT_FILENO,
+        printedToOutput, of: named(words), to: STDOUT_FILENO,
         named: areOne ? "standard output and standard error" : "standard output")
     ]
     if !areOne {
       streams.append(
         try PassedOnAsItGrows(
-          errors, of: named(words), to: STDERR_FILENO, named: "standard error"))
+          printedToErrors, of: named(words), to: STDERR_FILENO, named: "standard error"))
     }
     defer { for stream in streams { try? stream.file.close() } }
     func passOn() throws -> Bool {

@@ -62,13 +62,15 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "60f18617a51e38dda339d11ae371579031282e36bcd0cc9e7782e057a1003415"
+package let hashOfWhatRunsAStep = "91a6adfc36132a917132844230d57bc7bbadf997953538c721a6dcfecf8d8cde"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "60f18617: "
+  "91a6adfc: "
+  + "the files that hold what a program of one-gate simulator prints have other names within their own folder, which "
+  + "no one is told, so nothing is judged otherwise; and since the hash before that, "
   + "the silence of a program goes by one word in the code, and no caller gives a bound to a program of one-gate "
   + "simulator, which goes by the one it had, so nothing is judged otherwise; and since the hash before that, "
   + "the refusal of an output of one-gate simulator that cannot be passed on names the program and the stream, where "
