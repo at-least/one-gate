@@ -256,6 +256,38 @@ private func onTheStandIn(
   }
 }
 
+#if os(Linux)
+  /// The disk that holds the stream has room again by the command's next line, so that the refusal is read. macOS has no
+  /// /dev/full, to which a write ends as on a full disk.
+  @Test(arguments: [
+    ("standard output", "1", "echo an answer", ""),
+    ("standard error", "2", "echo a warning >&2", ""),
+    ("standard output and standard error", "1,2", "echo an answer", "2>&1"),
+  ])
+  func whatCannotBePassedOnIsToldWithItsProgramAndItsStream(
+    streams: String, full: String, program: String, asOne: String
+  ) throws {
+    try besideTheStandIn { folder, state in
+      let (end, output, errors) = try attempt(
+        [
+          "sh", "-c", "exec \"$@\" \(asOne)", "sh", try besideTheTests("interrupted-gate"),
+          "simulator-with-a-disk-full-for-a-while", "\(state)/holds", full, "sh", "-c", program,
+          "{udid}",
+        ], in: folder, environment: .ofThisProcess(adding: environment(of: state)),
+        stoppingAfter: .seconds(secondsUntilATestGivesUp))
+      let text = output + errors
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("what sh -c \(program) id-"), "\(text)")
+      #expect(
+        text.contains(
+          " printed on its \(streams) could not be written to this command's \(streams): No space "
+            + "left on device: mend what holds this command's \(streams) (df says whether its disk is full)"
+        ),
+        "\(text)")
+    }
+  }
+#endif
+
 /// Those in the line read the holder's file: it says from when on the program has printed nothing, of a later line too, and
 /// no more once it has ended, while the simulator is deleted and the turn still held; for the command and for a step on a
 /// simulator alike, with no bound of silence of its own. A minute goes by on the clock of the bounds once the program has

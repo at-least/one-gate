@@ -69,12 +69,15 @@ struct SilenceToldToThoseThatWait {
 /// A file that a program writes, passed on as it grows to a stream of this process's, in pieces.
 private struct PassedOnAsItGrows {
   let file: FileHandle
-  let stream: Int32
+  private let program: String
+  private let stream: Int32
+  /// As a person is told it: standard output, standard error, or both where they are one file.
+  private let streamsName: String
   private var passed: UInt64 = 0
 
-  init(_ path: String, to stream: Int32) throws {
+  init(_ path: String, of program: String, to stream: Int32, named streamsName: String) throws {
     file = try fileHandle(toRead: path)
-    self.stream = stream
+    (self.program, self.stream, self.streamsName) = (program, stream, streamsName)
   }
 
   /// Whether it had grown.
@@ -85,8 +88,9 @@ private struct PassedOnAsItGrows {
       // a reader that is gone ends the run by its SIGPIPE
       if let error = errorOfWriting(Array(piece), to: stream), error != EPIPE {
         throw Refused(
-          "what the program printed could not be written on: \(systemsWords(of: error)): mend what "
-            + "holds this command's output (df says whether its disk is full) and run it again")
+          "what \(program) printed on its \(streamsName) could not be written to this command's \(streamsName): "
+            + "\(systemsWords(of: error)): mend what holds this command's \(streamsName) (df says whether its disk is "
+            + "full) and run the command again")
       }
       passed += UInt64(piece.count)
     }
@@ -111,14 +115,23 @@ func endOfWatched(
   try inFolder { folder in
     let output = "\(folder)/output"
     // one file where both streams are one here, by which their lines keep their order
-    let errors = isOneFile(STDOUT_FILENO, STDERR_FILENO) ? output : "\(folder)/errors"
+    let areOne = isOneFile(STDOUT_FILENO, STDERR_FILENO)
+    let errors = areOne ? output : "\(folder)/errors"
     var toTheLine = SilenceToldToThoseThatWait(under: turn, at: clock())
     defer { toTheLine.end() }
     var program = try Running(
       words, environment: .ofThisProcess(adding: environment), output: .file(output),
       errors: .file(errors))
-    var streams = [try PassedOnAsItGrows(output, to: STDOUT_FILENO)]
-    if errors != output { streams.append(try PassedOnAsItGrows(errors, to: STDERR_FILENO)) }
+    var streams = [
+      try PassedOnAsItGrows(
+        output, of: named(words), to: STDOUT_FILENO,
+        named: areOne ? "standard output and standard error" : "standard output")
+    ]
+    if !areOne {
+      streams.append(
+        try PassedOnAsItGrows(
+          errors, of: named(words), to: STDERR_FILENO, named: "standard error"))
+    }
     defer { for stream in streams { try? stream.file.close() } }
     func passOn() throws -> Bool {
       var grew = false

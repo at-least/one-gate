@@ -280,9 +280,10 @@ if place == "simulator" {
     })
 }
 /// `one-gate simulator` for the words of `program`, its simulator held in the folder `holds` and its bounds by `clock`.
-func runOnTheStandIn(_ program: ArraySlice<String>, heldIn holds: String, clock: ClockOfBounds)
-  -> Never
-{
+func runOnTheStandIn(
+  _ program: ArraySlice<String>, heldIn holds: String, clock: ClockOfBounds,
+  say: (Line) -> Void = say
+) -> Never {
   exit(
     exitOnError {
       try runOnASimulator(
@@ -315,6 +316,23 @@ if place == "simulator-a-minute-later" {
   let words = Array(CommandLine.arguments.dropFirst(2))
   runOnTheStandIn(
     words.dropFirst(2), heldIn: words[0], clock: clock(until: [words[1]], standsStillAgain: true))
+}
+if place == "simulator-with-a-disk-full-for-a-while" {
+  // as "simulator", with descriptors of this process before the program, as "1,2": they are of /dev/full from the first
+  // asking for the clock of the bounds, which is before the program starts, and of what they were again by the next line said
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  let streams = words[1].split(separator: ",").compactMap { Int32($0) }
+  let before = streams.map { fcntl($0, F_DUPFD_CLOEXEC, 100) }
+  runOnTheStandIn(words.dropFirst(2), heldIn: words[0]) {
+    let full = unsafe open("/dev/full", O_WRONLY | O_CLOEXEC)
+    guard full >= 0 else { exit(3) }
+    for stream in streams { dup2(full, stream) }
+    close(full)
+    return .now
+  } say: { line in
+    for (stream, before) in zip(streams, before) { dup2(before, stream) }
+    say(line)
+  }
 }
 if place == "two-simulators-of-one-turn" {
   // the second's work fails; says whether the turn is held once the first is deleted
