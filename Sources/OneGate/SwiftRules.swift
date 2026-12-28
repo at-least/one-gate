@@ -338,10 +338,13 @@ private final class SwiftRules: SyntaxVisitor {
       tests || isInATestsFolder && !isMain && !Self.holdsAnEntry(tree)
       || targetOfTestsAlone != nil
     find(.programWrittenByAChild) {
-      isOfTests || isOfATestTarget
-        // the body of an exit test runs in a process of its own, in which no other test starts a child
+      (isOfTests || isOfATestTarget)
+        // the fault is Linux's, and the body of an exit test runs in a process of its own, in which no other test
+        // starts a child
+        && !Self.importsAModuleOfApplesAlone(tree)
         ? programsWrittenInTheProcess(
-          in: tree, converter: converter, meetsNoChild: { self.isInAnExitTest($0) }) : []
+          in: tree, converter: converter,
+          meetsNoChild: { self.isInAnExitTest($0) || Self.isLeftOut($0, on: "Linux") }) : []
     }
     find(.noAssert) {
       isATest
@@ -790,14 +793,27 @@ private final class SwiftRules: SyntaxVisitor {
   /// unsafe. False only where, on every one of them, an `#if` around it surely leaves it out by what `value(of:on:)`
   /// reads, or an earlier clause of its `#if` is surely taken.
   private static func mayBeBuiltByAnAppleSDK(_ node: some SyntaxProtocol) -> Bool {
-    appleSystems.contains { system in
-      var ancestor = node.parent
-      while let current = ancestor {
-        ancestor = current.parent
-        guard let clause = current.as(IfConfigClauseSyntax.self) else { continue }
-        if leavesOut(clause, on: system) { return false }
+    appleSystems.contains { !isLeftOut(node, on: $0) }
+  }
+
+  /// Whether an `#if` around the node surely leaves it out where `system` is the target.
+  private static func isLeftOut(_ node: some SyntaxProtocol, on system: String) -> Bool {
+    var above = node.parent
+    while let here = above {
+      if let clause = here.as(IfConfigClauseSyntax.self), leavesOut(clause, on: system) {
+        return true
       }
-      return true
+      above = here.parent
+    }
+    return false
+  }
+
+  /// Whether the file imports, outside every `#if`, a module that Linux has none of, so that Linux compiles no such file.
+  private static func importsAModuleOfApplesAlone(_ tree: SourceFileSyntax) -> Bool {
+    tree.statements.contains {
+      $0.item.as(ImportDeclSyntax.self)?.path.first?.name.identifier.map {
+        modulesOfApplesAlone.contains($0.name)
+      } == true
     }
   }
 

@@ -192,6 +192,24 @@ private let aTest = "Tests/ATests/a.swift"
     "try data.write(toFile: other)\nchmod(other, 0o700)",
     aTest
   ),
+  // what Linux does not compile, as the fault is Linux's
+  (
+    "#if os(macOS)\ntry data.write(to: program)\n\(mode) program.path)\n#endif",
+    "#if os(Linux)\ntry data.write(to: program)\n\(mode) program.path)\n#endif",
+    aTest
+  ),
+  (
+    "#if canImport(AppKit)\ntry data.write(to: program)\n\(mode) program.path)\n#endif",
+    "#if os(macOS)\n#else\ntry data.write(to: program)\n\(mode) program.path)\n#endif",
+    aTest
+  ),
+  // a module of Apple's alone, imported outside every #if, is in no file that Linux compiles
+  (
+    "try data.write(to: program)\n\(mode) program.path)\n}\nimport AppKit\nfunc g() {",
+    "try data.write(to: program)\n\(mode) program.path)\n}\n"
+      + "#if canImport(AppKit)\nimport AppKit\n#endif\nfunc g() {",
+    aTest
+  ),
 ])
 func whatIsNoProgramWrittenByTheTestsProcessStands(
   stands: String, isFound: String, standsIn: String
