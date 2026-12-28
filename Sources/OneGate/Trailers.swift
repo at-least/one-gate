@@ -109,11 +109,54 @@ private func namesARunToCome(_ said: String) -> Bool {
 }
 
 /// Whether a `Gate:` names a run to come and tells of nothing how it ended, as it was written before the run whose end
-/// it is to tell. One that begins with `none` answers that no run ended, and may name what is to come.
+/// it is to tell. One that begins with `none` answers that no run ended, and may name what is to come where `Untested:`
+/// does too (`answersNoneAndNamesARunToCome`).
 private func namesOnlyARunToCome(_ value: String) -> Bool {
   let said = String(value.unicodeScalars.filter { $0 != "`" }).lowercased()
-  if said.prefixMatch(of: /[\s*_(]*none\b/.wordBoundaryKind(.simple)) != nil { return false }
-  return namesARunToCome(said) && !tellsAnEnd(said)
+  return !beginsWithNone(said) && namesARunToCome(said) && !tellsAnEnd(said)
+}
+
+/// Whether a `Gate:`, lowercased and without its backticks, answers that no run ended.
+private func beginsWithNone(_ said: String) -> Bool {
+  said.prefixMatch(of: /[\s*_(]*none\b/.wordBoundaryKind(.simple)) != nil
+}
+
+/// Whether a `Gate:` that begins with `none` names a run to come, and no whole run that ended, so that `Untested: none`
+/// beside it is wrong. What `namesARunToCome` finds is not enough here, as that is read where nothing tells an end: a
+/// clause (up to a `;` or the end of a sentence) that tells of a run which is over names none to come by its place alone
+/// (`the checks ran on the branch's tip`), nor does one that names no run (`its code is in the next commit`), nor one of
+/// what a gate does by habit (`make test runs on the Mac alone`). Where the words do not tell, the answer is no: a right
+/// message that is refused costs more than a wrong one that passes.
+private func answersNoneAndNamesARunToCome(_ value: String) -> Bool {
+  let said = String(value.unicodeScalars.filter { $0 != "`" }).lowercased()
+  guard beginsWithNone(said) else { return false }
+  let clauses = said.split(separator: /;|\.\s/).map(String.init)
+  let others = clauses.filter { !isOfARunToCome(clause: $0) }
+  return others.count < clauses.count && !namesAWholeRunThatEnded(others.joined(separator: ";"))
+}
+
+private func isOfARunToCome(clause: String) -> Bool {
+  let aRun =
+    /\b(?:gates?|suites?|tests?|checks?|builds?|make|runs?)\b/.wordBoundaryKind(.simple)
+  let isOver =
+    /\b(?:ran|pass(?:es|ed)|succeeded|failed|ended|exited|green|(?:was|were|been|has|have) run)\b/
+    .wordBoundaryKind(.simple)
+  let willRun =
+    /\b(?:follows|to follow|run next|will run|(?:is|are|still) to (?:run|come)|left to (?:the|a|one-?gate|make))\b/
+    .wordBoundaryKind(.simple)
+  let runsThere =
+    /\bruns (?:on|at) (?:[\w'’-]+ ){0,4}?(?:tip|commit|merge|series|branch|stack)\b/
+    .wordBoundaryKind(.simple)
+  let there =
+    /\b(?:on|at) (?:[\w'’-]+ ){0,3}?(?:tip|(?:next|last) (?:commit|merge))\b/
+    .wordBoundaryKind(.simple)
+  // the whole gate, which is to follow
+  let parts = clause.replacing(", which ", with: " which ").split(separator: ",")
+  return parts.contains { part in
+    if part.contains(there), part.contains(aRun), !clause.contains(isOver) { return true }
+    if part.contains(isOver) { return false }
+    return part.contains(runsThere) || part.contains(willRun) && part.contains(aRun)
+  }
 }
 
 /// The flag by which a text names a run that leaves tests out, as it was written, or nil: swift test's `--filter` and
@@ -277,6 +320,15 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
         "commit \(parts[0]): Untested: says none, which is that all ran, though Gate: names a run of a part of the tests "
           + "(\(flag)) and no whole run that ended: write Untested: the tests that \(flag) left out, left to one-gate "
           + "test, or name the whole run in Gate: with the line it ended with")
+    }
+    if saysAllRan {
+      for (key, value) in trailers where key == "Gate" && answersNoneAndNamesARunToCome(value) {
+        isWrittenBeforeItsRun = true
+        off.append(
+          "commit \(parts[0]): Untested: says none, which is that nothing is left to run, though Gate: says \(value), "
+            + "which names a run still to come: write Untested: one-gate test, which is still to run"
+        )
+      }
     }
     if !missing.isEmpty {
       isWrittenBeforeItsRun = true
