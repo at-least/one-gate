@@ -516,14 +516,15 @@ func changeFindings(
   }
 }
 
-/// `most`, or the time that is left until `end`, where one is given and that is less; refused where none is left.
-private func timeLeft(until end: ContinuousClock.Instant?, atMost most: Duration = programTimeBound)
+/// `most`, or the time that is left until `end`, where one is given and that is less: the bound of a git, refused where none
+/// is left to start it in.
+func timeLeft(until end: ContinuousClock.Instant?, atMost most: Duration = programTimeBound)
   throws -> Duration
 {
   guard let end else { return most }
   let left = end - .now
   guard left > .zero else {
-    throw Refused("the time that this change of the findings has was over")
+    throw Refused("the time for it was over before git was started")
   }
   return min(left, most)
 }
