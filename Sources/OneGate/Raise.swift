@@ -393,6 +393,14 @@ extension FindingsClone {
     return finding
   }
 
+  /// The id of the point by which `raiser` raised the point `id` again, nil where it did not: by the point that names it, as an
+  /// answer that its project had closed takes no mark of it.
+  func raisedAgain(_ id: String, by raiser: String) throws -> String? {
+    try of(idOfAFinding(id).repository, named: kindOfFeedback).first { other in
+      other["again"] == id && other.raisers.contains { $0.name == raiser }
+    }?.id
+  }
+
   /// The closed point `id`, which `raiser` raises again, and the answer to it that is open in the raiser's list, nil where it closed
   /// that itself or an older OneGate wrote none.
   fileprivate func toRaiseAgain(_ id: String, by raiser: String) throws -> (
@@ -408,12 +416,8 @@ extension FindingsClone {
         "nothing raised: \(id) is open still, so nothing was answered to it yet: wait for the answer, which comes into the "
           + "list of \(raiser)")
     }
-    // by the point that names it, as an answer that its project had closed takes no mark of it
-    let again = try of(idOfAFinding(id).repository, named: kindOfFeedback).first { other in
-      other["again"] == id && other.raisers.contains { $0.name == raiser }
-    }
-    if let again {
-      throw Refused("nothing raised: \(id) was \(raisedAgainOutcome)\(again.id) already: \(new)")
+    if let again = try raisedAgain(id, by: raiser) {
+      throw Refused("nothing raised: \(id) was \(raisedAgainOutcome)\(again) already: \(new)")
     }
     let answer = try answerGiven(to: id, of: raiser)
     return (point, answer?.isOpen == true ? answer : nil)

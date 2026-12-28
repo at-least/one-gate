@@ -20,31 +20,42 @@ package struct Finding: Equatable, Sendable {
   private(set) var text: String
 
   package init?(id: String, file: String) {
-    let lines = file.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-    guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else {
-      return nil
-    }
+    // by the bytes, as a split or a comparison of texts takes the square of the length of a run of combining marks; a CR
+    // before an LF makes one character with it, which ends no line
+    var before: UInt8?
+    let lines = file.utf8.split(omittingEmptySubsequences: false) { byte in
+      defer { before = byte }
+      return byte == UInt8(ascii: "\n") && before != UInt8(ascii: "\r")
+    }.map { String(Substring($0)) }
+    func isTheFence(_ line: String) -> Bool { line.utf8.elementsEqual("---".utf8) }
+    guard lines.first.map(isTheFence) == true,
+      let end = lines.dropFirst().firstIndex(where: isTheFence)
+    else { return nil }
     let after = lines[(end + 1)...].drop { $0.isEmpty }
-    guard let title = after.first, title.hasPrefix("# ") else { return nil }
+    guard let title = after.first, title.utf8.starts(with: "# ".utf8) else { return nil }
     var text = Array(after.dropFirst())
     while text.last?.isEmpty == true { text.removeLast() }
     self.id = id
-    self.title = String(title.dropFirst(2))
+    self.title = String(Substring(title.utf8.dropFirst(2)))
     self.header = Array(lines[1..<end])
     self.text = text.joined(separator: "\n")
     guard self["state"] != nil else { return nil }
   }
 
+  /// The value of the first line of the header that has the field, found by the bytes, as `init` says.
   package subscript(_ field: String) -> String? {
     header.lazy.compactMap { line -> String? in
-      guard line.hasPrefix("\(field):") else { return nil }
-      return String(line.dropFirst(field.count + 1).drop { $0 == " " })
+      guard line.utf8.starts(with: "\(field):".utf8) else { return nil }
+      let value = line.utf8.dropFirst(field.utf8.count + 1).drop { $0 == UInt8(ascii: " ") }
+      return String(Substring(value))
     }.first
   }
 
   /// The value of each line of the header that has the field, in their order.
   func all(_ field: String) -> [String] {
-    header.filter { $0.hasPrefix("\(field): ") }.map { String($0.dropFirst(field.count + 2)) }
+    header.filter { $0.utf8.starts(with: "\(field): ".utf8) }.map {
+      String(Substring($0.utf8.dropFirst(field.utf8.count + 2)))
+    }
   }
 
   /// With `lines` after those of its header, and its text as `change` makes it.
@@ -55,7 +66,7 @@ package struct Finding: Equatable, Sendable {
     return added
   }
 
-  package var isOpen: Bool { self["state"] == "open" }
+  package var isOpen: Bool { self["state"]?.utf8.elementsEqual("open".utf8) == true }
 
   package var file: String {
     (["---"] + header + ["---", "# \(title)"]).joined(separator: "\n") + "\n" + text + "\n"
@@ -67,8 +78,10 @@ package struct Finding: Equatable, Sendable {
   func closed(_ closing: Closing, at time: String) -> Finding {
     var closed = self
     closed.header =
-      header.filter { !$0.hasPrefix("outcome:") && !$0.hasPrefix("closed:") }.map {
-        $0.hasPrefix("state:") ? "state: closed" : $0
+      header.filter {
+        !$0.utf8.starts(with: "outcome:".utf8) && !$0.utf8.starts(with: "closed:".utf8)
+      }.map {
+        $0.utf8.starts(with: "state:".utf8) ? "state: closed" : $0
       } + ["outcome: \(closing.outcome)", "closed: \(time)"]
     closed.text = textWithItsLastClosingDated
     closed.text += "\n\n## Closed at \(time)\n\n\(withoutKeys(closing.words(of: self["kind"])))"
@@ -516,14 +529,15 @@ func changeFindings(
   }
 }
 
-/// `most`, or the time that is left until `end`, where one is given and that is less; refused where none is left.
-private func timeLeft(until end: ContinuousClock.Instant?, atMost most: Duration = programTimeBound)
+/// `most`, or the time that is left until `end`, where one is given and that is less: the bound of a git, refused where none
+/// is left to start it in.
+func timeLeft(until end: ContinuousClock.Instant?, atMost most: Duration = programTimeBound)
   throws -> Duration
 {
   guard let end else { return most }
   let left = end - .now
   guard left > .zero else {
-    throw Refused("the time that this change of the findings has was over")
+    throw Refused("the time for it was over before git was started")
   }
   return min(left, most)
 }

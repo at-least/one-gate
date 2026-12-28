@@ -465,8 +465,12 @@ struct KeptReview {
 extension Finding {
   /// How and when a review closed this one, a failed review's, nil of any other.
   fileprivate var closingByAReview: (closing: Closing, time: String)? {
-    guard self["kind"] == "failed", let outcome = self["outcome"], outcome.hasPrefix("reviewed "),
-      let range = NamedRange(words: String(outcome.dropFirst("reviewed ".count))),
+    // by the bytes, as `refuseTheFindings` compares the kind
+    guard self["kind"]?.utf8.elementsEqual("failed".utf8) == true, let outcome = self["outcome"],
+      outcome.utf8.starts(with: "reviewed ".utf8),
+      // cut off by the bytes too: a combining mark behind the space makes one character with it
+      let range = NamedRange(
+        words: String(Substring(outcome.utf8.dropFirst("reviewed ".utf8.count)))),
       let time = self["closed"], rangeLineTime(time) != nil
     else { return nil }
     return (.reviewed(range: range.words), time)

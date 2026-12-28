@@ -39,3 +39,36 @@ func eachAddressOfALibraryHasAFolderOfItsOwn(one: String, other: String) throws 
 func anAddressIsSaidWithNoPassword(address: String, said: String) {
   #expect(withoutAPassword(address) == said)
 }
+
+/// The look for versions and a change of the findings tell in one way of an end that passed before a git began.
+@Test func anEndThatPassedBeforeAGitBeganIsToldInTheSameWords() throws {
+  let words = "the time for it was over before git was started"
+  let answer = try #require(
+    Finding(
+      id: "kite/answer-heron-1",
+      file: """
+        ---
+        state: open
+        kind: answer
+        library: heron
+        library-origin: heron.git
+        answers: heron/feedback-kite-1
+        answered: mended \(String(repeating: "1", count: 40))
+        workaround: nowhere
+        ---
+        # It hangs
+
+        """))
+  try inFolder { home in
+    let origin = "\(home)/findings.git"
+    let look = try AnswersWithTheirVersions(
+      [answer], at: origin, home: home, within: .zero, say: { _ in })
+    #expect(look.said.contains { $0.contains("heron.git: \(words) (1)") }, "\(look.said)")
+    let refused = #expect(throws: Refused.self) {
+      _ = try changeFindings(
+        at: origin, home: home, nothing: "nothing closed", until: .now, say: { _ in }
+      ) { _ in nil }
+    }
+    #expect(refused?.description == words)
+  }
+}

@@ -155,6 +155,52 @@ private func what(_ line: String) throws -> Opened.What? {
   }
 }
 
+/// A step is refused for a package outside the repository, and a traced run is not: it judges the repository's files,
+/// those that such a package takes among them. The files at the repository's root have the names of the outside
+/// packages' own.
+@Test func aTestTargetIsBuiltOfTheRepositorysFilesAloneThroughAPackageOutsideIt() throws {
+  let settings = "// swift-tools-version: 6.2\nimport PackageDescription\n"
+  try inRepository([
+    "app/Package.swift": settings + """
+      let package = Package(name: "app", dependencies: [.package(path: "../../kit")], targets: [
+        .target(name: "App", dependencies: [.product(name: "Kit", package: "kit")]),
+        .testTarget(name: "AppTests", dependencies: ["App"]),
+      ])
+      """,
+    "app/Sources/App/a.swift": "", "app/Tests/AppTests/t.swift": "",
+    "shared/Package.swift": settings + """
+      let package = Package(name: "shared", products: [.library(name: "Shared", targets: ["Shared"])],
+        targets: [.target(name: "Shared")])
+      """,
+    "shared/Sources/Shared/s.swift": "",
+    "Package.swift": "", "Sources/Kit/k.swift": "", "Tests/LoneTests/t.swift": "",
+  ]) { folder in
+    try write(
+      [
+        "kit/Package.swift": settings + """
+          let package = Package(name: "kit", products: [.library(name: "Kit", targets: ["Kit"])],
+            dependencies: [.package(path: "../repository/shared")],
+            targets: [.target(name: "Kit", dependencies: [.product(name: "Shared", package: "shared")])])
+          """,
+        "kit/Sources/Kit/k.swift": "",
+        "lone/Package.swift": settings
+          + #"let package = Package(name: "lone", targets: [.testTarget(name: "LoneTests")])"#,
+        "lone/Tests/LoneTests/t.swift": "",
+      ], in: "\(folder)/..")
+    let root = try answer(["realpath", folder])
+    let built = BuiltOf(root: root, files: try Repository(holding: folder).files())
+    let ofTheApp = try built.files(ofTests: "AppTests", inPackage: "\(root)/app")
+    #expect(
+      ofTheApp == [
+        "app/Package.swift", "app/Sources/App/a.swift", "app/Tests/AppTests/t.swift",
+        "shared/Package.swift", "shared/Sources/Shared/s.swift",
+      ])
+    #expect(try built.testTargets(ofPackage: "\(root)/../lone") == ["LoneTests"])
+    let ofTheOneOutside = try built.files(ofTests: "LoneTests", inPackage: "\(root)/../lone")
+    #expect(ofTheOneOutside.isEmpty, "\(ofTheOneOutside)")
+  }
+}
+
 /// Else one-gate reads would pass a step over a file whose change one-gate test refuses it for: a target of a package
 /// taken by a path that nothing links, a plugin, the manifest of one Swift.
 @Test func aTracedRunHoldsTheTestsToTheFilesThatTheirStepIsHeldTo() throws {

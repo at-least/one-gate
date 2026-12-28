@@ -84,9 +84,7 @@ private func versions(
   let environment = ProgramEnvironment.ofThisProcess(
     adding: askingNobody.merging(["GIT_NO_LAZY_FETCH": "1"]) { $1 })
   func asked(_ words: [String]) throws -> (end: End, output: String, errors: String) {
-    let left = end - .now
-    guard left > .zero else { throw Refused("the time for all of them was over") }
-    return try attempt(words, environment: environment, stoppingAfter: left)
+    try attempt(words, environment: environment, stoppingAfter: timeLeft(until: end))
   }
   func answered(_ words: [String]) throws -> [String] {
     let (ended, output, errors) = try asked(words)
@@ -248,10 +246,9 @@ struct AnswersWithTheirVersions {
     until end: ContinuousClock.Instant, say: (Line) -> Void
   ) throws {
     guard !written.isEmpty else { return }
-    let left = end - .now
-    guard left > .zero else { throw Refused("the look took all the time there is") }
     _ = try changeFindings(
-      at: origin, home: home, nothing: "no version written", atMost: left, until: end,
+      at: origin, home: home, nothing: "no version written", atMost: timeLeft(until: end),
+      until: end,
       clock: .endingAt(end), say: say
     ) { standing in
       // one that was closed, answered anew or given its version meanwhile is left as it is now, and the version is added to

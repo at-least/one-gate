@@ -159,9 +159,9 @@ extension FindingsClone {
   }
 
   /// What each project that raised `point` is told, as the library, whose origin is at `address`, closes it as `closing`: one that was
-  /// told of an earlier closing has that answer written anew, open again, with each closing of its own still in it. One whose
-  /// answer was closed as it raised the point again is told nothing, as the point goes on as that one. An id that is taken
-  /// here is added to `taken`.
+  /// told of an earlier closing has that answer written anew, open again, with each closing of its own still in it. One that
+  /// raised the point again, and has no answer to it open, is told nothing, as the point goes on as the new one. An id that is
+  /// taken here is added to `taken`.
   func answers(
     to point: Finding, closedAs closing: Closing, by library: String, at address: String,
     _ time: String, besides taken: inout Set<String>
@@ -169,12 +169,14 @@ extension FindingsClone {
     var answers = AnswersOfAClosing()
     for raiser in point.raisers {
       let before = try answerGiven(to: point.id, of: raiser.name)
-      if let before, !before.isOpen, let outcome = before["outcome"],
-        outcome.hasPrefix(raisedAgainOutcome)
+      // an open point was never raised again
+      if !point.isOpen, before?.isOpen != true,
+        let again = try raisedAgain(point.id, by: raiser.name)
       {
-        answers.left.append(
-          "\(before.id) was not written anew, as its project raised \(point.id) again: the point goes on as "
-            + "\(outcome.dropFirst(raisedAgainOutcome.count))")
+        let left =
+          before.map { "\($0.id) was not written anew, as its project" }
+          ?? "\(raiser.name) is given no answer, as it"
+        answers.left.append("\(left) raised \(point.id) again: the point goes on as \(again)")
         continue
       }
       let id =
