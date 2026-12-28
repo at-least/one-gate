@@ -342,6 +342,10 @@ private let closingsThatAreNoReviews = [
   (kind: "range", state: "elsewhere", outcome: nil),
   (kind: "feedback", state: "closed", outcome: "outcome: mended aaaaaaa"),
   (kind: "answer", state: "closed", outcome: "outcome: not-taken-up"),
+  (
+    kind: "-" + String(repeating: "\u{301}\u{316}", count: 2000), state: "closed",
+    outcome: "outcome: reviewed aaaaaaa..bbbbbbb"
+  ),
 ]
 
 /// What a folder closes otherwise than a review closes a failed one is refused, with nothing pushed and the folder left.
@@ -603,7 +607,7 @@ func aKeptFindingOfAKindThatNoReviewWritesIsRefused(kind: String) throws {
     try #require(said.count < 2_000)
     #expect(names(.deleted, error))
     #expect(
-      !said.ranges(of: Array("/findings/kite/a-1.md is of the kind  \u{301}\u{323}".utf8)).isEmpty)
+      !said.ranges(of: Array("/findings/kite/a-1.md is of the kind \u{301}\u{323}".utf8)).isEmpty)
     #expect(!said.ranges(of: Array("…, and a review raises findings of the kinds ".utf8)).isEmpty)
   }
 }
