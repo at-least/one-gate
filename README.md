@@ -64,11 +64,12 @@ below).
   not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them, or says in one
   what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
   `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none, `namesOnlyARunToCome`
-  which `Gate:` is refused for naming only a run still to come, `flagOfAPartOfTheTests` which flags make a run one of a
-  part of the tests, `namesAWholeRunThatEnded` when `Untested: none` is refused beside such a run,
-  `answersNoneAndNamesARunToCome` when it is refused beside a `Gate: none` that names a run still to come, and
-  `oneGatesCommandAlone` which for naming OneGate's own command alone. A `Gate:` tells the end of a run, so the run
-  comes before the commit, on the files it is then
+  which `Gate:` is refused for naming only a run still to come, `tellsAnEnd` what tells how a run ended,
+  `flagOfAPartOfTheTests` which flags make a run one of a part of the tests, `skipsTests` where `--skip` is such a flag,
+  beside which `Untested: none` is refused, `namesAWholeRunThatEnded` which whole run named with it lets that stand,
+  `answersNoneAndNamesARunToCome` when `Untested: none` is refused beside a `Gate: none` that names a run still to come,
+  `runsToCome` by which words it names one, and `oneGatesCommandAlone` which for naming OneGate's own command alone. A
+  `Gate:` tells the end of a run, so the run comes before the commit, on the files it is then
   made of: `one-gate test` reads them as they lie, committed or not, and keeps its passes by the files, so the commit
   made of them needs no second run. Of several commits made before one whole run, each tells what ran for it alone, or
   `Gate: none`, and names under `Untested:` the run still to come; the last is made after `one-gate test` has passed on
@@ -2092,8 +2093,10 @@ no line of this command, as its lines go to another machine: they name the revie
 
 What a review has to write is kept on the machine that made it before the first push: its findings with their proofs, and
 the lines of its note, in a folder beside the reviews' answers, `~/.cache/one-gate/reviews/<repository>/…unsent`. The folder
-goes once origin has the note. Where it does not get there, as when origin refuses the push or the bound of the tries
-ends first, the run says last where the folder lies and on which machine, and
+goes once origin has the note of the review's end, that of a failure written in place of its findings too, or once the run
+finds that nothing of the review is to be written any more, as when another machine noted it meanwhile. Where the note does
+not get there, as when origin refuses the push or the bound of the tries ends first, the run says where the folder lies and
+on which machine, and
 
 ```
 one-gate review send <folder>
@@ -2107,8 +2110,13 @@ be done: send the folder again, look first whether the session has them, or send
 with no findings asks for no repository of them. A point whose number another review has taken meanwhile gets the next free
 one, and a failed review that this one closes is closed as it stands by then. A folder is sent by any version of OneGate that
 reads the number of its form, which its `review.json` says. One of another form, or that is not as one was written, is refused
-with its path before anything is pushed: a link in it, a key of a service, or more than a review may have
-(`Sources/OneGate/KeptReview.swift` names the bounds). Nothing sends by itself what was
+with its path before anything is pushed: a link in it, a key of a service, a finding of a kind that no review raises, or more
+than a review may have (`Sources/OneGate/KeptReview.swift` names the kinds and the bounds). Each such refusal says what
+becomes of the folder. It can be deleted where nothing is lost by that, as the review is made again where its end is not on origin. It
+is not to be deleted where it is of another form, as it may be the only place of what the review found, nor, where it is
+known to hold points for the session, before somebody has looked whether the session has them. Of a folder whose name is not
+one that OneGate gives, the refusal says neither, as it may hold anything, but which folder to give; the name alone refuses
+none that is otherwise as one was written. Nothing sends by itself what was
 kept: no later run looks for such folders, and the daily reviews treat the review as one whose end is not on origin.
 
 ### A branch reviewed before it lands
