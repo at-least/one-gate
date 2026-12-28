@@ -326,8 +326,30 @@ func aRuleOnLinesThatCannotHoldIsRefused(lines: String, why: String) {
 }
 
 /// A file the system does not give is no finding about the file, whose fix would change the wrong thing: the run ends
-/// with the system's own words and the file's whole path. A folder is one it gives nobody the bytes of, root neither.
-@Test func aFileTheSystemDoesNotGiveEndsTheRunWithItsWords() throws {
+/// with the system's own words and the file's whole path.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user"))
+func aFileTheSystemDoesNotGiveEndsTheRunWithItsWords() throws {
+  try inFolder { folder in
+    try write(["open/a": "b\n"], in: folder)
+    let file = "\(folder)/open/a"
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file)
+    let error = #expect(throws: NotRead.self) {
+      try DescribedLines(pattern: "b", among: ["."]).refuse(
+        in: ["open/a"], of: folder, fix: "f")
+    }
+    #expect(error?.path == file)
+    #expect(error?.why == "Permission denied")
+    let said = error?.description ?? ""
+    #expect(said.contains(file), "\(said)")
+    #expect(!said.contains("\"except\""), "\(said)")
+  }
+}
+
+/// A folder is what the system gives nobody the bytes of, root neither.
+@Test func aFolderReadPieceByPieceIsNotReadInTheSystemsWords() throws {
   try inFolder { folder in
     let error = #expect(throws: NotRead.self) {
       try eachPiece(ofFile: folder) { _ in true }
@@ -335,6 +357,5 @@ func aRuleOnLinesThatCannotHoldIsRefused(lines: String, why: String) {
     let said = error?.description ?? ""
     #expect(
       said.hasPrefix("\(folder) was not read, as the system answered Is a directory"), "\(said)")
-    #expect(!said.contains("\"except\""), "\(said)")
   }
 }
