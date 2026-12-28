@@ -238,16 +238,16 @@ func aSimctlThatWasEndedGaveNoAnswer(end: End?, isAnswer: Bool) {
 /// its bounds.
 @Test func theSilenceOfAProgramCountsFromItsLastLineAndNoWaitForAnothersTests() {
   let start = ContinuousClock.now
-  var quiet = QuietOfAProgram(at: start)
+  var silenceSoFar = SilenceOfAProgram(at: start)
   func look(_ seconds: Int, printed: Bool = false, waits: Bool = false) -> Duration? {
-    quiet.look(at: start + .seconds(seconds), printed: printed) { waits }
+    silenceSoFar.look(at: start + .seconds(seconds), printed: printed) { waits }
   }
   #expect(look(100, printed: true) == nil)
   #expect(look(699) == nil)
-  #expect((quiet.ran, quiet.silent) == (.seconds(699), .seconds(599)))
+  #expect((silenceSoFar.ran, silenceSoFar.silent) == (.seconds(699), .seconds(599)))
   #expect(look(999, waits: true) == .seconds(300))
-  #expect((quiet.ran, quiet.silent) == (.seconds(699), .zero))
+  #expect((silenceSoFar.ran, silenceSoFar.silent) == (.seconds(699), .zero))
   #expect(look(1600) == nil)
-  #expect(quiet.silent == .seconds(601))
-  #expect(quiet.silent > .seconds(secondsOfSilenceOnASimulator))
+  #expect(silenceSoFar.silent == .seconds(601))
+  #expect(silenceSoFar.silent > .seconds(secondsOfSilenceOnASimulator))
 }

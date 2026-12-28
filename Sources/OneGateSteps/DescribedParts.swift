@@ -1029,7 +1029,7 @@ func attemptInOneLog(
     // printed is what tells why
     let output = try fileHandle(toRead: file)
     defer { try? output.close() }
-    var quiet = QuietOfAProgram(at: clock())
+    var silenceSoFar = SilenceOfAProgram(at: clock())
     var size = UInt64(0)
     while true {
       switch try program.wait(
@@ -1044,7 +1044,7 @@ func attemptInOneLog(
       let now = clock()
       let printed = try output.seekToEnd()
       // neither bound counts the time another project's tests take
-      if let waited = try quiet.look(
+      if let waited = try silenceSoFar.look(
         at: now, printed: printed != size,
         waits: { try lastLine(of: output).contains(waitsForTheScreen) })
       {
@@ -1052,11 +1052,11 @@ func attemptInOneLog(
       }
       toTheLine?.look(at: now, printed: printed != size)
       size = printed
-      if quiet.ran > bound {
+      if silenceSoFar.ran > bound {
         let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
         return (stop.past(bound), text + seen)
       }
-      guard let silence, quiet.silent > .seconds(silence) else { continue }
+      guard let silence, silenceSoFar.silent > .seconds(silence) else { continue }
       let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
       let mayStillRun = stop.mayStillRun.map { "\n\($0)" } ?? ""
       throw Refused(

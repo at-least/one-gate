@@ -6,7 +6,7 @@ import Foundation
 package let secondsOfSilenceOnASimulator = 600
 
 /// How long a program that is looked at has run, and printed nothing.
-struct QuietOfAProgram {
+struct SilenceOfAProgram {
   private var began: ContinuousClock.Instant
   private var grew: ContinuousClock.Instant
   private var looked: ContinuousClock.Instant
@@ -106,11 +106,12 @@ private func isOneFile(_ one: Int32, _ other: Int32) -> Bool {
 }
 
 /// How the program ended whose output is this command's, waited for in looks: one that has printed nothing for
-/// `secondsOfSilenceOnASimulator` is ended as hung, with the stacks of the apps in the simulator `udid`, and refused. So it
-/// writes into files, which are passed on as they grow. Both bounds go by `clock`.
+/// `secondsOfSilenceOnASimulator` is ended as hung, with the stacks of the apps in the simulator `udid`, and refused; one
+/// that has run for `programTimeBound` is ended too. So it writes into files, which are passed on as they grow. Both
+/// bounds go by `clock`.
 func endOfWatched(
   _ words: [String], environment: [String: String], on udid: String, turn: String,
-  stoppingAfter bound: Duration = programTimeBound, clock: ClockOfBounds
+  clock: ClockOfBounds
 ) throws -> End {
   try inFolder { folder in
     let output = "\(folder)/output"
@@ -138,7 +139,7 @@ func endOfWatched(
       for at in streams.indices { grew = try streams[at].passOn() || grew }
       return grew
     }
-    var quiet = QuietOfAProgram(at: clock())
+    var silenceSoFar = SilenceOfAProgram(at: clock())
     do {
       while true {
         switch try program.wait(upTo: .milliseconds(100)) {
@@ -150,15 +151,15 @@ func endOfWatched(
         let now = clock()
         let printed = try passOn()
         toTheLine.look(at: now, printed: printed)
-        _ = try quiet.look(at: now, printed: printed) {
+        _ = try silenceSoFar.look(at: now, printed: printed) {
           try streams.contains { try lastLine(of: $0.file).contains(waitsForTheScreen) }
         }
-        if quiet.ran > bound {
+        if silenceSoFar.ran > programTimeBound {
           let stop = try program.stop()
           _ = try passOn()
-          return stop.past(bound)
+          return stop.past(programTimeBound)
         }
-        guard quiet.silent > .seconds(secondsOfSilenceOnASimulator) else { continue }
+        guard silenceSoFar.silent > .seconds(secondsOfSilenceOnASimulator) else { continue }
         // while it runs, as nothing is left to ask afterwards
         let stacks = stacksOfTheApps(builtIn: nil, on: udid, folder: folder)
         let stop = try program.stop()
