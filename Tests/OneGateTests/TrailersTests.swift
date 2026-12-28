@@ -638,6 +638,15 @@ func theRefusalOfATrailerWrittenBeforeItsRunSaysTheOrder(message: String, saysTh
     "--filter"
   ),
   ("swift test --skip Y: 9 passed; one-gate test --check p/look: passed", "none", "--skip"),
+  ("swift test `--skip` Y: 9 passed", "none", "--skip"),
+  ("swift test `--skip Y`: 9 passed", "none", "--skip"),
+  ("swift test (--skip Y): 9 passed", "none", "--skip"),
+  ("make test FLAGS=--skip: 9 passed", "none", "--skip"),
+  ("OneGateTests --skip X: passed", "none", "--skip"),
+  ("git rebase --skip and swift test --skip Y: 9 passed", "none", "--skip"),
+  ("swift test --filter X: 3 passed; swift test (--skip Y): 9 passed", "none", "--filter"),
+  ("swift test --filter X: 3 passed; make test --step unit: passed", "none", "--filter"),
+  ("swift test --filter X: 3 passed; swift test `--skip` Y: 9 passed", "none", "--filter"),
 ])
 func aRunOfAPartBesideUntestedNoneIsRefused(gate: String, untested: String, flag: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
@@ -780,6 +789,14 @@ func noGateThatNamesNoRunToComeStandsBesideUntestedNone(gate: String) throws {
   // a check is no run of tests, and what of git's --skip leaves out is a commit
   ("one-gate test --check p/look: passed", "none"),
   ("swift build: passed; git rebase --skip: ok", "none"),
+  ("latest build passed, git rebase --skip: ok", "none"),
+  ("swift test: 1280 passed, git rebase --skip: ok", "none"),
+  ("cargo test: 12 passed. git rebase --skip: ok", "none"),
+  ("one-gate test: \"gate: passed, every test step ran\", git rebase --skip: ok", "none"),
+  ("swift test --filter X: 3 passed; swift test: 1280 passed, git am --skip: ok", "none"),
+  ("the tests ran, `git -C clone cherry-pick --skip`: ok", "none"),
+  ("the tests ran, git revert `--skip`: ok", "none"),
+  ("the tests ran; the tool --skip: ok", "none"),
 ])
 func aWholeRunOrWhatIsLeftOutBesideARunOfAPartIsATrailer(gate: String, untested: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in

@@ -298,16 +298,29 @@ private func tellsThatARunIsOver(_ said: String) -> Bool {
 
 /// The flag by which a text names a run that leaves tests out, as it was written, or nil: swift test's `--filter` and
 /// `--skip`, which a program of tests started by itself takes too, xcodebuild's `-only-testing` and `-skip-testing`, and
-/// `--step` of OneGate's `test`. This is the one list of them. `--skip-build` leaves no test out, and `--skip` with no
-/// test named before it is another program's (`git rebase --skip`). `--check` is none, as it names a check and no run of
-/// tests: beside `Untested: none` it does not tell that a test was left out.
-private func flagOfAPartOfTheTests(_ said: String) -> String? {
+/// `--step` of OneGate's `test`, which no other program has. This is the one list of them. `--skip-build` leaves no test
+/// out, and `--skip` is another program's with no test named before it in its clause. `--check` is none, as it names a
+/// check and no run of tests: beside `Untested: none` it does not tell that a test was left out.
+private func flagOfAPartOfTheTests(_ value: String) -> String? {
+  let said = String(value.unicodeScalars.filter { $0 != "`" })
   if said.contains(/--filter(?![\w-])/) { return "--filter" }
   if said.contains(/-only-testing(?![\w-])/) { return "-only-testing" }
   if said.contains(/one-?gate\stest\b[^;]*--step(?![\w-])/) { return "--step" }
-  if said.contains(/test[^;]*\s--skip(?![\w-])/) { return "--skip" }
+  if clauses(of: said).contains(where: skipsTests) { return "--skip" }
   if said.contains(/-skip-testing(?![\w-])/) { return "-skip-testing" }
   return nil
+}
+
+/// Whether a clause holds a `--skip` behind a word of a test (`swift test`, `OneGateTests`, `make test FLAGS=--skip`). One
+/// of git's leaves out a commit, whatever stands before it: `swift test: 1280 passed, git rebase --skip: ok`.
+private func skipsTests(_ clause: Substring) -> Bool {
+  clause.matches(of: /(?:^|[^\p{L}\p{N}-])--skip(?![\w-])/).contains { flag in
+    let before = clause[..<flag.range.lowerBound]
+    return before.contains(/test/.ignoresCase())
+      && !before.contains(
+        /\bgit\s(?:[^\s,:()]+\s+)*?(?:rebase|am|cherry-pick|revert)(?:\s+-[^\s,:()]+)*[\s"'“‘]*$/
+          .wordBoundaryKind(.simple))
+  }
 }
 
 /// Whether a `Gate:` names a run that may be of all the tests and tells how it ended: OneGate's `test` with neither a
@@ -326,8 +339,8 @@ private func namesAWholeRunThatEnded(_ gate: String) -> Bool {
       let next = number + 1 < runs.count ? runs[number + 1].range.lowerBound : clause.endIndex
       let rest = clause[run.range.upperBound..<next]
       if flagOfAPartOfTheTests(String(clause[run.range.lowerBound..<next])) != nil { continue }
-      // a check alone is no run of the tests, whole or part
-      if rest.contains(/--check(?![\w-])/) { continue }
+      // a check alone is no run of the tests, whole or part, and with a step's flag none is whole, whatever its program
+      if rest.contains(/--(?:check|step)(?![\w-])/) { continue }
       // one-gate test fleet/unit
       if run.name.hasPrefix("one"),
         rest.prefixMatch(of: /(?:\s+--?[\w-]+)*\s+\p{L}[\w.-]*\/[\w.-]+/) != nil
