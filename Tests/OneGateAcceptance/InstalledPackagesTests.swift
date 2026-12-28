@@ -266,3 +266,90 @@ func aVenvThatLacksAPackageIsToldByWhetherTheLockIsRight(lock: Int, why: String)
     #expect(FileManager.default.fileExists(atPath: "\(folder)/a/.venv/pyvenv.cfg"))
   }
 }
+
+/// The program of a stand-in that installs: it says in ../../installs that it was started. The first that was waits,
+/// before it makes `folder` or, where `halfMade`, with that folder half made, until ../../go is there, and then ends as
+/// `end` says where one is given. `whole` makes the folder whole.
+private func installing(_ folder: String, halfMade: Bool, whole: String, end: String?) -> String {
+  let half = halfMade ? "mkdir -p \(folder)/half" : ":"
+  return """
+    echo install >>../../installs
+    if [ "$(wc -l <../../installs)" = 1 ]; then
+      \(half)
+      : >../../filling
+      while [ ! -e ../../go ]; do sleep 0.01; done
+      \(end ?? ":")
+    fi
+    mkdir -p \(folder)
+    \(whole)
+    """
+}
+
+private enum Ecosystem: CaseIterable {
+  case npm
+
+  var folder: String { "web/node_modules" }
+
+  /// A repository with a lock of this ecosystem, and the stand-in that installs from it.
+  func repository(
+    halfMade: Bool, end: String?,
+    _ work: (_ folder: String, _ environment: [String: String]) throws -> Void
+  ) throws {
+    let files = [
+      "web/package.json": "{ \"type\": \"module\" }\n",
+      "web/package-lock.json": "{ \"lockfileVersion\": 3, \"packages\": {} }\n",
+      "web/a.js": "globalThis.a = 1;\n", ".gitignore": "node_modules/\n",
+    ]
+    let npm = installing(
+      "node_modules", halfMade: halfMade,
+      whole: "cp package-lock.json node_modules/.package-lock.json", end: end)
+    try with("npm", saying: "[ \"$1\" = ci ] || exit 1\n\(npm)", in: files, work)
+  }
+}
+
+/// Starts `one-gate standard`, which goes on by itself: what it says is in `log`, and then how it ended.
+private func startStandard(
+  in folder: String, _ environment: [String: String], log: String
+) throws {
+  let words = try oneGateByItsName(givenBeside: environment) + ["standard"]
+  Thread.detachNewThread {
+    // one that did not start says no end, and the test waits for that and says so
+    _ = try? attemptInOneLog(
+      ["sh", "-c", "\"$@\" >'\(log)' 2>&1; echo \"ended $?\" >>'\(log)'", "sh"] + words,
+      in: folder, environment: .ofThisProcess(adding: environment))
+  }
+}
+
+/// Two runs that hold no lock of the checkout: the second begins while the first installs. It waits, says for whom, and
+/// then finds the whole folder, or, where the first failed and deleted its own, installs it.
+@Test(arguments: Ecosystem.allCases, [(true, String?.none), (false, "echo no network; exit 2")])
+private func aSecondRunWaitsForTheInstallOfTheFirst(
+  ecosystem: Ecosystem, first: (halfMade: Bool, end: String?)
+) throws {
+  try ecosystem.repository(halfMade: first.halfMade, end: first.end) { folder, environment in
+    let beside = "\(folder)/.."
+    let logs = ["\(beside)/first", "\(beside)/second"]
+    try startStandard(in: folder, environment, log: logs[0])
+    // whatever happens, the first is let go
+    defer { try? write(["go": ""], in: beside) }
+    try wait { FileManager.default.fileExists(atPath: "\(beside)/filling") }
+    try startStandard(in: folder, environment, log: logs[1])
+    try wait {
+      said(in: logs[1]).contains("ended ") || said(in: logs[1]).contains("waiting for ")
+    }
+    try write(["go": ""], in: beside)
+    try wait { logs.allSatisfy { said(in: $0).contains("ended ") } }
+
+    let second = said(in: logs[1])
+    #expect(second.contains("waiting for the install of packages in "), "\(second)")
+    #expect(second.contains("one-gate standard"), "\(second)")
+    #expect(!second.contains("npm did not write it"), "\(second)")
+    #expect(!second.contains("run npm ci"), "\(second)")
+    let installs = first.end == nil ? 1 : 2
+    #expect(said(in: "\(beside)/installs").split(separator: "\n").count == installs, "\(second)")
+    let whole = ".package-lock.json"
+    #expect(
+      FileManager.default.fileExists(atPath: "\(folder)/\(ecosystem.folder)/\(whole)"),
+      "\(said(in: logs[0]))\n\(second)")
+  }
+}
