@@ -188,6 +188,18 @@ private func namesARunToComeAndNoWholeRunThatEnded(_ gate: String) -> Bool {
     }.map { withoutConditions(String($0)) }
   }
   return namesOne && !namesAWholeRunThatEnded(others.joined(separator: ";"))
+    && !others.contains(where: tellsThatTheWholeGateEnded)
+}
+
+/// Whether a text, lowercased and without its backticks, calls a run the whole or the full gate and tells up to the next
+/// comma that it is over, with no `not` or `never`: `the whole gate: exit 0`. `namesAWholeRunThatEnded` knows a run by
+/// its command alone.
+private func tellsThatTheWholeGateEnded(_ said: String) -> Bool {
+  said.matches(of: /\b(?:whole|full) (?:gate|suite)\b[^,;]*/.wordBoundaryKind(.simple)).contains {
+    let told = withoutConditions(String($0.output))
+    return !told.contains(/\b(?:not|never)\b/.wordBoundaryKind(.simple))
+      && tellsThatARunIsOver(told)
+  }
 }
 
 private func partsBetweenCommas(of clause: Substring) -> [Substring] {

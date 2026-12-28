@@ -69,9 +69,9 @@ below).
   beside which `Untested: none` is refused, `namesAWholeRunThatEnded` which whole run named with it lets that stand,
   `namesARunToComeAndNoWholeRunThatEnded` when `Untested: none` is refused beside a `Gate:`, whatever it begins with, that
   names a run still to come and no whole run that ended, `runsToCome` by which words it names one, and
-  `oneGatesCommandAlone` which for naming OneGate's own command alone. A `Gate:` tells the end of a run, so the run comes before the commit, on the files it is then
-  made of: `one-gate test` reads them as they lie, committed or not, and keeps its passes by the files, so the commit
-  made of them needs no second run. Of several commits made before one whole run, each tells what ran for it alone, or
+  `oneGatesCommandAlone` which for naming OneGate's own command alone. A `Gate:` tells the end of a run, so the run
+  comes before the commit, on the files it is then made of: `one-gate test` reads them as they lie, committed or not,
+  and keeps its passes by the files, so the commit made of them needs no second run. Of several commits made before one whole run, each tells what ran for it alone, or
   `Gate: none`, and names under `Untested:` the run still to come; the last is made after `one-gate test` has passed on
   its files, and tells that. So no commit is reworded for a run that came after it; a merge is made so too, by `git merge
   --no-commit`, the run, and `git commit`. What asks GitHub and origin with the machine's keys (the

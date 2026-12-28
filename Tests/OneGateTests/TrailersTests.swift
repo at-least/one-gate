@@ -755,6 +755,8 @@ func anEndWithARunToComeStandsBesideAnUntestedThatNamesIt(gate: String) throws {
   "one-gate standard: the files meet the standard; the gate runs on main by night",
   "one-gate standard: the files meet the standard; the whole gate on the branch's tip passed",
   "swift test: 1280 passed; the gate runs on the tip",
+  "the whole gate: exit 0; the same gate runs on the tip once more",
+  "one-gate standard: the files meet the standard; the full suite passed; the gate runs on the tip",
   "one-gate standard: the files meet the standard; the gate runs on the tip\nGate: one-gate test: exit 0",
   "none of its own; the gate runs on the tip\nGate: make test: passed",
 ])
@@ -777,6 +779,10 @@ func anEndWithNoRunLeftToComeStandsBesideUntestedNone(gate: String) throws {
     "a run of a part of the tests"
   ),
   ("swift build: ok; the whole gate runs on the tip", "which is that nothing is left to run"),
+  (
+    "swift build: ok; the whole gate has not passed yet; it runs on the tip",
+    "which is that nothing is left to run"
+  ),
 ])
 func aRunToComeBesideUntestedNoneIsToldOnce(gate: String, by words: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: none"]) { folder in
