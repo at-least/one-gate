@@ -62,13 +62,15 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "c098b62204964e02bbd592d56b460ebdaa5b46da7ad9678dcc9a8aaaab852be6"
+package let hashOfWhatRunsAStep = "976b38e3855a065c3f872f09ea773b31ece7fe04c72dcb9da6f466611bd17ce6"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "c098b622: "
+  "976b38e3: "
+  + "an escape before the `[` of a colour is told by its bytes, and by its end where the rest is held no longer, so a key "
+  + "behind it is masked that was printed, which changes what is told alone; and since the hash before that, "
   + "a \"refuse-lines\" judges its files piece by piece and refuses one with a line longer than mostBytesOfALine, which the "
   + "standard refuses by the same reading before a pass of any step is looked at, its own pass being of one version, so "
   + "no pass of such a check stands for that file; it drops a mark of the order of bytes before the first line, as "

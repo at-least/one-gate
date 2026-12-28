@@ -1438,6 +1438,61 @@ private func linesTold(
   #expect(otherwise == [])
 }
 
+/// The numbers of a colour may be about as long as what is held before the place looked at (`LookForKeys.before`), so that
+/// the end of what is held falls in the escape before the `[`, right behind it or among them: the key behind is found and
+/// masked as in the text held whole, however the escape is written.
+@Test(arguments: ["\u{1B}", #"\x1b"#, #"\u001b"#, #"\u{1b}"#, #"\033"#, #"\e"#])
+func aKeyBehindALongColourIsFoundWhereverAPieceOfItsTextEnds(escape: String) {
+  let key = madeUpToken
+  let numbers = String(repeating: "1;", count: 130)
+  var otherwise: [String] = []
+  for length in 245...260 {
+    let text = "a\n\(escape)[\(numbers.suffix(length))32m\(key)\nc"
+    let expected = withoutKeys(text).split(separator: "\n").map(String.init)
+    if !expected[1].hasSuffix("32m<a GitHub token>") { otherwise.append("whole: \(expected)") }
+    let bytes = Array(text.utf8)
+    let ends = bytes.indices.filter { bytes[$0] == UInt8(ascii: "\n") }
+    let places = [0..<ends[0], (ends[0] + 1)..<ends[1], (ends[1] + 1)..<bytes.count]
+    for first in bytes.indices {
+      var lines = LinesWithoutKeys(places) { $0 }
+      _ = lines.read(bytes[..<first])
+      _ = lines.read(bytes[first...])
+      let told = lines.textEnds()
+      if told != expected {
+        otherwise.append("\(length) numbers, cut at \(first): \(told[1].suffix(60))")
+      }
+      var keys = KeysInAText(lookingEach: 1)
+      keys.read(bytes[..<first])
+      keys.read(bytes[first...])
+      keys.textEnds()
+      let found = keys.found.map(\.kind)
+      if found != ["a GitHub token"] {
+        otherwise.append("\(length) numbers, cut at \(first): found \(found)")
+      }
+    }
+  }
+  #expect(otherwise.isEmpty, "\(otherwise.count) are read otherwise, as \(otherwise.prefix(5))")
+}
+
+/// A character that joins the next one to itself, as U+0600 does, stands before the escape: it is told by its bytes.
+@Test(arguments: ["\u{1B}", #"\x1b"#, #"\u001B"#, #"\u{1b}"#, #"\033"#, #"\e"#])
+func aKeyBehindAColourWhoseEscapeIsJoinedToACharacterIsFound(escape: String) {
+  #expect(kinds(in: "\u{600}\(escape)[1;32m\(anthropic.whole)") == [anthropic.kind])
+}
+
+/// The first piece of the file ends in the last number of the colour, so that its escape is no longer held as the key is
+/// looked at.
+@Test(arguments: ["\u{1B}", #"\e"#])
+func aRefusedLineOfAPrivateKeyBehindALongColourIsToldWithoutTheKey(escape: String) throws {
+  let short = "q7Zk3"
+  let pem = "\(line("BEGIN"))\n\(body(64))\n\(short)\n\(body(64))\n\(line("END"))"
+  let colour = "\(escape)[\(String(repeating: "1;", count: 128).suffix(255))"
+  let before = String(repeating: "a", count: bytesReadAtOnce - colour.utf8.count - 2) + "\n"
+  let text = "\(before)\(colour)32m\(pem)\n"
+  try #require(text.utf8.count > bytesReadAtOnce)
+  #expect(try linesTold(of: text, by: "^q7Zk3") == ["f:3: ", "f:4: ", "f:5: "])
+}
+
 /// Nothing tells where it ends, so all that stands behind its beginning may be its body.
 @Test func aPrivateKeyWhoseEndIsNotHeldLeavesOutTheRestOfItsFile() throws {
   let lines = Array(repeating: body(64), count: 3 * mostHeldOfAKey / 65)

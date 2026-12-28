@@ -565,8 +565,9 @@ private func escape(at: Int, in text: ArraySlice<UInt8>) -> ArraySlice<UInt8>? {
 
 /// Past the `32m` that begins at `start` where it ends what sets a terminal's colour (ESC `[1;32m`) or clears its line
 /// (ESC `[K`), as a program's output may have it before a key, ESC as it is or as a source or JSON writes it; nil where it
-/// does not. `start` is not the text's own beginning. Numbers that begin before what is held are taken for a colour's, as a
-/// key behind them would else be told.
+/// does not. `start` is not the text's own beginning. Where the text held is cut, what may be the end of a colour is taken for
+/// one's, as a key behind it would else be told: numbers that begin before what is held, and a `[` before which what is
+/// held, nothing too, is the end of an escape.
 private func endOfAColour(at start: Int, in text: HeldOfAText) -> Int? {
   let bytes = text.bytes
   // most words stand behind neither
@@ -579,9 +580,14 @@ private func endOfAColour(at start: Int, in text: HeldOfAText) -> Int? {
     })
   else { return text.isCut ? number.endIndex + 1 : nil }
   guard bytes[bracket] == UInt8(ascii: "[") else { return nil }
-  let escapes = ["\u{1B}", #"\x1b"#, #"\u001b"#, #"\u{1b}"#, #"\033"#, #"\e"#]
-  let before = String(decoding: bytes[..<bracket].suffix(6), as: UTF8.self).lowercased()
-  return escapes.contains(where: before.hasSuffix) ? number.endIndex + 1 : nil
+  // by its bytes, as a character that joins the next one to itself would hide where the escape begins
+  let before = bytes[..<bracket].suffix(6).map { (0x41...0x5A).contains($0) ? $0 | 0x20 : $0 }[...]
+  let isBehindAnEscape = ["\u{1B}", #"\x1b"#, #"\u001b"#, #"\u{1b}"#, #"\033"#, #"\e"#].contains {
+    before.hasSuffix($0)
+      || text.isCut && before.count < $0.utf8.count
+        && $0.utf8.suffix(before.count).elementsEqual(before)
+  }
+  return isBehindAnEscape ? number.endIndex + 1 : nil
 }
 
 /// Whether an escape is a line feed.
