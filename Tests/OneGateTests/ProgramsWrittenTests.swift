@@ -181,6 +181,17 @@ private let aTest = "Tests/ATests/a.swift"
     "try \"\\(other)\".write(to: program, atomically: true, encoding: .utf8)\n\(mode) program.path)",
     aTest
   ),
+  // the body of an exit test runs in a process of its own, in which no other test starts a child
+  (
+    "await #expect(processExitsWith: .success) {\ntry data.write(to: program)\n\(mode) program.path)\n}",
+    "await run {\ntry data.write(to: program)\n\(mode) program.path)\n}",
+    aTest
+  ),
+  (
+    "try await #require(processExitsWith: .success) {\ntry data.write(toFile: other)\nchmod(other, 0o700)\n}",
+    "try data.write(toFile: other)\nchmod(other, 0o700)",
+    aTest
+  ),
 ])
 func whatIsNoProgramWrittenByTheTestsProcessStands(
   stands: String, isFound: String, standsIn: String

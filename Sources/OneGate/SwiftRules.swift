@@ -339,7 +339,9 @@ private final class SwiftRules: SyntaxVisitor {
       || targetOfTestsAlone != nil
     find(.programWrittenByAChild) {
       isOfTests || isOfATestTarget
-        ? programsWrittenInTheProcess(in: tree, converter: converter) : []
+        // the body of an exit test runs in a process of its own, in which no other test starts a child
+        ? programsWrittenInTheProcess(
+          in: tree, converter: converter, meetsNoChild: { self.isInAnExitTest($0) }) : []
     }
     find(.noAssert) {
       isATest

@@ -3,11 +3,12 @@ import SwiftSyntax
 /// Each file that a function writes in its own process and then gives a mode by which its owner may run it, at the line
 /// of the writing. Linux starts no file that some process has open for writing ("Text file busy"), and a child
 /// that another test starts holds a copy of each of this process's descriptors from its fork until its own program
-/// begins, that of the file being written among them.
+/// begins, that of the file being written among them. A writing at which `meetsNoChild` is left out.
 func programsWrittenInTheProcess(
-  in tree: SourceFileSyntax, converter: SourceLocationConverter
+  in tree: SourceFileSyntax, converter: SourceLocationConverter,
+  meetsNoChild: @escaping (FunctionCallExprSyntax) -> Bool
 ) -> [FoundInSwift] {
-  let reader = ProgramsWritten(converter: converter)
+  let reader = ProgramsWritten(converter: converter, meetsNoChild: meetsNoChild)
   reader.walk(tree)
   return reader.found.sorted { $0.line < $1.line }
 }
@@ -50,9 +51,14 @@ private final class ProgramsWritten: SyntaxVisitor {
   /// One for each function the walk is in, the innermost last. A closure is no function of its own.
   private var functions: [DoneToFiles] = []
   private let converter: SourceLocationConverter
+  private let meetsNoChild: (FunctionCallExprSyntax) -> Bool
 
-  init(converter: SourceLocationConverter) {
+  init(
+    converter: SourceLocationConverter,
+    meetsNoChild: @escaping (FunctionCallExprSyntax) -> Bool
+  ) {
     self.converter = converter
+    self.meetsNoChild = meetsNoChild
     super.init(viewMode: .sourceAccurate)
   }
 
@@ -148,6 +154,7 @@ private final class ProgramsWritten: SyntaxVisitor {
   }
 
   private func written(_ path: ExprSyntax, by call: FunctionCallExprSyntax) {
+    if meetsNoChild(call) { return }
     functions[functions.count - 1].writes.append(
       Written(
         at: call.position, line: line(of: call), file: chainOnOneLine(fileNamed(by: path)),
