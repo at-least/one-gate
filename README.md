@@ -91,8 +91,8 @@ below).
   <part>/<check>` run some of it by hand, for work under way: each step runs whatever passed, on this machine and in no
   container, and no pass is recorded; the standard is not looked at, which `one-gate standard` does, and the other parts
   that run on this system are left out with their checks. The first lines say both, and the last line of a pass again.
-  The packages of the `package-lock.json`s are not left out: they are installed before the first check or step as a plain
-  run installs them ("The standard", below), and refused in the same words, as nothing says what needs them.
+  A run by hand installs what a plain run installs, before the first check or step: "The standard", below, says of which
+  `package-lock.json`s.
   - `--step` runs the checks of the step's part first, and the steps that it needs. With `--filter` a `"swift-test"` or an
     `"xcodebuild-test"` runs those of its tests alone whose names, as the build's list has them, hold the text. A text that
     no name holds is refused, and so is one that a test holds which the scheme or its test plan switched off, before any
