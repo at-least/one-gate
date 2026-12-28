@@ -216,6 +216,14 @@ private func asReviewSendNames(_ kept: String) -> String {
   URL(fileURLWithPath: kept).standardizedFileURL.path
 }
 
+/// Whether a refusal of a kept folder says what becomes of the review and of the folder.
+private func namesTheMendOfAKeptFolder(_ refusal: Refused?) -> Bool {
+  refusal?.description.hasSuffix(
+    "; nothing of it is sent, the review is made again where its end is not on origin, and the folder can be deleted"
+  )
+    == true
+}
+
 /// The bound ends before origin takes the push: the folder stays, the command is named again, and it sends it once the
 /// others are done.
 @Test func whatIsNotSentByTheBoundStaysAndIsSentLater() throws {
@@ -662,7 +670,35 @@ func aKeptReviewThatIsWrittenWrongIsRefused(old: String, new: String, why: Strin
     let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
     #expect(error?.description.contains(why) == true, "\(error?.description ?? "")")
     #expect(error?.description.contains(asReviewSendNames(kept)) == true)
+    #expect(namesTheMendOfAKeptFolder(error), "\(error?.description ?? "")")
     #expect(try gitAnswer(["--git-dir", origin, "rev-parse", "main"], in: checkout) == findings)
+  }
+}
+
+/// A folder that a run was ended in the writing of was never whole: the refusal says what becomes of it.
+@Test func aKeptReviewThatWasNeverWrittenWholeIsRefused() throws {
+  try withAKeptReview { checkout, home, origin, kept in
+    let writing = "\(kept).writing"
+    try FileManager.default.moveItem(atPath: kept, toPath: writing)
+    let before = try gitAnswer(["rev-parse", "main"], in: origin)
+    let error = #expect(throws: Refused.self) { try send(writing, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(said.contains("\(asReviewSendNames(writing)) is no kept review"), "\(said)")
+    #expect(said.contains("it was never written whole"), "\(said)")
+    #expect(namesTheMendOfAKeptFolder(error), "\(said)")
+    #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
+  }
+}
+
+/// A path given by mistake is of nothing that OneGate wrote, so nobody is told that it can be deleted, but what to give.
+@Test(arguments: [".", "nowhere.unsent", "README.md"])
+func whatIsNoKeptFolderIsNotSaidToBeDeletable(given: String) throws {
+  try withAKeptReview { checkout, home, _, _ in
+    let error = #expect(throws: Refused.self) { try send(given, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(!said.contains("deleted"), "\(said)")
+    #expect(
+      said.hasSuffix("; give the folder that the last line of a review's run names"), "\(said)")
   }
 }
 
@@ -722,6 +758,7 @@ func aKeptReviewThatHoldsAKeyIsRefused(at place: PlaceOfAKey) throws {
     #expect(said.contains("a GitHub token"), "\(place)")
     #expect(said.contains("\(asReviewSendNames(kept))/\(holding)"), "\(place)")
     #expect(!showsAnyOfTheToken(said), "\(place)")
+    #expect(namesTheMendOfAKeptFolder(error), "\(place)")
     #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
     #expect(
       try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
@@ -760,6 +797,7 @@ func aFileOfAKeptReviewPastItsBoundIsRefusedUnread(path: String) throws {
     let said = error?.description ?? ""
     #expect(said.contains("\(asReviewSendNames(kept))/\(path)"))
     #expect(said.contains(" bytes"), "\(said)")
+    #expect(namesTheMendOfAKeptFolder(error), "\(said)")
   }
 }
 

@@ -118,14 +118,28 @@ struct KeptReview {
   }
 
   /// The review kept in `folder`, refused where its form is not the one that is read or it is not written as that is: nothing of it is a
-  /// command, and no path of it leads outside the names of its findings.
+  /// command, and no path of it leads outside the names of its findings. The refusal says what becomes of the review and of the
+  /// folder; of what is none of OneGate's by its name, or does not stand there, it says what to give in its place.
   init(at folder: String) throws {
-    func wrong(_ why: String) -> Refused {
-      Refused("\(folder) is no kept review that can be sent, as \(why)")
+    func refused(_ why: String, _ mend: String) -> Refused {
+      Refused("\(folder) is no kept review that can be sent, as \(why); \(mend)")
     }
+    func notGiven(_ why: String) -> Refused {
+      refused(why, "give the folder that the last line of a review's run names")
+    }
+    func wrong(_ why: String) -> Refused {
+      // any other folder may hold anything, and nobody is told to delete it
+      guard [kept, kept + beingWritten].contains(where: folder.hasSuffix) else {
+        return notGiven(why)
+      }
+      return refused(
+        why,
+        "nothing of it is sent, the review is made again where its end is not on origin, and the folder can be deleted"
+      )
+    }
+    try Self.refuseWhatIsNot(.typeDirectory, at: folder, called: notGiven)
     guard !folder.hasSuffix(beingWritten) else { throw wrong("it was never written whole") }
     let path = "\(folder)/\(manifestName)"
-    try Self.refuseWhatIsNot(.typeDirectory, at: folder, called: wrong)
     let size = try Self.refuseWhatIsNot(.typeRegular, at: path, called: wrong)
     guard size <= bytesOfAManifestBound else {
       throw wrong("\(path) holds more than the \(bytesOfAManifestBound) bytes that are read of one")
