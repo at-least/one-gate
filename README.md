@@ -67,9 +67,9 @@ below).
   which `Gate:` is refused for naming only a run still to come, `tellsAnEnd` what tells how a run ended,
   `flagOfAPartOfTheTests` which flags make a run one of a part of the tests, `skipsTests` where `--skip` is such a flag,
   beside which `Untested: none` is refused, `namesAWholeRunThatEnded` which whole run named with it lets that stand,
-  `answersNoneAndNamesARunToCome` when `Untested: none` is refused beside a `Gate: none` that names a run still to come,
-  `runsToCome` by which words it names one, and `oneGatesCommandAlone` which for naming OneGate's own command alone. A
-  `Gate:` tells the end of a run, so the run comes before the commit, on the files it is then
+  `namesARunToComeAndNoWholeRunThatEnded` when `Untested: none` is refused beside a `Gate:`, whatever it begins with, that
+  names a run still to come and no whole run that ended, `runsToCome` by which words it names one, and
+  `oneGatesCommandAlone` which for naming OneGate's own command alone. A `Gate:` tells the end of a run, so the run comes before the commit, on the files it is then
   made of: `one-gate test` reads them as they lie, committed or not, and keeps its passes by the files, so the commit
   made of them needs no second run. Of several commits made before one whole run, each tells what ran for it alone, or
   `Gate: none`, and names under `Untested:` the run still to come; the last is made after `one-gate test` has passed on
