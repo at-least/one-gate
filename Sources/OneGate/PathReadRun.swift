@@ -474,7 +474,7 @@ func readNextPart(
       return nil
     }
     let before = Set(try linesNoted(in: clone))
-    /// What the turn has to write, kept until origin has it: said last where it did not get there.
+    /// What the turn has to write, kept until origin has it: said as the run leaves it, where it did not get there.
     var kept: KeptReview?
     defer { kept?.saysWhereItStays(say: say) }
     /// Whether what came of the turn may be written, as `reviewRange` asks it of a range: not of a part that was named, where
@@ -536,7 +536,7 @@ func readNextPart(
         let isWritten = try review.writeFindings(
           of: answered, line: try line(of: answered), raised: raised, findings: findings,
           home: home, folder: folder,
-          mend: kept == nil ? "run the same command again" : KeptReview.sentWhereTheRunNamesIt,
+          mend: kept == nil ? "run the same command again" : KeptReview.sentWhereOneStands,
           where: mayBeWritten, say: say)
         return isWritten ? answered : nil
       } catch {

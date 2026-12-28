@@ -178,7 +178,7 @@ func reviewBranch(
       "\(home)/\(reviewsFolderInHome)/\(repository)/"
       + nameOfARangesAnswer(endingAt: range.tip, by: reviewer.name)
     let notReviewed = try RangeNotReviewed(range, of: clone)
-    /// What the review has to write, kept until origin has it: said last where it did not get there.
+    /// What the review has to write, kept until origin has it: said as the run leaves it, where it did not get there.
     var kept: KeptReview?
     defer { kept?.saysWhereItStays(say: say) }
     /// The line of `end` and what is noted beside it, where it is noted: a count of points alone.

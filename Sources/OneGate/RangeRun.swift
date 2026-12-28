@@ -200,7 +200,7 @@ func reviewRange(
       }
     }
     let begin = try WhereRangesBegin(in: clone)
-    /// What the review has to write, kept until origin has it: said last where it did not get there.
+    /// What the review has to write, kept until origin has it: said as the run leaves it, where it did not get there.
     var kept: KeptReview?
     defer { kept?.saysWhereItStays(say: say) }
     let before = Set(begin.lines)
@@ -312,7 +312,7 @@ func reviewRange(
         guard
           try underReview.writeFindings(
             of: answered, raised: raised, findings: findings, home: home, folder: folder,
-            mend: kept == nil ? orAgain : KeptReview.sentWhereTheRunNamesIt, where: mayBeWritten,
+            mend: kept == nil ? orAgain : KeptReview.sentWhereOneStands, where: mayBeWritten,
             isOnTheDefaultBranch: { true }, say: say)
         else { return nil }
       } catch {

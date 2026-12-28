@@ -225,7 +225,7 @@ private enum MendOfAKeptFolder: String, CaseIterable {
     "; nothing of it is sent, and origin may have the note of that review already, which is not made again then: look first "
   case sentByTheOneThatWroteIt =
     "; nothing of it is sent here, and it may be the only place of what the review found, so keep the folder: "
-  case notGiven = "; give the folder that "
+  case notGiven = "; give the folder in which a review was kept, "
   case read = "so mend what keeps this process from it"
 }
 
@@ -848,6 +848,18 @@ func aKeptReviewThatCannotBeReadIsNotSaidToBeDeletable() throws {
   }
 }
 
+/// The finding of a failure is read days after its run, with none of its lines at hand: its mend says where a folder would lie,
+/// names no line of the run, and gives no command for a folder that may be gone.
+@Test func theMendOfAFailureSaysWhereAKeptFolderWouldLie() {
+  let mend = KeptReview.sentWhereOneStands
+  #expect(
+    mend.contains(
+      "on the machine that made it, beside the review's answer, by a name that ends in .unsent"))
+  #expect(mend.contains("where one stands there"))
+  #expect(!mend.contains("line"))
+  #expect(!mend.contains("review send"))
+}
+
 /// A path given by mistake, or a folder that another named as OneGate ends its own names, is of nothing that OneGate wrote, so
 /// nobody is told that it can be deleted, but what to give.
 @Test(
@@ -867,7 +879,9 @@ func whatIsNoKeptFolderIsNotSaidToBeDeletable(given: String) throws {
     let said = error?.description ?? ""
     #expect(names(.notGiven, error), "\(said)")
     #expect(
-      said.hasSuffix("; give the folder that the last line of a review's run names"), "\(said)")
+      said.hasSuffix(
+        "; give the folder in which a review was kept, on the machine that made it, beside the review's answer, by a name that "
+          + "ends in .unsent"), "\(said)")
   }
 }
 

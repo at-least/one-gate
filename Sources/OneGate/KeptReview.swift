@@ -142,7 +142,7 @@ struct KeptReview {
       Refused("\(folder) is no kept review that can be sent, as \(why); \(mend)")
     }
     func notGiven(_ why: String) -> Refused {
-      refused(why, "give the folder that the last line of a review's run names")
+      refused(why, "give the folder in which a review was kept, \(Self.whereOneLies)")
     }
     let path = "\(folder)/\(manifestName)"
     /// Whether the folder is known to hold points that the session is told, which origin's note does not say were told.
@@ -431,17 +431,23 @@ struct KeptReview {
     }
   }
 
-  /// The command that sends what is kept, as the mend of a push that failed names it, at the end of the run's lines.
+  /// The command that sends what is kept, as the mend of a push that failed names it, where the folder is known to stay.
   var howItIsSent: String {
     "run one-gate review send \(folder) in a checkout of \(repository) on \(shortHostName()), which starts no reviewer"
   }
 
-  /// The mend of a push after which the run may write the review as failed, in whose finding its refusal stands: the folder goes
-  /// with that, so it is named by the run's last line alone, which knows whether it stays.
-  static let sentWhereTheRunNamesIt =
-    "send what the run's last line names as kept, where it names anything"
+  /// Where a folder lies, for a reader who has none of the lines of the run that kept it.
+  private static let whereOneLies =
+    "on the machine that made it, beside the review's answer, by a name that ends in .unsent"
 
-  /// Says how what is kept is sent, where the folder is still there: the last thing a run does that did not get it through.
+  /// The mend of a push after which the run may write the review as failed, in whose finding its refusal stands: the folder goes
+  /// with that, and the finding is read when the run's lines are gone, so it says where a folder would lie, and gives no
+  /// command for one that may not be there.
+  static let sentWhereOneStands =
+    "send the folder in which the review was kept, where one stands there: \(whereOneLies)"
+
+  /// Says how what is kept is sent, where the folder is still there. A run says it as it leaves the review that did not get
+  /// through, before the line by which it says how it ended, or the refusal that ended it.
   func saysWhereItStays(say: (Line) -> Void) {
     guard FileManager.default.fileExists(atPath: folder) else { return }
     say(

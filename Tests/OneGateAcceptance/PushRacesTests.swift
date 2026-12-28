@@ -386,7 +386,7 @@ func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
     }
   }
 
-  /// A review whose findings origin did not take is kept whole, the last lines name the folder and the command, and
+  /// A review whose findings origin did not take is kept whole, its run names the folder and the command, and
   /// `review send` writes the findings, their proofs and the note with no reviewer started. Sent twice, the second says that
   /// origin has its end.
   @Test(arguments: [false, true])
@@ -497,14 +497,19 @@ func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
       #expect(try reviewed.idsOfTheFindings() == [failed], "\(text)")
       let finding = try reviewed.finding(failed)
       #expect(finding.contains("not now"), "\(finding)")
+      #expect(
+        finding.contains(
+          "on the machine that made it, beside the review's answer, by a name that ends in .unsent"),
+        "\(finding)")
+      #expect(!finding.contains("last line"), "\(finding)")
       #expect(!finding.contains("review send"), "\(finding)")
       #expect(try reviewed.keptReviews() == [], "\(text)")
       #expect(!text.contains("review send"), "\(text)")
     }
   }
 
-  /// Origin takes the finding of the failure and not its note, so the review has no end there: what it found stays, and the
-  /// last line names it.
+  /// Origin takes the finding of the failure and not its note, so the review has no end there: what it found stays, and a
+  /// line of the run names the folder.
   @Test func aReviewWhoseFailureIsNotNotedStaysToBeSent() throws {
     try withARange { reviewed, tip in
       try reviewed.refuseTheFindingsOnce()

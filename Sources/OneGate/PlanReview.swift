@@ -221,7 +221,7 @@ func answerOnAPlan(
       return stands == .finished ? nil : stands
     }
     let answer = plan.answer(of: reviewer, home: home)
-    /// The note of a review that finished, kept until origin has it: said last where it did not get there.
+    /// The note of a review that finished, kept until origin has it: said as the run leaves it, where it did not get there.
     var kept: KeptReview?
     defer { kept?.saysWhereItStays(say: say) }
     /// Whether it was noted, which one that is `alone` is not where another machine's line stands by then.
