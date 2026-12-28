@@ -758,10 +758,12 @@ func aProgramThatPrintsOnIsEndedAtItsBound(silence: String) throws {
 /// The SHA-256 of each file is taken by a program that is given the files by their paths, more of them than one program's
 /// words hold.
 @Test func aFileOfAFolderThatIsToBeLeftUnchangedIsFoundAmongMoreThanOneProgramIsGiven() throws {
-  // folders in one another, as a file's own name has 255 bytes at the most, so that fewer files are as many words' bytes
-  let deep = [String](repeating: String(repeating: "n", count: 240), count: 4).joined(
+  // folders in one another, so that fewer files are as many words' bytes: a name has 255 bytes at the most, and a whole path
+  // 1,023 on macOS, of which the repository's folder there takes 50 or more, so a path has 612 here; one program is given
+  // 1 MiB of words on Linux, 9 bytes more counted for each path, and these files' are more
+  let deep = [String](repeating: String(repeating: "n", count: 200), count: 3).joined(
     separator: "/")
-  let names = (1000..<2100).map { "made/\(deep)/\($0)" }
+  let names = (1000..<2800).map { "made/\(deep)/\($0)" }
   // the paths that the program is given are longer, as they are whole
   let given = portions(of: names, after: [])
   try #require(given.count > 1, "one program takes all \(names.count) files")
