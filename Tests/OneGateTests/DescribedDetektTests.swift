@@ -8,6 +8,7 @@ import Testing
 /// A run of detekt with no detekt and no Java: OneGate's jar is in the run's own home, and `java` a script that reports
 /// the plant, each `println` it is given and each `Missing` it cannot resolve, as detekt would.
 private func withDetektInPlace(
+  detektKeys: String = "", under: [String] = [], environment: [String: String] = [:],
   _ body: (_ folder: String, _ detekt: () throws -> (end: End, log: String)) throws ->
     Void
 ) throws {
@@ -15,7 +16,11 @@ private func withDetektInPlace(
     #!/bin/sh
     case " $* " in *" --debug "*) debug=true ;; *) debug=false ;; esac
     unresolved=false
-    while [ $# -gt 0 ]; do [ "$1" = --input ] && input=$2; shift; done
+    while [ $# -gt 0 ]; do
+      [ "$1" = --input ] && input=$2
+      [ "$1" = --classpath ] && echo "$2" >>"$0.classpath"
+      shift
+    done
     status=0
     for folder in $(echo "$input" | tr : ' '); do
       for file in $(find "$folder" -name '*.kt'); do
@@ -40,8 +45,8 @@ private func withDetektInPlace(
     {"step": "detekt", "reads": ["sdk"], "detekt": {"source-sets": [["sdk/main"], ["sdk/test"]], 
       "jvm-target": {"version": "17", "file": "sdk/build.gradle", "holds": "JvmTarget.JVM_17"},
       "jars": [{"url": "https://example.org/a.jar", "sha256": "00", "file": "sdk/build.gradle", "holds": "a:a:1"}],
-      "plant": {"kotlin-package": "a", "folder": "sdk/main"}}}
-    """#
+      "plant": {"kotlin-package": "a", "folder": "sdk/main"} DETEKT_KEYS}}
+    """#.replacing("DETEKT_KEYS", with: detektKeys)
   try inRepository([
     "sdk/main/A.kt": "val a = 1\n", "sdk/test/B.kt": "val b = 1\n",
     "sdk/build.gradle": "implementation 'a:a:1'\njvmTarget = JvmTarget.JVM_17\n",
@@ -58,10 +63,11 @@ private func withDetektInPlace(
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     try body(folder) {
       try attemptInOneLog(
-        [try besideTheTests("one-gate"), "test", "p"], in: folder,
-        environment: .ofThisProcess(adding: [
-          "CFFIXED_USER_HOME": home, "HOME": home, "PATH": "\(home)/bin:\(path)",
-        ]))
+        under + [try besideTheTests("one-gate"), "test", "p"], in: folder,
+        environment: .ofThisProcess(
+          adding: [
+            "CFFIXED_USER_HOME": home, "HOME": home, "PATH": "\(home)/bin:\(path)",
+          ].merging(environment) { $1 }))
     }
   }
 }
@@ -141,5 +147,44 @@ func aSourceDetektCannotResolveIsRefusedWithTheCompilersLinesAndTheCommandToType
         "sdk/build.gradle holds no JvmTarget.JVM_17, by which the JVM target 17 was chosen at one-gate.json:2; "
           + "sdk/build.gradle:2 has jvmTarget = JvmTarget.JVM_21: give \"jvm-target\" the version"),
       "\(refused.log)")
+  }
+}
+
+/// The jar of the platform the build compiles against is in the SDK that ANDROID_HOME names, and is read with the
+/// others, so what is missing of it is refused before detekt reads a source.
+@Test func theAndroidPlatformsJarIsTakenFromAndroidHomeIntoTheClasspath() throws {
+  let platform =
+    #", "android-platform": {"name": "android-37.0", "file": "sdk/build.gradle", "holds": "a:a:1"}"#
+  try withDetektInPlace(detektKeys: platform, under: ["env", "-u", "ANDROID_HOME"]) { _, detekt in
+    let unset = try detekt()
+    #expect(unset.end == .exited(1), "\(unset.log)")
+    #expect(
+      unset.log.contains("ANDROID_HOME is not set: it is the Android SDK's folder"), "\(unset.log)")
+  }
+  try inFolder { sdk in
+    try withDetektInPlace(detektKeys: platform, environment: ["ANDROID_HOME": sdk]) {
+      folder, detekt in
+      let jar = "\(sdk)/platforms/android-37.0/android.jar"
+      let missing = try detekt()
+      #expect(missing.end == .exited(1), "\(missing.log)")
+      #expect(
+        missing.log.contains(
+          "the Android SDK has no \(jar): install it, sdkmanager \"platforms;android-37.0\""),
+        "\(missing.log)")
+      let given = "\(folder)/../home/bin/java.classpath"
+      #expect(!FileManager.default.fileExists(atPath: given))
+
+      try write(["platforms/android-37.0/android.jar": ""], in: sdk)
+      let passed = try detekt()
+      #expect(passed.end == .exited(0), "\(passed.log)")
+      let classpaths = try String(contentsOfFile: given, encoding: .utf8).split(separator: "\n")
+      #expect(!classpaths.isEmpty, "\(passed.log)")
+      for classpath in classpaths {
+        let jars = classpath.split(separator: ":").map(String.init)
+        #expect(jars.first == jar, "\(jars)")
+        #expect(jars.dropFirst().allSatisfy { $0.hasSuffix("/a.jar") }, "\(jars)")
+        #expect(jars.count == 2, "\(jars)")
+      }
+    }
   }
 }
