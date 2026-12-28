@@ -770,3 +770,16 @@ func aProgramThatPrintsOnIsEndedAtItsBound(silence: String) throws {
     #expect(first.contains(" wrote made anew, which "), "\(said)")
   }
 }
+
+@Test(arguments: ["echo new > made/a", "echo new > made/c", "rm made/b"])
+func aFileOfAFolderToBeLeftUnchangedIsNotToBeChangedAddedOrRemoved(script: String) throws {
+  let file = described(
+    "{\"step\": \"generated\", \"run\": [\"sh\", \"-c\", \"\(script)\"], "
+      + "\"leaves-unchanged\": [\"made\"], \"always-runs\": true, \"fix\": \"mend it\"}")
+  try inRepository(["made/a": "1", "made/b": "1", descriptionFile: file]) { folder in
+    let said = try entriesSaid(in: folder)
+    let first = try #require(said.first)
+    #expect(first.hasPrefix("p: generated failed: sh -c "), "\(said)")
+    #expect(first.contains(" wrote made anew, which "), "\(said)")
+  }
+}
