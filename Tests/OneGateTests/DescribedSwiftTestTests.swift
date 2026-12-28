@@ -637,10 +637,20 @@ private func refusalOfTheList(_ source: String, elsewhere: Set<String> = []) thr
       + "Swift Testing")
 }
 
-/// The one target that holds no test is the other system's, so no target is refused for it, and the package is.
+/// The one target that holds no test is the other system's, so no target is refused for it, and the entries that run here
+/// are, as none of them names a target that stands there.
 @Test func aPackageWhoseListHoldsNoTestIsRefused() throws {
   let said = try refusalOfTheList("import Testing\n", elsewhere: ["ListedTests"])
-  #expect(said == "the package . has no test: add a test target, or take its step out")
+  #if os(macOS)
+    let (here, there) = ("macOS", "linux")
+  #else
+    let (here, there) = ("linux", "macOS")
+  #endif
+  #expect(
+    said
+      == "the package . holds no test on \(here): each of its test targets, ListedTests (Tests/ListedTests), is named in "
+      + "one-gate.json by entries of \(there) alone. Give each \"swift-test\" of the package that runs on \(here) "
+      + "\"only-on\": \"\(there)\" too, or have it name one of them that holds a test on \(here)")
 }
 
 @Test func aPackageThatTakesOneOutsideTheRepositoryByAPathIsRefused() throws {

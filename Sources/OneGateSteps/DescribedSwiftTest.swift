@@ -227,8 +227,16 @@ func listedSwiftTests(
         + "Package.swift")
   }
   guard !listed.isEmpty else {
+    // a package of no test target is refused by swift test list itself, and one that is to hold a test above
+    let here = GateSystem.current.described
+    let left = package.targets.filter { $0.type == "test" }.map { "\($0.name) (\($0.path))" }
+    let there = GateSystem.allCases.filter { $0 != .current }.map(\.described).joined()
     throw Refused(
-      "the package \(tests.package) has no test: add a test target, or take its step out")
+      "the package \(tests.package) holds no test on \(here): each of its test targets, \(left.joined(separator: ", ")), is "
+        + "named in \(descriptionFile) by entries of \(there) alone. Give each "
+        + "\"\(DescriptionKey.swiftTest.rawValue)\" of the package that runs on \(here) "
+        + "\"\(DescriptionKey.onlyOn.rawValue)\": \"\(there)\" too, or have it name one of them "
+        + "that holds a test on \(here)")
   }
   return listed
 }
