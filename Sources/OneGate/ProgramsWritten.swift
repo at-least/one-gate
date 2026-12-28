@@ -92,7 +92,8 @@ private final class ProgramsWritten: SyntaxVisitor {
           "have another process write the program: write the text to \(beside) with no mode, then run "
             + "[\"install\", \"-m\", \"\(mode)\", \(beside), \(given.path)] by what this file runs a program with, and "
             + "go on once it has ended, with no change of the mode after it; where the repository has a helper that "
-            + "does this, call it instead"
+            + "does this, call it instead; the text stays beside the program, so where the test lists or compares that "
+            + "folder it is written to another one; a file that nothing starts is written with no text, which is not found"
         ))
     }
   }

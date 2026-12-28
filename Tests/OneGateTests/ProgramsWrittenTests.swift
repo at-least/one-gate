@@ -51,7 +51,8 @@ func aProgramThatTheTestsProcessWritesIsFound(body: String, path: String) {
         + "file (\"Text file busy\") [program-written-by-a-child]\n  fix: have another process write the program: write "
         + "the text to program.path + \".text\" with no mode, then run [\"install\", \"-m\", \"755\", program.path + "
         + "\".text\", program.path] by what this file runs a program with, and go on once it has ended, with no change of "
-        + "the mode after it; where the repository has a helper that does this, call it instead"
+        + "the mode after it; where the repository has a helper that does this, call it instead; the text stays beside the program, so where the test lists or compares that folder it "
+        + "is written to another one; a file that nothing starts is written with no text, which is not found"
     ])
 }
 
