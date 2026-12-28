@@ -685,33 +685,49 @@ private func refusalOfTheList(_ source: String, elsewhere: Set<String> = []) thr
   }
 }
 
-/// As Swift 6.4.3 writes a plugin of the package's own and one of another's.
-@Test func thePluginsOfATargetAreReadAndOneInAFormNotKnownIsRefused() throws {
-  func plugins(_ usages: String) throws -> [String: [String]] {
-    try pluginsOfTargets(
-      dumped: Data(
-        #"{"targets": [{"name": "A", "pluginUsages": \#(usages)}, {"name": "B"}]}"#.utf8),
-      of: "server")
-  }
-  #expect(
-    try plugins(#"[{"plugin": ["Lint", null]}, {"plugin": ["Made", "maker"]}]"#)
-      == ["A": ["Lint", "Made"]])
-  #expect(try plugins("null") == [:])
-  for form in [
-    #"{"plugin":{"name":"Lint"}}"#, #"{"plugin":[]}"#, #"{"plugin":[null,"maker"]}"#,
-    #"{"made":["Lint",null]}"#, #""Lint""#,
-  ] {
-    let refused = #expect(throws: Refused.self) { try plugins("[\(form)]") }
+/// A plugin runs as what uses it is built, so its sources, and those of the tool it runs, are what the tests are built
+/// from: of the package's own, and of another package in the repository, whose every source is.
+@Test func thePluginsOfATargetAreAmongWhatItsTestsAreBuiltFrom() throws {
+  let plugin = """
+    import PackagePlugin
+
+    @main struct Plugin: BuildToolPlugin {
+      func createBuildCommands(context: PluginContext, target: Target) -> [Command] { [] }
+    }
+
+    """
+  try inRepository([
+    "Package.swift": manifest(
+      "Linted",
+      """
+      dependencies: [.package(path: "other")],
+      targets: [
+        .executableTarget(name: "Tool"),
+        .plugin(name: "Lint", capability: .buildTool(), dependencies: ["Tool"]),
+        .plugin(name: "Unused", capability: .buildTool()),
+        .target(name: "Linted", plugins: ["Lint", .plugin(name: "OtherLint", package: "other")]),
+        .testTarget(name: "LintedTests", dependencies: ["Linted"]),
+      ]
+      """),
+    "Sources/Tool/main.swift": "", "Plugins/Lint/a.swift": plugin,
+    "Plugins/Unused/a.swift": plugin, "Sources/Linted/a.swift": "",
+    "Tests/LintedTests/a.swift": "",
+    "other/Package.swift": manifest(
+      "other",
+      """
+      products: [.plugin(name: "OtherLint", targets: ["OtherLint"])],
+      targets: [.plugin(name: "OtherLint", capability: .buildTool())]
+      """),
+    "other/Plugins/OtherLint/a.swift": plugin,
+  ]) { folder in
+    let package = try SwiftPackageRead(
+      ".", root: folder, files: Repository(holding: folder).files())
     #expect(
-      refused?.description.hasPrefix(
-        "swift package dump-package in the package server wrote \(form) as a plugin of the target A: OneGate reads "
-      )
-        == true, "\(refused as Any)")
+      try package.reads(of: ["LintedTests"]) == [
+        "Package.swift", "Plugins/Lint", "Sources/Linted", "Sources/Tool", "Tests/LintedTests",
+        "other/Package.swift", "other/Plugins/OtherLint",
+      ])
   }
-  let refused = #expect(throws: Refused.self) {
-    try pluginsOfTargets(dumped: Data("{}".utf8), of: ".")
-  }
-  #expect(refused?.description.contains(" wrote nothing as its targets: ") == true)
 }
 
 /// The wait for the gate's lock is told where all else of the run is, and not to this process's own output.
