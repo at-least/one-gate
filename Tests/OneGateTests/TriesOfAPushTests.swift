@@ -1039,7 +1039,7 @@ func aFileOfAKeptReviewPastItsBoundIsRefusedUnread(path: String) throws {
 }
 
 /// Findings of which each is as large as one may be are refused by their sizes together, at the first that is past what all may
-/// hold, and none of them is read.
+/// hold, and none of them is read: each file is NUL bytes alone, which a reading refuses as no finding.
 @Test func theFindingsOfAKeptReviewPastTheirBoundTogetherAreRefusedUnread() throws {
   let (ofOne, ofAll) = (4 << 20, 64 << 20)
   let first = ofAll / ofOne + 1
@@ -1048,6 +1048,7 @@ func aFileOfAKeptReviewPastItsBoundIsRefusedUnread(path: String) throws {
     for number in 1...(first + 1) {
       let path = "\(kept)/findings/kite/a-\(number).md"
       let file = try FileHandle(forUpdating: URL(fileURLWithPath: path))
+      try file.truncate(atOffset: 0)
       try file.truncate(atOffset: UInt64(ofOne))
       try file.close()
     }
