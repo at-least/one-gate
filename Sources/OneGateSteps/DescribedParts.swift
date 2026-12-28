@@ -919,7 +919,9 @@ private func withWhys(_ whys: [String], _ work: () throws -> Void) throws {
 /// there, so that one made is a change.
 private func sha256OfEachFile(at path: String) throws -> [String: String] {
   guard FileManager.default.fileExists(atPath: path) else { return [:] }
-  guard isFolder(path) else { return ["": try sha256(of: path)] }
+  guard isFolder(path) else {
+    return Dictionary(uniqueKeysWithValues: zip([""], try sha256(ofEach: [path])))
+  }
   let files = try pathsBelow(folder: path).filter { !isFolder("\(path)/\($0)") }
   let held = try sha256(ofEach: files.map { "\(path)/\($0)" })
   return Dictionary(uniqueKeysWithValues: zip(files, held))

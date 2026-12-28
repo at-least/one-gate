@@ -779,6 +779,30 @@ func aProgramThatPrintsOnIsEndedAtItsBound(silence: String) throws {
   }
 }
 
+/// By itself and in its folder: the program that hashes the files says of it what whoever wrote the step cannot use.
+@Test(
+  .enabled(if: geteuid() != 0, "root reads a file whatever its rights are"),
+  arguments: ["made/locked", "made"])
+func aFileToBeLeftUnchangedThatIsNotReadIsToldWithTheSystemsWordsAndTheMend(named: String) throws {
+  let file = described(
+    "{\"step\": \"generated\", \"run\": [\"true\"], \"leaves-unchanged\": [\"\(named)\"], "
+      + "\"always-runs\": true, \"fix\": \"mend it\"}")
+  try inRepository(["made/locked": "1", "made/a": "1", descriptionFile: file]) { folder in
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o000], ofItemAtPath: "\(folder)/made/locked")
+    let said = try entriesSaid(in: folder)
+    let first = try #require(said.first)
+    #expect(
+      first.contains(
+        "/made/locked was not read, as the system answered Permission denied: nothing is known of what it holds, so mend "
+          + "what keeps this process from it, its rights or the volume it is on, and run the command again"
+      ),
+      "\(said)")
+    #expect(!first.contains("sha256sum"), "\(said)")
+    #expect(!first.contains("shasum"), "\(said)")
+  }
+}
+
 @Test(arguments: ["echo new > made/a", "echo new > made/c", "rm made/b"])
 func aFileOfAFolderToBeLeftUnchangedIsNotToBeChangedAddedOrRemoved(script: String) throws {
   let file = described(

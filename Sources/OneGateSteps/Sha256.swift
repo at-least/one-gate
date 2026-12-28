@@ -8,11 +8,21 @@ package func sha256(of path: String) throws -> String {
   return try hash(in: try answer(words), printedBy: words)
 }
 
-/// The same of each of the files, in their order, as many named to one program as its words have room for.
+/// The same of each of the files, in their order, as many named to one program as its words have room for. One
+/// that is not read is refused by `NotRead`.
 package func sha256(ofEach paths: [String]) throws -> [String] {
   try portions(of: paths, after: hashing([])).flatMap { named in
     let words = hashing(named)
-    let lines = try answer(words).split(separator: "\n")
+    let printed: String
+    do { printed = try answer(words) } catch let refused as Refused
+      where refused.isOfTheProgramItself
+    {
+      try refuseIfInterrupted()
+      // it says of a file it could not read neither what for nor the mend, which the reading of it here does
+      for path in named { try eachPiece(ofFile: path) { _ in true } }
+      throw refused
+    }
+    let lines = printed.split(separator: "\n")
     guard lines.count == named.count else {
       throw Refused("\(words[0]) printed \(lines.count) lines for \(named.count) files")
     }
