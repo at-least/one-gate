@@ -496,10 +496,17 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
     let saysAllRan = trailers.contains {
       $0.key == "Untested" && withoutItsMarks($0.value) == "none"
     }
-    if saysAllRan {
+    // `none, a text alone` says no more than `none`; with any other word behind it, it may name what is still to run
+    let saysNoneAsATextAloneChanged = trailers.contains {
+      $0.key == "Untested"
+        && withoutItsMarks($0.value).wholeMatch(
+          of: /none\s*[,:(](?:\s*\b(?:a|as|and|only|alone|changed|texts?|comments?|documents?)\b)+/
+            .wordBoundaryKind(.simple)) != nil
+    }
+    if saysAllRan || saysNoneAsATextAloneChanged {
       let answered = answers.joined(separator: "; ")
       // a run to come beside a run of a part is the same fault, and told as that of the part alone
-      if let flag = flagOfAPartOfTheTests(gate), !namesAWholeRunThatEnded(gate) {
+      if saysAllRan, let flag = flagOfAPartOfTheTests(gate), !namesAWholeRunThatEnded(gate) {
         off.append(
           "commit \(parts[0]): Untested: says none, which is that all ran, though Gate: names a run of a part of the tests "
             + "(\(flag)) and no whole run that ended: write Untested: the tests that \(flag) left out, left to one-gate "

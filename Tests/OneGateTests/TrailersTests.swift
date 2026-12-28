@@ -756,6 +756,48 @@ func anEndWithARunToComeStandsBesideAnUntestedThatNamesIt(gate: String) throws {
   }
 }
 
+/// `none` with no more behind it than that a text alone changed says what `none` says.
+@Test(arguments: [
+  "none, a text alone", "none, as comments and documents alone changed", "none (documents only)",
+  "none: a comment alone", "None (a document and comments only).",
+])
+func noneAsATextAloneChangedIsReadAsNoneBesideARunToCome(untested: String) throws {
+  let gate =
+    "one-gate standard: the files meet the standard; the full gate is left to the run that lands the branch"
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
+    let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    let line = try #require(refusal(folder)?.split(separator: "\n").first)
+    #expect(
+      line
+        == "commit \(short) Title: Untested: says none, which is that nothing is left to run, though Gate: says "
+        + "\(gate), which names a run still to come: write Untested: one-gate test, which is still to run"
+    )
+  }
+  // where no run is to come it stands, and a run of a part of the tests is asked of the bare `none` alone
+  let good = [
+    "one-gate standard: the files meet the standard", "none (documents only)",
+    "swift test --filter X: 3 passed",
+  ]
+  try withUnpushed(good.map { "Title\n\nGate: \($0)\nUntested: \(untested)" }) { folder in
+    #expect(refusal(folder) == nil)
+  }
+}
+
+/// `none` with anything else behind it may name what is still to run, and stands.
+@Test(arguments: [
+  "none of its own; the macOS half, left to macOS", "none on Linux; macOS before the tag",
+  "none; the whole gate on the branch's tip", "none (one-gate test runs on the tip)",
+  "none beyond the gate to come", "none (the drawing is built in a commit of its own)",
+  "none, a text alone; the whole gate on the tip",
+])
+func noneWithMoreBehindItStandsBesideARunToCome(untested: String) throws {
+  let gate =
+    "one-gate standard: the files meet the standard; the full gate is left to the run that lands the branch"
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
+    #expect(refusal(folder) == nil)
+  }
+}
+
 /// Beside `Untested: none` a line stands that names no run to come (one that is over, what a gate does by habit), and one
 /// that names it beside a whole run that ended, in another `Gate:` of the message too.
 @Test(arguments: [
