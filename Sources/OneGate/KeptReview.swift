@@ -13,6 +13,10 @@ private let findingsName = "findings"
 /// new version within hours, and what was kept before has to be sent all the same. Raised where the folder's form changes.
 private let formOfAKeptReview = 1
 
+/// The kinds of the findings that a review raises: a point of a range or of a part of a path, and a failed review. The other
+/// kinds are what one repository tells another.
+private let kindsThatReviewsRaise = ["range", "path", "failed"]
+
 /// The most findings that a kept folder may name, its points and the failed reviews that it closes: of the points
 /// `pointsOfFoundBound` holds too, and a review closes one for each reviewer and commit of its range at the most.
 let findingsOfAKeptReviewBound = 1000
@@ -240,8 +244,8 @@ struct KeptReview {
     }
   }
 
-  /// Refuses a finding that is none, holds a key or is not open otherwise than as a failed review that a review closed, and more
-  /// points than one has.
+  /// Refuses a finding that is none, holds a key, is open and of a kind that no review raises, or is not open otherwise than as a
+  /// failed review that a review closed, and more points than one has.
   /// In a closed one no key is looked for: nothing of its text is written (`change(over:)`), and that is what stood on origin,
   /// where an older OneGate may have left a key that this one knows.
   private func refuseTheFindings(called wrong: (String) -> Refused) throws {
@@ -261,7 +265,13 @@ struct KeptReview {
       if let key = keysOfServices(in: text.utf8).first {
         throw wrong("\(path) holds \(key.kind)")
       }
-      if finding["kind"] != "failed" { points += 1 }
+      let kind = finding["kind"] ?? "none"
+      guard kindsThatReviewsRaise.contains(kind) else {
+        throw wrong(
+          "\(path) is of the kind \(kind), and a review raises findings of the kinds "
+            + "\(kindsThatReviewsRaise.joined(separator: ", ")) alone")
+      }
+      if kind != "failed" { points += 1 }
       guard points <= pointsOfFoundBound else {
         throw wrong("it holds more than the \(pointsOfFoundBound) points that one review has")
       }

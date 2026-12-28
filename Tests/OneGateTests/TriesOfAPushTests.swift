@@ -553,6 +553,26 @@ private func saidWhereThePointsWereNotTold(_ kept: String, in checkout: String, 
   }
 }
 
+/// An open finding of a kind that no review writes, as what one repository tells another, is refused, with nothing pushed and the
+/// folder left.
+@Test(arguments: ["feedback", "answer"])
+func aKeptFindingOfAKindThatNoReviewWritesIsRefused(kind: String) throws {
+  try withAKeptReview(
+    points: [findingFileOfATest.replacing("kind: range", with: "kind: \(kind)")]
+  ) { checkout, home, origin, kept in
+    let before = try gitAnswer(["rev-parse", "main"], in: origin)
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(
+      said.contains("\(asReviewSendNames(kept))/findings/kite/a-1.md is of the kind \(kind)"),
+      "\(said)")
+    #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
+    #expect(
+      try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
+    #expect(FileManager.default.fileExists(atPath: kept))
+  }
+}
+
 /// A machine's file whose one reviewer has its reviews made by a command, and so gives none that tells a session.
 private func machineFileThatGivesReviewsAway(_ findings: String) -> String {
   """
