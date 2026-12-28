@@ -36,7 +36,7 @@ struct KeptReview {
   /// What of a manifest is read whatever its form.
   private struct Header: Decodable {
     var form: Int
-    /// The one that wrote it, for the words of a refusal alone.
+    /// The one that wrote it, for the words of a refusal alone, before which a key is looked for in it.
     var version: String
   }
 
@@ -155,6 +155,9 @@ struct KeptReview {
     }
     // before the rest, which another form may write otherwise
     let header = try decoded(Header.self, from: data)
+    if let key = keysOfServices(in: header.version.utf8).first {
+      throw wrong("the version in \(path) holds \(key.kind)")
+    }
     guard header.form == formOfAKeptReview else {
       throw wrong(
         "it is of the form \(header.form), and the form \(formOfAKeptReview) is read; OneGate \(header.version) wrote it, "

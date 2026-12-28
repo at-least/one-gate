@@ -714,7 +714,7 @@ func whatIsNoKeptFolderIsNotSaidToBeDeletable(given: String) throws {
 
 /// Where a kept folder may hold a key, written there by hand.
 enum PlaceOfAKey: CaseIterable {
-  case finding, nameOfAProof, proof, line, message, tell
+  case finding, nameOfAProof, proof, line, message, tell, version
 }
 
 /// A key goes to origin from no place of a folder: it is refused before anything is pushed, by its kind and where it stands, and
@@ -750,6 +750,11 @@ func aKeptReviewThatHoldsAKeyIsRefused(at place: PlaceOfAKey) throws {
       holding = "review.json"
     case .tell:
       try replace("the points", with: madeUpToken, in: "review.json")
+      holding = "review.json"
+    case .version:
+      // of another form, whose refusal names the version
+      try replace("\"form\" : 1,", with: "\"form\" : 2,", in: "review.json")
+      try replace("\"\(oneGateVersion)\"", with: "\"\(madeUpToken)\"", in: "review.json")
       holding = "review.json"
     }
     let before = try gitAnswer(["rev-parse", "main"], in: origin)
