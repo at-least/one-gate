@@ -110,6 +110,15 @@
           "fix": "read a file by bytes(ofFile:), textInUTF8(ofFile:), textOfAll(ofFile:) or eachPiece(ofFile:), of Sources/OneGateSteps/Files.swift, and open one by openUninterrupted(_:_:_:), openatUninterrupted(_:_:_:_:) or fileHandle(toRead:), of Openings.swift beside it"
         },
         {
+          "check": "no-array-is-made-where-a-signals-handler-opens-a-file",
+          "why": "an array is made on the heap, and the handler of a signal opens files by Openings.swift too: it may have interrupted the very thread that holds the lock of an allocation, and then waits for ever. No test sees that, as the signal has to come in the middle of another allocation. This names every [ of that file, and Array, Set and Dictionary by name. It does not see: a text, a class or a closure that is made there; what a function of another file makes that is called there",
+          "refuse-lines": {
+            "pattern": "\\[|\\b(ContiguousArray|Array|Set|Dictionary)\\b",
+            "among": ["Sources/OneGateSteps/Openings.swift"]
+          },
+          "fix": "compare with each value by itself, as mayWaitForAProgram does: kind != S_IFREG && kind != S_IFDIR"
+        },
+        {
           "check": "no-test-asks-github",
           "why": "git asks an origin at GitHub over the network, so the test waits for it and hangs on what it answers. This names an address written where git is given it; it does not see one under a variable's name",
           "refuse-lines": {

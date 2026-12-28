@@ -52,9 +52,10 @@ func mayWaitForAProgram(_ folder: Int32, _ name: UnsafePointer<CChar>) -> Bool {
   return unsafe fstatat(folder, name, &its, 0) == 0 && mayWaitForAProgram(its)
 }
 
-/// The two kinds are compared one by one and stand in no array, which would be made on the heap: the handler of a signal opens
-/// files too (`openUninterrupted`), and may have interrupted the very thread that holds the lock of an allocation. No test holds
-/// this, as such an allocation is seen only where the signal comes in the middle of another.
+/// The two kinds are compared one by one and stand in no array, which would be made on the heap: the handler of a signal
+/// opens files too (`openUninterrupted`), and may have interrupted the very thread that holds the lock of an allocation. A
+/// check of one-gate.json refuses an array in this file. It does not see what else is made on the heap, as a text, nor what
+/// a function of another file makes that is called here.
 private func mayWaitForAProgram(_ its: stat) -> Bool {
   let kind = its.st_mode & S_IFMT
   return kind != S_IFREG && kind != S_IFDIR
