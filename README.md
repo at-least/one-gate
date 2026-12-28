@@ -681,8 +681,9 @@ is `true` is left out where it is not so.
     are silent when its classpath or JDK is wrong.
   - `"refuse-lines"` refuses each line a pattern matches in some files, and an exception whose file holds none. The
     pattern is a regular expression as Swift's `Regex` reads one, with `\b` between a letter, a digit or a `_` and any
-    other character. One that reads a file which is no text, as an image in a folder of `"among"`, is refused by the
-    standard, before anything of the gate runs: `"endings"` names the files it is of, or `"except"` those it is not.
+    other character. One that reads a file which is no text, as an image in a folder of `"among"`, or one with a line too
+    long to be judged whole, is refused by the standard, before anything of the gate runs: `"endings"` names the files it
+    is of, or `"except"` those it is not.
 - `"reads"` are what a step is run again for, and what a check is, with its whole part ("The two runs", below);
   `"reads-its-sources"` adds the folders a step's `swift-test`'s targets are built from, and `"always-runs"` stands in
   place of both. A check that looks at more than files (the commits, the clock, the machine) has no `"reads"`, and so
@@ -740,8 +741,9 @@ is refused, as its configuration is OneGate's.
 `one-gate test` refuses, before anything is built, all of these in one run (but oxlint's findings, which wait for tsc,
 and what Xcode resolves of a target's settings, which waits for the project to be in order):
 
-- A `"refuse-lines"` of `one-gate.json`, of either system, that reads a file which is no text in UTF-8, or a link that
-  leads nowhere, as whether it holds such a line cannot be told.
+- A `"refuse-lines"` of `one-gate.json`, of either system, that reads a file which is no text in UTF-8 or has a line
+  longer than `mostBytesOfALine` in Sources/OneGateSteps/DescribedLines.swift, or a link that leads nowhere, as whether it
+  holds such a line cannot be told.
 - A text of any kind that tells a decision by who made it and when, the word user, audit or 使用者 and a date (`user
   <date>`, `user's word of <date>`, `使用者決策 <date>`; a log of what was done puts the date first): it states the design,
   and the reason beside it. A commit a push would publish is held to it in its message too.
