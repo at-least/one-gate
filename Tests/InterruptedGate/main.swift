@@ -279,29 +279,42 @@ if place == "simulator" {
         say: say)
     })
 }
-if place == "simulator-that-falls-silent" {
-  // as "simulator", with the folder holding the file "printed" after it. The clock of the bounds is first asked as the
-  // program begins, and waits until that is there, so what was printed is always read at a later time than the first; and
-  // each asking after it stands one silence that a program is ended for past the one before
+/// `one-gate simulator` for the words of `program`, its simulator held in the folder `holds` and its bounds by `clock`.
+func runOnTheStandIn(_ program: ArraySlice<String>, heldIn holds: String, clock: ClockOfBounds)
+  -> Never
+{
+  exit(
+    exitOnError {
+      try runOnASimulator(
+        "iPhone 17 Pro", iOS: .newest, Array(program), in: simulators(heldIn: holds), clock: clock,
+        say: say)
+    })
+}
+if place == "simulator-with-a-silence-at-each-look" {
+  // as "simulator", with the folder holding the file "printed" after it. The clock of the bounds is first asked before the
+  // program starts, and from the second time on waits until that is there, so what was printed before it is always read at a
+  // later time than the first. Each asking stands one silence that a program is ended for past the one before, and adds a
+  // byte to the file "asked" of that folder
   let words = Array(CommandLine.arguments.dropFirst(2))
   let start = ContinuousClock.now
-  let clock: ClockOfBounds = {
+  runOnTheStandIn(words.dropFirst(), heldIn: words[0]) {
     let folder = "\(words[0])/../.."
-    while !FileManager.default.fileExists(atPath: "\(folder)/printed") {
-      Thread.sleep(forTimeInterval: 0.01)
-    }
     return exitOnError {
       let asked = try textIfThere(ofFile: "\(folder)/asked") ?? ""
+      while !asked.isEmpty, !FileManager.default.fileExists(atPath: "\(folder)/printed") {
+        Thread.sleep(forTimeInterval: 0.01)
+      }
       try "\(asked).".write(toFile: "\(folder)/asked", atomically: true, encoding: .utf8)
       return start + .seconds(asked.count * (secondsOfSilenceOnASimulator + 1))
     }
   }
-  exit(
-    exitOnError {
-      try runOnASimulator(
-        "iPhone 17 Pro", iOS: .newest, Array(words.dropFirst()), in: simulators(heldIn: words[0]),
-        clock: clock, say: say)
-    })
+}
+if place == "simulator-a-minute-later" {
+  // as "simulator", with a file named before the program: a minute goes by on the clock of the bounds as that comes to be
+  // there
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  runOnTheStandIn(
+    words.dropFirst(2), heldIn: words[0], clock: clock(until: [words[1]], standsStillAgain: true))
 }
 if place == "two-simulators-of-one-turn" {
   // the second's work fails; says whether the turn is held once the first is deleted

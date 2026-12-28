@@ -213,7 +213,7 @@ private func onTheStandIn(
 @Test func aProgramThatFallsSilentIsEndedWithItsCommandAndItsSimulatorDeleted() throws {
   let ran = try onTheStandIn(
     ["sh", "-c", "echo began $NSUnbufferedIO; : >printed; exec sleep 900", "{udid}"],
-    place: "simulator-that-falls-silent")
+    place: "simulator-with-a-silence-at-each-look")
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(ran.text.split(separator: "\n").contains("began YES"), "\(ran.text)")
   #expect(ran.text.contains("sh -c echo began"), "\(ran.text)")
@@ -225,26 +225,81 @@ private func onTheStandIn(
   #expect(ran.left.isEmpty, "\(ran.text)")
 }
 
-/// Those in the line read the holder's file: it says from when on the program has printed nothing, and no more once it
-/// has ended, for the command and for a step on a simulator alike, with no bound of silence of its own.
-@Test func theFileOfTheTurnSaysWhenTheHoldersProgramPrintedLast() throws {
-  let holder = "state/holds-turn/one simulator.holder"
-  let ran = try onTheStandIn(["sh", "-c", "cat '\(holder)'", "{udid}"])
-  #expect(ran.text.contains("\"printedAt\":"), "\(ran.text)")
+/// How long another project's tests hold the Mac's screen is no time of this program's: more silences go by than it may have,
+/// and more than the hour that it has in all, and it ends by itself.
+@Test func aProgramThatWaitsForAnotherProjectsTestsIsEndedByNoBound() throws {
+  let longer = Int(programTimeBound / .seconds(secondsOfSilenceOnASimulator)) + 3
+  let work = """
+    echo "waiting for another project's macOS UI tests to finish"; : >printed
+    until [ "$(wc -c <asked)" -ge \(longer) ]; do sleep 0.05; done; exit 7
+    """
+  let ran = try onTheStandIn(
+    ["sh", "-c", work, "{udid}"], place: "simulator-with-a-silence-at-each-look")
+  #expect(ran.end == .exited(7), "\(ran.text)")
+}
 
+/// The command's own two streams are two files here, as in `one-gate simulator … 2>errors`.
+@Test func aProgramsErrorsArePassedOnToTheCommandsStandardErrorWhereThatIsAnotherFile() throws {
+  try besideTheStandIn { folder, state in
+    let (end, output, errors) = try attempt(
+      [
+        try besideTheTests("interrupted-gate"), "simulator", "\(state)/holds", "sh", "-c",
+        "echo an answer; echo a warning >&2", "{udid}",
+      ], in: folder, environment: .ofThisProcess(adding: environment(of: state)),
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(0), "\(output)\n\(errors)")
+    let (ofOutput, ofErrors) = (output.split(separator: "\n"), errors.split(separator: "\n"))
+    #expect(ofOutput.contains("an answer"), "\(output)")
+    #expect(!ofOutput.contains("a warning"), "\(output)")
+    #expect(ofErrors.contains("a warning"), "\(errors)")
+    #expect(!ofErrors.contains("an answer"), "\(errors)")
+  }
+}
+
+/// Those in the line read the holder's file: it says from when on the program has printed nothing, of a later line too, and
+/// no more once it has ended, while the simulator is deleted and the turn still held; for the command and for a step on a
+/// simulator alike, with no bound of silence of its own. A minute goes by on the clock of the bounds once the program has
+/// printed its line, so that it is told of at the next look.
+@Test(arguments: ["simulator-a-minute-later", "steps-on-simulators-a-minute-later"])
+func theFileOfTheTurnSaysWhenTheHoldersProgramPrintedLast(place: String) throws {
+  let holder = "state/holds-turn/one simulator.holder"
+  let program = """
+    told() { grep -o '"printedAt":[0-9.e+-]*' '\(holder)' | cut -d : -f 2; }
+    began=$(told); echo "$began" >state/began
+    echo a line; : >state/printed
+    looks=0
+    until later=$(told); [ -n "$later" ] && [ "$later" != "$began" ]; do
+      looks=$((looks + 1)); [ $looks -lt 1200 ] || { echo "no later line was told of"; exit 9; }
+      sleep 0.05
+    done
+    echo "$later" >state/later
+    """
   let file = """
     {"systems": ["macOS"], "parts": [{"part": "p", "steps": [
       {"step": "reads", "simulator": "iPhone 17 Pro", "always-runs": true, "fix": "mend it",
-       "run": ["sh", "-c", "grep -c printedAt '\(holder)' >seen", "{udid}"]}]}]}
+       "run": ["sh", "program.sh", "{udid}"]}]}]}
     """
-  try besideTheStandIn(files: ["a": "a", ".gitignore": "seen\nstate\n", "one-gate.json": file]) {
-    folder, state in
+  try besideTheStandIn(
+    files: [".gitignore": "state\n", "one-gate.json": file, "program.sh": program]
+  ) { folder, state in
+    try write(["delete-does": "cat '\(holder)' >\"$state/as-it-is-deleted\""], in: state)
+    let before = Date()
     let (end, text) = try attemptInOneLog(
-      [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds"], in: folder,
+      [try besideTheTests("interrupted-gate"), place, "\(state)/holds", "\(state)/printed"]
+        + (place == "simulator-a-minute-later" ? ["sh", "program.sh", "{udid}"] : []), in: folder,
       environment: .ofThisProcess(adding: environment(of: state)),
       stoppingAfter: .seconds(secondsUntilATestGivesUp))
     #expect(end == .exited(0), "\(text)")
-    #expect(try String(contentsOfFile: "\(folder)/seen", encoding: .utf8) == "1\n", "\(text)")
+    func time(_ name: String) throws -> Date {
+      let told = said(in: "\(state)/\(name)").trimmingCharacters(in: .newlines)
+      return Date(timeIntervalSinceReferenceDate: try #require(Double(told), "\(name): \(told)"))
+    }
+    let (began, later) = (try time("began"), try time("later"))
+    #expect((before...Date()).contains(began), "\(before) \(began)")
+    #expect((began...Date()).contains(later), "\(began) \(later)")
+    let afterwards = said(in: "\(state)/as-it-is-deleted")
+    #expect(afterwards.contains("\"process\":"), "\(text)")
+    #expect(!afterwards.contains("printedAt"), "\(afterwards)")
   }
 }
 

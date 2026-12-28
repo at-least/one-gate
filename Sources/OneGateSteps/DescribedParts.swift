@@ -1020,7 +1020,7 @@ func attemptInOneLog(
       let stop = try program.stop()
       return (try trimmedText(of: output), "", stop)
     }
-    var toTheLine = telling.map { SilenceToldToThoseThatWait(under: $0) }
+    var toTheLine = telling.map { SilenceToldToThoseThatWait(under: $0, at: clock()) }
     defer { toTheLine?.end() }
     var program = try Running(
       words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(file),
@@ -1050,7 +1050,7 @@ func attemptInOneLog(
       {
         TimeOfAStep.current?.waited(waited, for: "the machine's screen")
       }
-      toTheLine?.look(printed: printed != size)
+      toTheLine?.look(at: now, printed: printed != size)
       size = printed
       if quiet.ran > bound {
         let (text, seen, stop) = try endAsItHangs(program, printingTo: output)

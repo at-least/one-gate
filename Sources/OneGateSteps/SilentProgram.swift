@@ -37,26 +37,28 @@ struct QuietOfAProgram {
 private let secondsBetweenTellings = 10
 
 /// Tells those that wait for the lock at `lock` how long the program that its holder runs has printed nothing: from its
-/// start, then of each line within `secondsBetweenTellings`.
+/// start, then of each line within `secondsBetweenTellings`, counted by the clock that the bounds of that program go by.
 struct SilenceToldToThoseThatWait {
   private let lock: String
   private var printed = Date()
   private var told: Date
-  private var toldAt = ContinuousClock.now
+  private var toldAt: ContinuousClock.Instant
 
-  /// Made before the program is started.
-  init(under lock: String) {
+  /// Made before the program is started, at `now`.
+  init(under lock: String, at now: ContinuousClock.Instant) {
     self.lock = lock
+    toldAt = now
     told = printed
     tellThoseThatWait(printedAt: printed, under: lock)
   }
 
-  mutating func look(printed didPrint: Bool) {
+  /// A look at `now`, `didPrint` where the program printed since the one before.
+  mutating func look(at now: ContinuousClock.Instant, printed didPrint: Bool) {
     if didPrint { printed = Date() }
-    guard printed != told, ContinuousClock.now - toldAt >= .seconds(secondsBetweenTellings) else {
+    guard printed != told, now - toldAt >= .seconds(secondsBetweenTellings) else {
       return
     }
-    (told, toldAt) = (printed, .now)
+    (told, toldAt) = (printed, now)
     tellThoseThatWait(printedAt: printed, under: lock)
   }
 
@@ -110,7 +112,7 @@ func endOfWatched(
     let output = "\(folder)/output"
     // one file where both streams are one here, by which their lines keep their order
     let errors = isOneFile(STDOUT_FILENO, STDERR_FILENO) ? output : "\(folder)/errors"
-    var toTheLine = SilenceToldToThoseThatWait(under: turn)
+    var toTheLine = SilenceToldToThoseThatWait(under: turn, at: clock())
     defer { toTheLine.end() }
     var program = try Running(
       words, environment: .ofThisProcess(adding: environment), output: .file(output),
@@ -134,7 +136,7 @@ func endOfWatched(
         }
         let now = clock()
         let printed = try passOn()
-        toTheLine.look(printed: printed)
+        toTheLine.look(at: now, printed: printed)
         _ = try quiet.look(at: now, printed: printed) {
           try streams.contains { try lastLine(of: $0.file).contains(waitsForTheScreen) }
         }
