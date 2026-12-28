@@ -10,28 +10,14 @@ package func sha256(of path: String) throws -> String {
 
 /// The same of each of the files, in their order, as many named to one program as its words have room for.
 package func sha256(ofEach paths: [String]) throws -> [String] {
-  var hashes: [String] = []
-  var named: [String] = []
-  var bytes = 0
-  func hashThoseNamed() throws {
-    if named.isEmpty { return }
+  try portions(of: paths, after: hashing([])).flatMap { named in
     let words = hashing(named)
     let lines = try answer(words).split(separator: "\n")
     guard lines.count == named.count else {
       throw Refused("\(words[0]) printed \(lines.count) lines for \(named.count) files")
     }
-    hashes += try lines.map { try hash(in: String($0), printedBy: words) }
-    named = []
-    bytes = 0
+    return try lines.map { try hash(in: String($0), printedBy: words) }
   }
-  for path in paths {
-    // far below what either system takes in the words of one program
-    if bytes + path.utf8.count > 100_000 { try hashThoseNamed() }
-    named.append(path)
-    bytes += path.utf8.count + 1
-  }
-  try hashThoseNamed()
-  return hashes
 }
 
 /// The same of a file that may be gone or no longer be read: nil then.

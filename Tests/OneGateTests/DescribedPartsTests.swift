@@ -758,9 +758,16 @@ func aProgramThatPrintsOnIsEndedAtItsBound(silence: String) throws {
 /// The SHA-256 of each file is taken by a program that is given the files by their paths, more of them than one program's
 /// words hold.
 @Test func aFileOfAFolderThatIsToBeLeftUnchangedIsFoundAmongMoreThanOneProgramIsGiven() throws {
-  let names = (1000..<2000).map { "made/\(String(repeating: "n", count: 200))\($0)" }
+  // folders in one another, as a file's own name has 255 bytes at the most, so that fewer files are as many words' bytes
+  let deep = [String](repeating: String(repeating: "n", count: 240), count: 4).joined(
+    separator: "/")
+  let names = (1000..<2100).map { "made/\(deep)/\($0)" }
+  // the paths that the program is given are longer, as they are whole
+  let given = portions(of: names, after: [])
+  try #require(given.count > 1, "one program takes all \(names.count) files")
+  let last = try #require(names.last)
   let file = described(
-    "{\"step\": \"generated\", \"run\": [\"sh\", \"-c\", \"echo new > \(names[999])\"], "
+    "{\"step\": \"generated\", \"run\": [\"sh\", \"-c\", \"echo new > \(last)\"], "
       + "\"leaves-unchanged\": [\"made\"], \"always-runs\": true, \"fix\": \"mend it\"}")
   var files = Dictionary(uniqueKeysWithValues: names.map { ($0, "1") })
   files[descriptionFile] = file
