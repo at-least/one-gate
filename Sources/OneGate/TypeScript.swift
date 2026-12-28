@@ -557,29 +557,38 @@ private func installPackages(for checked: [String], repository: String) throws {
   for folder in locked {
     let path = folder.isEmpty ? repository : "\(repository)/\(folder)"
     let named = folder.isEmpty ? "" : "\(folder)/"
-    if FileManager.default.fileExists(atPath: "\(path)/node_modules") {
-      let off = try packagesOffTheLock(in: path)
-      if off.isEmpty { continue }
-      throw Refused(
-        "\(off.joined(separator: "\n"))\n\(named)node_modules is not what \(named)package-lock.json names: run npm ci in "
-          + (folder.isEmpty ? "the repository's root" : folder))
-    }
-    guard
-      try attemptInOneLog(git(["check-ignore", "--quiet", "node_modules/a"]), in: path).end
-        == .exited(0)
-    else {
-      throw Refused(
-        "\(named)node_modules is not in .gitignore: add node_modules/ there, as the gate installs the packages whose "
-          + "types it reads")
-    }
-    try installingWhole("\(path)/node_modules", named: "\(named)node_modules", say: say) {
-      try passing(
-        npmInstall, in: path, fix: "the packages of \(named)package-lock.json were not installed")
-    }
-    say(
-      .passed(
-        "gate: installed \(named)node_modules, which was not there, from its package-lock.json, no package's script run"
-      ))
+    try installingOneAtATime(
+      in: repository, say: say,
+      isWhole: {
+        try FileManager.default.fileExists(atPath: "\(path)/node_modules")
+          && packagesOffTheLock(in: path).isEmpty
+      },
+      lookAndInstall: {
+        if FileManager.default.fileExists(atPath: "\(path)/node_modules") {
+          let off = try packagesOffTheLock(in: path)
+          if off.isEmpty { return }
+          throw Refused(
+            "\(off.joined(separator: "\n"))\n\(named)node_modules is not what \(named)package-lock.json names: run npm ci in "
+              + (folder.isEmpty ? "the repository's root" : folder))
+        }
+        guard
+          try attemptInOneLog(git(["check-ignore", "--quiet", "node_modules/a"]), in: path).end
+            == .exited(0)
+        else {
+          throw Refused(
+            "\(named)node_modules is not in .gitignore: add node_modules/ there, as the gate installs the packages whose "
+              + "types it reads")
+        }
+        try installingWhole("\(path)/node_modules", named: "\(named)node_modules", say: say) {
+          try passing(
+            npmInstall, in: path,
+            fix: "the packages of \(named)package-lock.json were not installed")
+        }
+        say(
+          .passed(
+            "gate: installed \(named)node_modules, which was not there, from its package-lock.json, no package's script run"
+          ))
+      })
   }
 }
 

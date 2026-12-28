@@ -508,7 +508,7 @@ import Testing
   }
 
   /// Origin refuses the findings of a turn once and takes the note of its failure: the turn has that end alone, and nothing
-  /// names a folder to be sent.
+  /// is kept. What the run prints of the refusal gives the command for a folder that stands, and names none.
   @Test func aTurnWhoseFailureGotToOriginKeepsNothingToBeSent() throws {
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
       let (opened, _) = try reviewed.opened()
@@ -523,7 +523,9 @@ import Testing
       #expect(try reviewed.idsOfTheFindings() == [], "\(text)")
       #expect(text.contains("not now"), "\(text)")
       #expect(try reviewed.keptReviews() == [], "\(text)")
-      #expect(!text.contains("review send"), "\(text)")
+      #expect(
+        text.contains("run one-gate review send <that folder> in a checkout of kite"), "\(text)")
+      #expect(!text.contains(/-[0-9a-f]{8}\.unsent/), "\(text)")
     }
   }
 
@@ -532,6 +534,7 @@ import Testing
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
       let (opened, _) = try reviewed.opened()
       try write(["tell": "#!/bin/sh\nexit 9\n"], in: reviewed.home)
+      try makeExecutable("\(reviewed.home)/tell")
       for turn in 1...3 {
         let (end, text) = try reviewed.review(
           "range", by: "echo 'Not read: port/a.txt'; echo 'Points raised: 0'")

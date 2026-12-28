@@ -18,8 +18,14 @@
         {
           "check": "test-programs-are-startable",
           "why": "a program the test process wrote may still be open for writing in a child another test forked, and Linux then refuses to start it",
-          "refuse-lines": { "pattern": "\"chmod\", \"\\+x\"", "among": ["Tests"] },
-          "fix": "make it a program by makeExecutable(path), of Tests/Fixtures/Programs.swift"
+          "refuse-lines": { "pattern": "\"chmod\", \"(\\+x|755)\"", "among": ["Tests", "MachineTests"] },
+          "fix": "make it a program by makeExecutable(path), of Tests/Fixtures/Programs.swift, or in MachineTests of MachineTests/Tests/MachineTests/Repositories.swift"
+        },
+        {
+          "check": "machine-test-programs-are-startable",
+          "why": "the same fault where program-written-by-a-child cannot see it, as the file is written in the helper write(_:in:) and given its mode at the call",
+          "refuse-lines": { "pattern": "posixPermissions: 0o755", "among": ["MachineTests"] },
+          "fix": "make it a program by makeExecutable(path), of MachineTests/Tests/MachineTests/Repositories.swift"
         },
         {
           "check": "machine-tests-throw-no-run-away",

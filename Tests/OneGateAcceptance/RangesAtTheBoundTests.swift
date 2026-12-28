@@ -184,8 +184,8 @@ import Testing
     }
   }
 
-  /// Origin refuses the points once and takes the end at the bound without them: the review has that end alone, and neither the
-  /// run nor the finding names a folder to be sent.
+  /// Origin refuses the points once and takes the end at the bound without them: the review has that end alone, and nothing is
+  /// kept. The run gives no command to send it, and the finding gives one for a folder that stands, naming none.
   @Test func anEndAtTheBoundThatGotToOriginWithoutItsPointsKeepsNothingToBeSent() throws {
     try withRangesBegun(notReviewing: []) { reviewed, _ in
       let commits = try reviewed.pushed(commits: 2)
@@ -200,7 +200,10 @@ import Testing
       #expect(try reviewed.idsOfTheFindings() == [failed], "\(text)")
       let finding = try reviewed.finding(failed)
       #expect(finding.contains("not now"), "\(finding)")
-      #expect(!finding.contains("review send"), "\(finding)")
+      #expect(
+        finding.contains("run one-gate review send <that folder> in a checkout of kite"),
+        "\(finding)")
+      #expect(!finding.contains(/-[0-9a-f]{8}\.unsent/), "\(finding)")
       #expect(try reviewed.keptReviews() == [], "\(text)")
       #expect(!text.contains("review send"), "\(text)")
     }

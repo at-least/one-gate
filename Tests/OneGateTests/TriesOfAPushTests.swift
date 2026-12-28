@@ -888,15 +888,20 @@ func aKeptReviewThatCannotBeReadIsNotSaidToBeDeletable() throws {
 }
 
 /// The finding of a failure is read days after its run, with none of its lines at hand: its mend says where a folder would lie,
-/// names no line of the run, and gives no command for a folder that may be gone.
+/// names no line of the run, and gives the command on the condition that a folder stands there, which may be gone.
 @Test func theMendOfAFailureSaysWhereAKeptFolderWouldLie() {
-  let mend = KeptReview.sentWhereOneStands
   #expect(
-    mend.contains(
-      "on the machine that made it, beside the review's answer, by a name that ends in .unsent"))
-  #expect(mend.contains("where one stands there"))
-  #expect(!mend.contains("line"))
-  #expect(!mend.contains("review send"))
+    KeptReview.sentWhereOneStands(in: "kite")
+      == "where a folder in which the review was kept stands on the machine that made it, beside the review's answer in "
+      + "~/\(reviewsFolderInHome)/kite/, by a name that ends in .unsent, run one-gate review send <that folder> in a "
+      + "checkout of kite on that machine")
+}
+
+/// A folder given where no checkout tells the repository: its place is written with the name left to be filled in.
+@Test func aRefusalOfWhatIsNoKeptFolderLeavesANameThatIsNotKnownToBeFilledIn() {
+  let error = #expect(throws: Refused.self) { try KeptReview(at: "/nowhere", of: nil) }
+  let said = error?.description ?? ""
+  #expect(said.contains("~/\(reviewsFolderInHome)/<repository>/, by a name"), "\(said)")
 }
 
 /// A path given by mistake, or a folder that another named as OneGate ends its own names, is of nothing that OneGate wrote, so
@@ -919,8 +924,8 @@ func whatIsNoKeptFolderIsNotSaidToBeDeletable(given: String) throws {
     #expect(names(.notGiven, error), "\(said)")
     #expect(
       said.hasSuffix(
-        "; give the folder in which a review was kept, on the machine that made it, beside the review's answer, by a name that "
-          + "ends in .unsent"), "\(said)")
+        "; give the folder in which a review was kept, on the machine that made it, beside the review's answer in "
+          + "~/\(reviewsFolderInHome)/kite/, by a name that ends in .unsent"), "\(said)")
   }
 }
 

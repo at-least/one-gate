@@ -136,7 +136,8 @@ private let twoPackages = [
   #expect(found[2].contains("NoSuchModule"))
   #expect(
     found[2].hasSuffix(
-      " [no-crash-in-test-support, no-assert, host-name-is-the-kernels]\n  fix: mend the package until swift package "
+      " [no-crash-in-test-support, program-written-by-a-child, no-assert, host-name-is-the-kernels]\n  fix: mend the "
+        + "package until swift package "
         + "describe answers in its folder; until then its files are read as a program's, not as test support"
     ))
 }

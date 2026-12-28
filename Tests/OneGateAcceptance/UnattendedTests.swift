@@ -1904,6 +1904,7 @@ func anOutputThatCannotBeReadIsToldAsThatWithItsPathAndTheError() throws {
           ".git/hooks/update":
             "#!/bin/sh\ncase $1 in refs/notes/gate/*) chmod 000 '\(sent.clone)/one-gate.Dockerfile' ;; esac\nexit 1\n"
         ], in: sent.origin)
+      try makeExecutable("\(sent.origin)/.git/hooks/update")
       let ran = try sent.unattended()
       #expect(ran.end == .exited(75), "\(ran.text)")
       #expect(ran.last.contains(" passed every step, and origin has no note of it"), "\(ran.last)")

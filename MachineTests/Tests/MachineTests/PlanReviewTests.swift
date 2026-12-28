@@ -45,8 +45,7 @@
       try FileManager.default.createSymbolicLink(
         atPath: "\(home)/rules.md", withDestinationPath: "\(folder)/elsewhere/CLAUDE.md")
       for script in ["reviewer.sh", "tell.sh"] {
-        try FileManager.default.setAttributes(
-          [.posixPermissions: 0o755], ofItemAtPath: "\(home)/\(script)")
+        try makeExecutable("\(home)/\(script)")
       }
       try work(checkout, home, commit)
     }
@@ -138,6 +137,7 @@
       #expect(text.contains("the gate holds the work on plans/a.md back"), "\(text)")
       #expect(text.contains("one-gate: failed by fake, each said above"), "\(text)")
       try write(["reviewer.sh": "#!/bin/sh\necho 'Points raised: 0'\n"], in: home)
+      try makeExecutable("\(home)/reviewer.sh")
       let again = try oneGate(
         "review", "plan", commit, in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(again.end == .exited(0), "\(again.log)")
@@ -178,8 +178,7 @@
       let origin = "\((checkout as NSString).deletingLastPathComponent)/kite.git"
       try write(
         ["hooks/update": "#!/bin/sh\n[ \"$1\" != refs/notes/commit-review/other ]\n"], in: origin)
-      try FileManager.default.setAttributes(
-        [.posixPermissions: 0o755], ofItemAtPath: "\(origin)/hooks/update")
+      try makeExecutable("\(origin)/hooks/update")
       try withASecondReviewer("exit 3", in: home)
       let (end, text) = try oneGate(
         "review", "plan", commit, in: checkout,

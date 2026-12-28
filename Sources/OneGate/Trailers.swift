@@ -67,6 +67,12 @@ func refuseCommitsWithoutTheirTrailers(_ words: [String], in folder: String, say
     ))
 }
 
+/// Whether a text out of a commit's message is `word`, by the bytes: nothing bounds a message, and a comparison of texts
+/// takes the square of the length of a run of combining marks.
+private func isTheWord(_ text: some StringProtocol, _ word: String) -> Bool {
+  text.utf8.elementsEqual(word.utf8)
+}
+
 /// What a trailer says, lowercased and without what stands round it.
 private func withoutItsMarks(_ value: String) -> String {
   value.lowercased().trimmingCharacters(
@@ -79,13 +85,13 @@ private func withoutItsMarks(_ value: String) -> String {
 /// the others symbols (`<`, a backtick, `~`).
 private func isAPlaceholder(_ value: String, of trailer: String) -> Bool {
   let said = withoutItsMarks(value)
-  if said == "none" { return false }
+  if isTheWord(said, "none") { return false }
   // GATE1, or GATE1, GATE2
   let isTheTrailersName = said.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).allSatisfy {
     $0.hasPrefix(trailer.lowercased()) && $0.dropFirst(trailer.count).allSatisfy(\.isNumber)
   }
   if isTheTrailersName { return true }
-  if trailer == "Gate" {
+  if isTheWord(trailer, "Gate") {
     return !said.contains(/\s/) || said.contains(/^(?:(?:todo|tbd|fixme|xxx)\b|to be [a-z])/)
   }
   return said.contains(
@@ -127,7 +133,9 @@ private func tellsTheEndOfASubcommand(_ said: String) -> Bool {
           case "format": behind.firstRange(of: /\bchanged (?:no file|during this run)(?!\w)/)
           default: behind.firstRange(of: /\bends? with gate:/)
           }
-        guard programsOfAGate.contains(String(command.program)), let itsEnd else { return false }
+        guard programsOfAGate.contains(where: { isTheWord(command.program, $0) }), let itsEnd else {
+          return false
+        }
         let between = String(behind[..<itsEnd.lowerBound])
         return !namesARunToCome(between)
           && !between.contains(/\b(?:will|to)\b/.wordBoundaryKind(.simple))
@@ -413,11 +421,11 @@ private func oneGatesCommandAlone(_ value: String) -> (
   var bare = String(value.unicodeScalars.filter { $0 != "`" })
   if bare.hasSuffix(".") { bare.removeLast() }
   let words = bare.split(whereSeparator: \.isWhitespace).map(String.init)
-  guard words.count >= 2, programsOfAGate.contains(words[0]),
-    subcommands.contains(where: { $0.name == words[1] })
+  guard words.count >= 2, programsOfAGate.contains(where: { isTheWord(words[0], $0) }),
+    subcommands.contains(where: { isTheWord(words[1], $0.name) })
   else { return nil }
   var given = words.dropFirst(2)
-  if given.dropLast().last == "on" { given.removeLast(2) }
+  if let before = given.dropLast().last, isTheWord(before, "on") { given.removeLast(2) }
   guard
     given.allSatisfy({
       $0.contains(/^--?\p{L}/) || $0.wholeMatch(of: /\p{L}[^\/]*\/[^\/]+/) != nil
@@ -425,7 +433,7 @@ private func oneGatesCommandAlone(_ value: String) -> (
   else { return nil }
   return (
     words.joined(separator: " "),
-    words[1] == "test" && given.isEmpty && words[0] != earliestProgram
+    isTheWord(words[1], "test") && given.isEmpty && !isTheWord(words[0], earliestProgram)
   )
 }
 
@@ -462,21 +470,23 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
       }
       return (key: said.first ?? "", value: said.dropFirst().first ?? "")
     }
-    let missing = trailersOfACommit.filter { key in !trailers.contains { $0.key == key } }
+    let missing = trailersOfACommit.filter { key in !trailers.contains { isTheWord($0.key, key) } }
     for (key, value) in trailers
-    where trailersOfACommit.contains(key) && isAPlaceholder(value, of: key) {
+    where trailersOfACommit.contains(where: { isTheWord(key, $0) })
+      && isAPlaceholder(value, of: key)
+    {
       isWrittenBeforeItsRun = true
       off.append(
         "commit \(parts[0]): \(key): "
           + (value.isEmpty ? "is empty: " : "says \(value), which stands in place of an answer: ")
-          + (key == "Gate"
+          + (isTheWord(key, "Gate")
             ? "write the commands that ran and the line of their output that tells how they ended (Gate: one-gate test "
               + "(exit 0: 12 tests)); \(whereNoGateRan)"
             : "write what nothing ran, or none"))
     }
     // what each `Gate:` says that is not refused yet for a run it was written before
     var answers: [String] = []
-    for (key, value) in trailers where key == "Gate" {
+    for (key, value) in trailers where isTheWord(key, "Gate") {
       // one that stands in place of an answer is told as that alone
       if isAPlaceholder(value, of: key) { continue }
       if namesOnlyARunToCome(value) {
@@ -500,11 +510,11 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
     }
     // `none` says that all ran
     let saysAllRan = trailers.contains {
-      $0.key == "Untested" && withoutItsMarks($0.value) == "none"
+      isTheWord($0.key, "Untested") && isTheWord(withoutItsMarks($0.value), "none")
     }
     // `none, a text alone` says no more than `none`; with any other word behind it, it may name what is still to run
     let saysNoneAsATextAloneChanged = trailers.contains {
-      $0.key == "Untested"
+      isTheWord($0.key, "Untested")
         && withoutItsMarks($0.value).wholeMatch(
           of: /none\s*[,:(](?:\s*\b(?:a|as|and|only|alone|changed|texts?|comments?|documents?)\b)+/
             .wordBoundaryKind(.simple)) != nil
@@ -516,8 +526,9 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
       {
         off.append(
           "commit \(parts[0]): Untested: says none, which is that all ran, though Gate: names a run of a part of the tests "
-            + "(\(flag)) and no whole run that ended: write Untested: the tests that \(flag) left out, left to one-gate "
-            + "test, or name the whole run in Gate: with the line it ended with")
+            + "(\(flag)) and no whole run by its command with how it ended: write Untested: the tests that \(flag) left "
+            + "out, left to one-gate test, or name the whole run in Gate: by its command with the line it ended with "
+            + "(Gate: …; one-gate test: \"<the line it ended with>\")")
       } else if namesARunToComeAndNoWholeRunThatEnded(answered) {
         isWrittenBeforeItsRun = true
         off.append(

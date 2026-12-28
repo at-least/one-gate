@@ -113,6 +113,7 @@ import Testing
     try withTwoDue { kite, reed, _ in
       let plan = try reed.pushed(["plans/a.md": "# A plan\n"], "A plan")
       try write(["tell": "#!/bin/sh\nexit 3\n"], in: kite.home)
+      try makeExecutable("\(kite.home)/tell")
       let (end, text) = try kite.waiting(
         by: """
           if [ -n "$copy" ]; then echo 'Points raised: 0'; exit 0; fi

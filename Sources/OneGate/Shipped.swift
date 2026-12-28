@@ -76,11 +76,34 @@ struct ShippedManifest: Equatable {
   }
 }
 
+/// Does `work` with the kept files of the clone of `worktree` for one run at a time, as the clone's worktrees share them:
+/// what is read, moved there or deleted in one turn is what was looked at in it.
+private func inATurnOfTheShipped<Made>(
+  of worktree: String, say: (Line) -> Void, _ work: () throws -> Made
+) throws -> Made {
+  let shared = try answer(
+    git(["rev-parse", "--path-format=absolute", "--git-common-dir"]), in: worktree)
+  return try whileHolding(
+    "\(shared)/one-gate-shipped.lock", what: "the shipped files kept in \(shared)", say: say, work)
+}
+
+/// `keptInATurn`, in a turn: a move after another's would fail, or replace the other's files with a manifest made before
+/// those came.
+private func store(
+  _ files: [(file: ShippedFile, from: String)], entry: String, at place: String,
+  of worktree: String,
+  builtFrom commit: String, say: (Line) -> Void
+) throws -> ShippedManifest {
+  try inATurnOfTheShipped(of: worktree, say: say) {
+    try keptInATurn(files, entry: entry, at: place, of: worktree, builtFrom: commit)
+  }
+}
+
 /// Puts the files into `place`, after the files kept there before from the same commit's files whose paths they do not
 /// have, which stay with the entries of their runs: a run of some parts adds to what a run of others kept for the same
 /// commit, and replaces what any run kept for another commit of the tree. Each file is copied
 /// and its copy's sha256 checked against the one it had when its step passed, before the folder is put in place whole.
-private func store(
+private func keptInATurn(
   _ files: [(file: ShippedFile, from: String)], entry: String, at place: String,
   of worktree: String,
   builtFrom commit: String
@@ -96,7 +119,7 @@ private func store(
     !new.contains($0.path)
   }
   .map { (file: $0, from: "\(place)/\(filesName)/\($0.path)") }
-  // a folder of its own, as another worktree of the clone may keep the same tree at once
+  // named for its maker, so that the folder a killed run left is known and deleted
   let making = "\(place)\(makingInfix)\(try MakerOfAThing.thisProcess().text)"
   if FileManager.default.fileExists(atPath: making) {
     try FileManager.default.removeItem(atPath: making)
@@ -149,7 +172,8 @@ func keepShipped(
   let place = shippedPlace(in: folder, tree: tree)
   let manifest = try store(
     shipped.flatMap(\.files).map { ($0, from: "\(repository.root)/\($0.path)") }, entry: entry,
-    at: place, of: repository.root, builtFrom: try repository.commitOfTheFiles() ?? noCommit)
+    at: place, of: repository.root, builtFrom: try repository.commitOfTheFiles() ?? noCommit,
+    say: say)
   say(
     .passed(
       "gate: kept \(shipped.flatMap(\.files).map(\.path).joined(separator: " ")) for the tree \(tree) in \(place)"
@@ -173,7 +197,7 @@ func takeShipped(
   let place = shippedPlace(in: folder, tree: tree)
   _ = try store(
     kept.files.map { ($0, from: "\(from)/\(filesName)/\($0.path)") }, entry: entry, at: place,
-    of: repository.root, builtFrom: kept.builtFrom)
+    of: repository.root, builtFrom: kept.builtFrom, say: say)
   say(
     .passed(
       "gate: \(kept.files.map(\.path).joined(separator: " ")), shipped by the run in the container, are kept in "
@@ -208,6 +232,15 @@ func shippedFromAnotherCommit(in repository: Repository, tree: String) throws ->
 /// so that the runs of one worktree do not delete what another's deploy is to take; and every tree a worktree that is
 /// gone kept. A folder another worktree is still making is left, as it is not yet a tree's.
 private func forgetOlderShipped(
+  in folder: String, of repository: Repository, say: (Line) -> Void
+) throws {
+  // one turn for the look and the deletions: a tree that another worktree keeps anew between them would be deleted
+  try inATurnOfTheShipped(of: repository.root, say: say) {
+    try forgetInATurn(in: folder, of: repository, say: say)
+  }
+}
+
+private func forgetInATurn(
   in folder: String, of repository: Repository, say: (Line) -> Void
 ) throws {
   let suffix = "-\(GateSystem.current.rawValue)"
@@ -316,6 +349,37 @@ package func giveShipped(
   }
   let place = shippedPlace(in: try repository.shippedFolder(), tree: tree)
   let record = try repository.recordFile(of: tree)
+  // read and copied in one turn: a run that keeps the tree anew removes the place before it moves its own there
+  let (manifest, passes) = try inATurnOfTheShipped(of: repository.root, say: say) {
+    try copyShipped(from: place, into: target, tree: tree, of: commit, record: record)
+  }
+  let given = manifest.files.map { "\(target)/\($0.path)" }
+  for file in given { say(.passed(file)) }
+  let left = passes.compactMap { pass -> String? in
+    let parts = leftToTheOther(in: pass)
+    let system = pass.components(separatedBy: leftMark).dropFirst().first?.components(
+      separatedBy: ": "
+    ).first
+    guard !parts.isEmpty, let system else { return nil }
+    return "\(parts.joined(separator: " ")) to \(system)"
+  }
+  say(
+    .passed(
+      "gate: \(manifest.files.map(\.path).joined(separator: " ")) of the tree \(tree) of \(commit.prefix(12)), built "
+        + "and tested by the run of one-gate test --all that passed here (\(manifest.entries.joined(separator: "; "))), "
+        + "are in \(target)"
+        + (left.isEmpty
+          ? ""
+          : "; the run left \(left.joined(separator: ", ")), which did not pass here: one-gate passed tells whether it "
+            + "passed there")))
+  return given
+}
+
+/// `giveShipped`'s reading and copying: what the manifest of `place` names is copied into `target` and the copies are
+/// checked. It answers the manifest and the passes its entries' runs recorded.
+private func copyShipped(
+  from place: String, into target: String, tree: String, of commit: String, record: String
+) throws -> (ShippedManifest, passes: [String]) {
   let manifestFile = "\(place)/\(manifestName)"
   guard FileManager.default.fileExists(atPath: manifestFile) else {
     throw Refused(
@@ -364,24 +428,5 @@ package func giveShipped(
       "\(target)/\(file.path) is not the file its run kept, as its sha256 differs from \(manifestFile)'s: delete "
         + "\(place) and \(record), then run one-gate test --all")
   }
-  let given = manifest.files.map { "\(target)/\($0.path)" }
-  for file in given { say(.passed(file)) }
-  let left = passes.compactMap { pass -> String? in
-    let parts = leftToTheOther(in: pass)
-    let system = pass.components(separatedBy: leftMark).dropFirst().first?.components(
-      separatedBy: ": "
-    ).first
-    guard !parts.isEmpty, let system else { return nil }
-    return "\(parts.joined(separator: " ")) to \(system)"
-  }
-  say(
-    .passed(
-      "gate: \(manifest.files.map(\.path).joined(separator: " ")) of the tree \(tree) of \(commit.prefix(12)), built "
-        + "and tested by the run of one-gate test --all that passed here (\(manifest.entries.joined(separator: "; "))), "
-        + "are in \(target)"
-        + (left.isEmpty
-          ? ""
-          : "; the run left \(left.joined(separator: ", ")), which did not pass here: one-gate passed tells whether it "
-            + "passed there")))
-  return given
+  return (manifest, passes)
 }

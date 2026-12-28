@@ -536,7 +536,8 @@ func readNextPart(
         let isWritten = try review.writeFindings(
           of: answered, line: try line(of: answered), raised: raised, findings: findings,
           home: home, folder: folder,
-          mend: kept == nil ? "run the same command again" : KeptReview.sentWhereOneStands,
+          mend: kept == nil
+            ? "run the same command again" : KeptReview.sentWhereOneStands(in: repository),
           where: mayBeWritten, say: say)
         return isWritten ? answered : nil
       } catch {

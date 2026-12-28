@@ -24,9 +24,8 @@ import Testing
     try FileManager.default.createDirectory(atPath: swiftlyBin, withIntermediateDirectories: true)
     for bin in [existingBin, swiftlyBin] {
       try #require(
-        FileManager.default.createFile(
-          atPath: "\(bin)/swift", contents: Data("#!/bin/sh\n".utf8),
-          attributes: [.posixPermissions: 0o755]))
+        FileManager.default.createFile(atPath: "\(bin)/swift", contents: Data("#!/bin/sh\n".utf8)))
+      try makeExecutable("\(bin)/swift")
     }
 
     var hookEnvironment: [String: String] = ["PATH": existingBin, "KEEP": "yes"]
