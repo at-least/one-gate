@@ -286,24 +286,41 @@ private func installing(_ folder: String, halfMade: Bool, whole: String, end: St
 }
 
 private enum Ecosystem: CaseIterable {
-  case npm
+  case npm, uv
 
-  var folder: String { "web/node_modules" }
+  var folder: String { self == .npm ? "web/node_modules" : "a/.venv" }
 
   /// A repository with a lock of this ecosystem, and the stand-in that installs from it.
   func repository(
     halfMade: Bool, end: String?,
     _ work: (_ folder: String, _ environment: [String: String]) throws -> Void
   ) throws {
-    let files = [
-      "web/package.json": "{ \"type\": \"module\" }\n",
-      "web/package-lock.json": "{ \"lockfileVersion\": 3, \"packages\": {} }\n",
-      "web/a.js": "globalThis.a = 1;\n", ".gitignore": "node_modules/\n",
-    ]
-    let npm = installing(
-      "node_modules", halfMade: halfMade,
-      whole: "cp package-lock.json node_modules/.package-lock.json", end: end)
-    try with("npm", saying: "[ \"$1\" = ci ] || exit 1\n\(npm)", in: files, work)
+    switch self {
+    case .npm:
+      let files = [
+        "web/package.json": "{ \"type\": \"module\" }\n",
+        "web/package-lock.json": "{ \"lockfileVersion\": 3, \"packages\": {} }\n",
+        "web/a.js": "globalThis.a = 1;\n", ".gitignore": "node_modules/\n",
+      ]
+      let npm = installing(
+        "node_modules", halfMade: halfMade,
+        whole: "cp package-lock.json node_modules/.package-lock.json", end: end)
+      try with("npm", saying: "[ \"$1\" = ci ] || exit 1\n\(npm)", in: files, work)
+    case .uv:
+      let sync = installing(".venv", halfMade: halfMade, whole: ": >.venv/whole", end: end)
+      let uv = """
+        case "$*" in
+          "lock --check") exit 0 ;;
+          *--check*) [ -e .venv/whole ] && exit 0; echo "Would install 1 package"; exit 1 ;;
+        esac
+        \(sync)
+        """
+      let files = [
+        "a/a.py": "print(1)\n", "a/pyproject.toml": "[project]\nname = \"a\"\n",
+        "a/uv.lock": "version = 1\n", ".gitignore": ".venv/\n",
+      ]
+      try with("uv", saying: uv, in: files, work)
+    }
   }
 }
 
@@ -344,10 +361,11 @@ private func aSecondRunWaitsForTheInstallOfTheFirst(
     #expect(second.contains("waiting for the install of packages in "), "\(second)")
     #expect(second.contains("one-gate standard"), "\(second)")
     #expect(!second.contains("npm did not write it"), "\(second)")
+    #expect(!second.contains("run uv sync"), "\(second)")
     #expect(!second.contains("run npm ci"), "\(second)")
     let installs = first.end == nil ? 1 : 2
     #expect(said(in: "\(beside)/installs").split(separator: "\n").count == installs, "\(second)")
-    let whole = ".package-lock.json"
+    let whole = ecosystem == .npm ? ".package-lock.json" : "whole"
     #expect(
       FileManager.default.fileExists(atPath: "\(folder)/\(ecosystem.folder)/\(whole)"),
       "\(said(in: logs[0]))\n\(second)")
