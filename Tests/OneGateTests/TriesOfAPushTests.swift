@@ -182,7 +182,8 @@ private func withAKeptReview(
     try makeExecutable("\(home)/tell")
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
     let kept = try KeptReview.keep(
-      in: "\(home)/kite.unsent", repository: "kite", reviewer: "fake",
+      in: KeptReview.folder(ofTheReviewAnsweredIn: "\(home)/kite.txt"), repository: "kite",
+      reviewer: "fake",
       commit: line.map { _ in tip }, lines: line.map { [$0.replacing("TIP", with: tip)] } ?? [],
       change: ChangeOfFindings(
         try points.enumerated().map { index, file in
@@ -216,12 +217,24 @@ private func asReviewSendNames(_ kept: String) -> String {
   URL(fileURLWithPath: kept).standardizedFileURL.path
 }
 
-/// Whether a refusal of a kept folder says what becomes of the review and of the folder.
-private func namesTheMendOfAKeptFolder(_ refusal: Refused?) -> Bool {
-  refusal?.description.hasSuffix(
+/// What the refusal of a folder says of it, each by words that no other says.
+private enum MendOfAKeptFolder: String, CaseIterable {
+  case deleted =
     "; nothing of it is sent, the review is made again where its end is not on origin, and the folder can be deleted"
-  )
-    == true
+  case deletedOnceItsPointsAreTold =
+    "; nothing of it is sent, and origin may have the note of that review already, which is not made again then: look first "
+  case sentByTheOneThatWroteIt =
+    "; nothing of it is sent here, and it may be the only place of what the review found, so keep the folder: "
+  case notGiven = "; give the folder that "
+  case read = "so mend what keeps this process from it"
+}
+
+/// Whether a refusal of a kept folder says this of it, and nothing of what another refusal says.
+private func names(_ mend: MendOfAKeptFolder, _ refusal: (any Error)?) -> Bool {
+  let said = refusal.map { "\($0)" } ?? ""
+  let mayBeDeleted = [.deleted, .deletedOnceItsPointsAreTold].contains(mend)
+  return MendOfAKeptFolder.allCases.filter { said.contains($0.rawValue) } == [mend]
+    && said.contains("deleted") == mayBeDeleted
 }
 
 /// The bound ends before origin takes the push: the folder stays, the command is named again, and it sends it once the
@@ -720,11 +733,9 @@ func aLineOfATryThatLostIsNotTold(isAClosing: Bool) throws {
   }
 }
 
-/// A folder of another form, that was not written as it is read, or that would lead outside its findings is
-/// refused, and nothing is written.
+/// A folder that was not written as it is read, or that would lead outside its findings is refused, and nothing is written.
 @Test(
   arguments: [
-    ("\"form\" : 1,", "\"form\" : 2,", "it is of the form 2, and the form 1 is read; OneGate "),
     ("\"kite\\/a-1\"", "\"kite\\/..\"", "is no finding's id of kite"),
     ("\"proofs\" : [", "\"proofs\" : [\"kite\\/a-1\\/..\\/x\"", "is no path of a proof"),
     ("\"commit\" : \"", "\"commit\" : \"--", "its commit is no whole hash"),
@@ -741,7 +752,7 @@ func aKeptReviewThatIsWrittenWrongIsRefused(old: String, new: String, why: Strin
     let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
     #expect(error?.description.contains(why) == true, "\(error?.description ?? "")")
     #expect(error?.description.contains(asReviewSendNames(kept)) == true)
-    #expect(namesTheMendOfAKeptFolder(error), "\(error?.description ?? "")")
+    #expect(names(.deleted, error), "\(error?.description ?? "")")
     #expect(try gitAnswer(["--git-dir", origin, "rev-parse", "main"], in: checkout) == findings)
   }
 }
@@ -756,18 +767,105 @@ func aKeptReviewThatIsWrittenWrongIsRefused(old: String, new: String, why: Strin
     let said = error?.description ?? ""
     #expect(said.contains("\(asReviewSendNames(writing)) is no kept review"), "\(said)")
     #expect(said.contains("it was never written whole"), "\(said)")
-    #expect(namesTheMendOfAKeptFolder(error), "\(said)")
+    #expect(names(.deleted, error), "\(said)")
     #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
   }
 }
 
-/// A path given by mistake is of nothing that OneGate wrote, so nobody is told that it can be deleted, but what to give.
-@Test(arguments: [".", "nowhere.unsent", "README.md"])
+/// A folder of another form is sent by the version that wrote it, so its refusal names that one and where its findings stand,
+/// and gives no leave to delete it.
+@Test func aFolderOfAnotherFormIsLeftToTheVersionThatWroteIt() throws {
+  try withAKeptReview(tell: "the points") { checkout, home, origin, kept in
+    let text = try String(contentsOfFile: "\(kept)/review.json", encoding: .utf8)
+    let other = text.replacing("\"form\" : 1,", with: "\"form\" : 2,").replacing(
+      "\"\(oneGateVersion)\"", with: "\"999.0.0\"")
+    try write(["review.json": other], in: kept)
+    let before = try gitAnswer(["rev-parse", "main"], in: origin)
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(said.contains("it is of the form 2, and the form 1 is read"), "\(said)")
+    #expect(
+      said.hasSuffix(
+        "one-gate review send of OneGate 999.0.0, which wrote it, sends it, and its findings can be read under "
+          + "\(asReviewSendNames(kept))/findings/"), "\(said)")
+    #expect(names(.sentByTheOneThatWroteIt, error), "\(said)")
+    #expect(FileManager.default.fileExists(atPath: kept))
+    #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
+  }
+}
+
+/// Origin may have the note of a review whose folder holds points to tell, and then nobody makes it again: its refusal has the
+/// session looked at first, and says where the points stand.
+@Test func aRefusedFolderThatHoldsPointsToTellIsNotDeletedBeforeTheyAreLookedFor() throws {
+  try withAKeptReview(tell: "the points") { checkout, home, _, kept in
+    let text = try String(contentsOfFile: "\(kept)/review.json", encoding: .utf8)
+    let wrong = text.replacing("\"commit\" : \"", with: "\"commit\" : \"--")
+    try #require(wrong != text, "\(text)")
+    try write(["review.json": wrong], in: kept)
+    let error = #expect(throws: Refused.self) { try send(kept, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(
+      said.hasSuffix(
+        "look first whether the session of the repository has the points, which stand in the \"tell\" of "
+          + "\(asReviewSendNames(kept))/review.json, and only where it has them, or got them by hand, the folder can be "
+          + "deleted"), "\(said)")
+    #expect(names(.deletedOnceItsPointsAreTold, error), "\(said)")
+  }
+}
+
+/// A `review.json` that the system does not let this process read tells nothing of the folder: the machine is to be mended.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user"))
+func aKeptReviewThatCannotBeReadIsNotSaidToBeDeletable() throws {
+  try withAKeptReview { checkout, home, _, kept in
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0], ofItemAtPath: "\(kept)/review.json")
+    let error = #expect(throws: NotRead.self) { try send(kept, in: checkout, home: home) }
+    let said = error?.description ?? ""
+    #expect(
+      said.hasPrefix(
+        "\(asReviewSendNames(kept))/review.json was not read, as the system answered Permission denied: "
+      ), "\(said)")
+    #expect(names(.read, error), "\(said)")
+    #expect(FileManager.default.fileExists(atPath: kept))
+  }
+}
+
+/// The names that OneGate gives, whole and while they are written, and those that another may give a folder of its own.
+@Test func aKeptFolderIsKnownByTheNameThatItIsGiven() {
+  for answer in ["/reviews/kite/range-abc-fake.txt", "/reviews/kite/plan"] {
+    let folder = KeptReview.folder(ofTheReviewAnsweredIn: answer)
+    #expect(KeptReview.isNamedAsOne(folder), "\(folder)")
+    #expect(KeptReview.isNamedAsOne("\(folder).writing"), "\(folder)")
+  }
+  for other in [
+    "drafts.unsent", ".unsent", "notes.unsent.writing", "a-0123456.unsent", "a-0123456g.unsent",
+    "a-01234567.unsent.old", "a-01234567", "-01234567.unsent", "a-01234567.unsent/drafts",
+  ] {
+    #expect(!KeptReview.isNamedAsOne("/home/\(other)"), "\(other)")
+  }
+}
+
+/// A path given by mistake, or a folder that another named as OneGate ends its own names, is of nothing that OneGate wrote, so
+/// nobody is told that it can be deleted, but what to give.
+@Test(
+  arguments: [
+    ".", "nowhere.unsent", "README.md", "drafts.unsent", ".unsent", "notes.unsent.writing",
+    "form/drafts.unsent",
+  ])
 func whatIsNoKeptFolderIsNotSaidToBeDeletable(given: String) throws {
   try withAKeptReview { checkout, home, _, _ in
+    try write(
+      [
+        "drafts.unsent/a.txt": "a draft\n", ".unsent/review.json": "{}\n",
+        "notes.unsent.writing/a.txt": "a note\n",
+        "form/drafts.unsent/review.json": "{\"form\": 2, \"version\": \"1\"}\n",
+      ], in: checkout)
     let error = #expect(throws: Refused.self) { try send(given, in: checkout, home: home) }
     let said = error?.description ?? ""
-    #expect(!said.contains("deleted"), "\(said)")
+    #expect(names(.notGiven, error), "\(said)")
     #expect(
       said.hasSuffix("; give the folder that the last line of a review's run names"), "\(said)")
   }
@@ -834,7 +932,8 @@ func aKeptReviewThatHoldsAKeyIsRefused(at place: PlaceOfAKey) throws {
     #expect(said.contains("a GitHub token"), "\(place)")
     #expect(said.contains("\(asReviewSendNames(kept))/\(holding)"), "\(place)")
     #expect(!showsAnyOfTheToken(said), "\(place)")
-    #expect(namesTheMendOfAKeptFolder(error), "\(place)")
+    #expect(
+      names(place == .version ? .deleted : .deletedOnceItsPointsAreTold, error), "\(place)")
     #expect(try gitAnswer(["rev-parse", "main"], in: origin) == before)
     #expect(
       try gitAnswer(["ls-remote", "origin", "\(reviewNotesOnOrigin)*"], in: checkout).isEmpty)
@@ -873,7 +972,7 @@ func aFileOfAKeptReviewPastItsBoundIsRefusedUnread(path: String) throws {
     let said = error?.description ?? ""
     #expect(said.contains("\(asReviewSendNames(kept))/\(path)"))
     #expect(said.contains(" bytes"), "\(said)")
-    #expect(namesTheMendOfAKeptFolder(error), "\(said)")
+    #expect(names(.deleted, error), "\(said)")
   }
 }
 

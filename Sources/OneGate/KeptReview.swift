@@ -92,6 +92,12 @@ struct KeptReview {
       + UUID().uuidString.prefix(8).lowercased() + kept
   }
 
+  /// Whether the last name of a path is one that `folder(ofTheReviewAnsweredIn:)` makes, or that of such a folder while it
+  /// is written: any other's folder may end in `.unsent` too.
+  static func isNamedAsOne(_ folder: String) -> Bool {
+    folder.contains(/[^\/]-[0-9a-f]{8}\.unsent(?:\.writing)?$/)
+  }
+
   /// `change` and `lines`, the note of `commit`, written to `folder`, where nothing stands.
   static func keep(
     in folder: String, repository: String, reviewer: String, commit: String?, lines: [String],
@@ -129,7 +135,8 @@ struct KeptReview {
 
   /// The review kept in `folder`, refused where its form is not the one that is read or it is not written as that is: nothing of it is a
   /// command, and no path of it leads outside the names of its findings. The refusal says what becomes of the review and of the
-  /// folder; of what is none of OneGate's by its name, or does not stand there, it says what to give in its place.
+  /// folder, which it gives leave to delete only where nothing is lost by that; of what is none of OneGate's by its name, or
+  /// does not stand there, it says what to give in its place.
   init(at folder: String) throws {
     func refused(_ why: String, _ mend: String) -> Refused {
       Refused("\(folder) is no kept review that can be sent, as \(why); \(mend)")
@@ -137,10 +144,18 @@ struct KeptReview {
     func notGiven(_ why: String) -> Refused {
       refused(why, "give the folder that the last line of a review's run names")
     }
+    let path = "\(folder)/\(manifestName)"
+    /// Whether the folder is known to hold points that the session is told, which origin's note does not say were told.
+    var holdsPointsToTell = false
     func wrong(_ why: String) -> Refused {
       // any other folder may hold anything, and nobody is told to delete it
-      guard [kept, kept + beingWritten].contains(where: folder.hasSuffix) else {
-        return notGiven(why)
+      guard Self.isNamedAsOne(folder) else { return notGiven(why) }
+      guard !holdsPointsToTell else {
+        return refused(
+          why,
+          "nothing of it is sent, and origin may have the note of that review already, which is not made again then: look "
+            + "first whether the session of the repository has the points, which stand in the \"tell\" of \(path), and only "
+            + "where it has them, or got them by hand, the folder can be deleted")
       }
       return refused(
         why,
@@ -149,7 +164,6 @@ struct KeptReview {
     }
     try Self.refuseWhatIsNot(.typeDirectory, at: folder, called: notGiven)
     guard !folder.hasSuffix(beingWritten) else { throw wrong("it was never written whole") }
-    let path = "\(folder)/\(manifestName)"
     let size = try Self.refuseWhatIsNot(.typeRegular, at: path, called: wrong)
     guard size <= bytesOfAManifestBound else {
       throw wrong("\(path) holds more than the \(bytesOfAManifestBound) bytes that are read of one")
@@ -159,21 +173,24 @@ struct KeptReview {
         throw wrong("\(path) cannot be read as one: \(error)")
       }
     }
-    let data: Data
-    do { data = try bytes(ofFile: path) } catch {
-      throw wrong("\(path) cannot be read as one: \(error)")
-    }
+    // where the system does not give it, the machine is to be mended, and nothing is known of the folder
+    let data = try bytes(ofFile: path)
     // before the rest, which another form may write otherwise
     let header = try decoded(Header.self, from: data)
     if let key = keysOfServices(in: header.version.utf8).first {
       throw wrong("the version in \(path) holds \(key.kind)")
     }
     guard header.form == formOfAKeptReview else {
-      throw wrong(
-        "it is of the form \(header.form), and the form \(formOfAKeptReview) is read; OneGate \(header.version) wrote it, "
-          + "and its files can be read there, under \(findingsName)/")
+      let why = "it is of the form \(header.form), and the form \(formOfAKeptReview) is read"
+      guard Self.isNamedAsOne(folder) else { throw notGiven(why) }
+      throw refused(
+        why,
+        "nothing of it is sent here, and it may be the only place of what the review found, so keep the folder: "
+          + "one-gate review send of OneGate \(header.version), which wrote it, sends it, and its findings can be read under "
+          + "\(folder)/\(findingsName)/")
     }
     let manifest = try decoded(Manifest.self, from: data)
+    holdsPointsToTell = manifest.tell != nil
     // before what names one of them
     for (what, text) in manifest.texts {
       if let key = keysOfServices(in: text.utf8).first {
