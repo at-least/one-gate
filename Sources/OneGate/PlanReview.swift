@@ -798,8 +798,8 @@ private func tell(
 /// Appends `lines` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. After a push
 /// that failed origin's ref is taken first: where it holds the commit, origin took the push and its answer was lost, so the
 /// note is there. Where another push came first, by git's words or by what origin's ref is then, the lines are appended to
-/// what it holds now and pushed again, for as long as `bound` says, with a pause between, in which the lock of the clone's
-/// refs is let go. It is written in a ref of OneGate's own, deleted after, so that the checkout's own notes stay as they are
+/// what it holds now and pushed again, for as long as `boundOfAReviewsPushes` says, with a pause between, in which the lock
+/// of the clone's refs is let go. It is written in a ref of OneGate's own, deleted after, so that the checkout's own notes stay as they are
 /// and a push that origin refuses leaves none. The refusal says what to run `again`, and where the review's `answer` is.
 /// Whether they were appended: not where one of the lines that origin has on the commit as they are written `isAnothers`, of
 /// the same review, which is said, as `saidOfIt` words it.
@@ -809,13 +809,12 @@ func appendNote(
   sending folder: String? = nil, answer file: String?,
   unless isAnothers: (_ line: String) -> Bool = { _ in false },
   saying saidOfIt: (_ line: String) -> String = saidOfAnothersNote,
-  atMost bound: Duration = boundOfAReviewsPushes, clock: ClockOfPushes = ClockOfPushes(),
-  say: (Line) -> Void
+  clock: ClockOfPushes = ClockOfPushes(), say: (Line) -> Void
 ) throws -> Bool {
   let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
   // what was kept is sent, and nothing is reviewed again for it
   let mend = folder.map { "run one-gate review send \($0)" } ?? "run \(again) again"
-  var tries = TriesOfAPush(atMost: bound, by: clock)
+  var tries = TriesOfAPush(atMost: boundOfAReviewsPushes, by: clock)
   while true {
     let tried = try holdingTheRefsOfReviews(of: root, say: say) {
       try pushedNote(
