@@ -693,6 +693,9 @@ func aRunOfAPartBesideUntestedNoneIsRefused(gate: String, untested: String, flag
   "none; one-gate test --all on the next commit",
   "none: it was not built, the gate runs on the tip",
   "none; the gate ran on the branch's tip, the whole suite is to follow",
+  "none; no full gate ran; one-gate test runs on the tip",
+  "none; the whole gate hasn't passed yet; one-gate test runs on the tip",
+  "none; the whole gate hasn\u{2019}t passed yet; one-gate test runs on the tip",
 ])
 func noGateWithARunToComeBesideUntestedNoneIsRefused(gate: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: none"]) { folder in
@@ -718,6 +721,7 @@ private let anEndAndTheWholeGateToCome = [
   "one-gate format and one-gate standard (the files meet the standard); no program reads this text; the full gate is left to the end of the branch",
   "`one-gate standard`: `gate: the files meet the standard`; the full gate is left to the run that lands the branch",
   "node --test docs/x.test.ts: 12 pass, 0 fail; the whole gate, to follow",
+  "swift build: ok; once the whole gate passes, the branch lands; one-gate test runs on the tip",
   "node --test x: exit 0; one-gate test on the last commit of this series",
   "node --test x: exit 0; one-gate test on the branch's tip",
   "node --test x: exit 0; one-gate test on this branch's tip",
@@ -809,6 +813,10 @@ func noneWithMoreBehindItStandsBesideARunToCome(untested: String) throws {
   "one-gate standard: the files meet the standard; the whole gate on the branch's tip passed",
   "swift test: 1280 passed; the gate runs on the tip",
   "the whole gate: exit 0; the same gate runs on the tip once more",
+  "the line is the patch of 1a2b3c4, which passed the whole gate there; the whole gate runs on the stack",
+  "the line is the patch of the one before, which passed the whole gate there; the whole gate runs on the stack",
+  "the whole gate (one-gate test --all): passed; the same gate runs on the tip once more",
+  "the whole \(old) passed with no failure; the same gate runs on the tip once more",
   "one-gate standard: the files meet the standard; the full suite passed; the gate runs on the tip",
   "one-gate standard: the files meet the standard; the gate runs on the tip\nGate: one-gate test: exit 0",
   "none of its own; the gate runs on the tip\nGate: make test: passed",

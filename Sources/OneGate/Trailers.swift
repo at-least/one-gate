@@ -191,13 +191,20 @@ private func namesARunToComeAndNoWholeRunThatEnded(_ gate: String) -> Bool {
     && !others.contains(where: tellsThatTheWholeGateEnded)
 }
 
-/// Whether a text, lowercased and without its backticks, calls a run the whole or the full gate and tells up to the next
-/// comma that it is over, with no `not` or `never`: `the whole gate: exit 0`. `namesAWholeRunThatEnded` knows a run by
-/// its command alone.
+/// Whether a text, lowercased and without its backticks, tells that the whole gate ended, where it calls it the whole or
+/// the full gate or suite and does not name its command, by which alone `namesAWholeRunThatEnded` knows a run:
+/// `the whole gate: exit 0`. It reads the whole part between two commas in which that name stands, what is before the name
+/// too (`which passed the whole gate there`), without its conditions: the part tells that a run is over, and denies
+/// nothing by `not`, `never`, a word that ends in `n't`, or `no` before the name. The rule on a run of a part of the tests
+/// (`flagOfAPartOfTheTests`) does not ask this, but `namesAWholeRunThatEnded` alone.
 private func tellsThatTheWholeGateEnded(_ said: String) -> Bool {
-  said.matches(of: /\b(?:whole|full) (?:gate|suite)\b[^,;]*/.wordBoundaryKind(.simple)).contains {
-    let told = withoutConditions(String($0.output))
-    return !told.contains(/\b(?:not|never)\b/.wordBoundaryKind(.simple))
+  said.split(separator: ",").contains { part in
+    guard part.contains(/\b(?:whole|full) (?:gate|suite)\b/.wordBoundaryKind(.simple)) else {
+      return false
+    }
+    let told = withoutConditions(String(part))
+    return !told.contains(
+      /\b(?:not|never)\b|n['’]t\b|\bno (?:whole|full)\b/.wordBoundaryKind(.simple))
       && tellsThatARunIsOver(told)
   }
 }
