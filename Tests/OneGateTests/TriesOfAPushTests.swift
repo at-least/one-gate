@@ -335,6 +335,8 @@ private let closingsThatAreNoReviews = [
   (kind: "failed", state: "closed", outcome: "outcome: no-fault"),
   (kind: "failed", state: "closed", outcome: "outcome: mended aaaaaaa"),
   (kind: "failed", state: "closed", outcome: "outcome: not-taken-up"),
+  // the mark makes one character with the space before it, and is no part of what is cut off
+  (kind: "failed", state: "closed", outcome: "outcome: reviewed \u{301}aaaaaaa..bbbbbbb"),
   (kind: "failed", state: "closed", outcome: nil),
   (kind: "failed", state: "elsewhere", outcome: nil),
   (kind: "range", state: "closed", outcome: "outcome: reviewed aaaaaaa..bbbbbbb"),

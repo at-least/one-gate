@@ -468,7 +468,9 @@ extension Finding {
     // by the bytes, as `refuseTheFindings` compares the kind
     guard self["kind"]?.utf8.elementsEqual("failed".utf8) == true, let outcome = self["outcome"],
       outcome.utf8.starts(with: "reviewed ".utf8),
-      let range = NamedRange(words: String(outcome.dropFirst("reviewed ".count))),
+      // cut off by the bytes too: a combining mark behind the space makes one character with it
+      let range = NamedRange(
+        words: String(Substring(outcome.utf8.dropFirst("reviewed ".utf8.count)))),
       let time = self["closed"], rangeLineTime(time) != nil
     else { return nil }
     return (.reviewed(range: range.words), time)
