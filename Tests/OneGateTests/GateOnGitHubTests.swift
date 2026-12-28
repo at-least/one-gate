@@ -164,7 +164,7 @@ private func failureNote(printed: String, status: String?) throws -> String {
 }
 
 /// By a schedule, a commit whose gate failed is not run again, and one that failed on a machine of the owner's alone, of
-/// another system, is.
+/// another system, is. The job that ends the run as a failure is told of what is passed over.
 @Test(arguments: [
   ("-- macOS\ngate: failed at app/ui", true), ("page\n-- Linux\ngate: failed", false),
 ])
@@ -182,8 +182,136 @@ func aScheduleRunsACommitOfWhichAnotherSystemAloneFailed(note: String, isRun: Bo
       ]), output: .ofThisProcess, errors: .ofThisProcess)
     #expect(
       try String(contentsOfFile: "\(temp)/output", encoding: .utf8)
-        == "systems=\(isRun ? "[\"Linux\"]" : "[]")\n")
+        == "systems=\(isRun ? "[\"Linux\"]" : "[]")\nfailed-before=\(isRun ? "[]" : "[\"Linux\"]")\n"
+    )
   }
+}
+
+/// A push and a run by hand run a commit that failed, and no run is ended for a commit that passed already.
+@Test(arguments: [("push", false), ("workflow_dispatch", false), ("schedule", true)])
+func noRunButAScheduleOfACommitWithNoPassIsEndedForAFailureNoted(event: String, passed: Bool)
+  throws
+{
+  try inFolder { temp in
+    try git(["init", "--quiet", "--initial-branch=main", "\(temp)/origin"], in: temp)
+    try git(["commit", "--quiet", "--allow-empty", "-m", "a"], in: "\(temp)/origin")
+    try git(
+      ["notes", "--ref=gate-failed", "add", "-m", "page\n-- Linux\ngate: failed"],
+      in: "\(temp)/origin")
+    if passed { try git(["notes", "--ref=gate/linux", "add", "-m", "ok"], in: "\(temp)/origin") }
+    try git(["clone", "--quiet", "\(temp)/origin", "\(temp)/clone"], in: temp)
+    try run(
+      ["bash", "-c", try script(ofStep: "the systems with no pass noted on this commit")],
+      in: "\(temp)/clone",
+      environment: .ofThisProcess(adding: [
+        "SYSTEMS": "[\"Linux\"]", "EVENT": event, "GITHUB_OUTPUT": "\(temp)/output",
+      ]), output: .ofThisProcess, errors: .ofThisProcess)
+    #expect(
+      try String(contentsOfFile: "\(temp)/output", encoding: .utf8)
+        == "systems=\(passed ? "[]" : "[\"Linux\"]")\nfailed-before=[]\n")
+  }
+}
+
+/// A note of a failed commit, and the words that end a schedule's run for it, `{commit}` for the commit's id and
+/// `{read}` for how a note with no address of a run is read.
+struct NotedFailure: CustomTestStringConvertible {
+  let testDescription: String
+  let note: String
+  let told: String
+}
+
+private let readTheNote =
+  "A machine of the owner's noted it, with no address of a run; read the note: git fetch origin "
+  + "+refs/notes/gate-failed:refs/notes/gate-failed && git notes --ref=gate-failed show {commit}"
+private let page = "https://github.com/o/r/actions/runs/7"
+private let ofAMachine = "\(FailureNote.ofAMachine)0.42.0, ended 2026-01-02T03:04:05Z"
+private let ofTheFormerProgram = "\(FailureNote.ofAMachineByTheFormerProgram)0.1.0"
+private let ofGitHubsGate = """
+  -- Linux
+  p: a failed after 3s: exit status 1
+  p: b failed after 4s: exit status 2
+  one-gate test --all --note ended with exit status 1
+  -- its last lines
+  gate: failed at p/a, p/b
+  """
+
+@Test(arguments: [
+  NotedFailure(
+    testDescription: "of GitHub's run", note: "\(page)\n\(ofGitHubsGate)",
+    told: "p: a failed after 3s: exit status 1 -- The run that failed: \(page)"),
+  NotedFailure(
+    testDescription: "of GitHub's run, at no step",
+    note: "\(page)\n-- Linux\nit came to no end of its own\n-- its last lines\np: a started",
+    told: "p: a started -- The run that failed: \(page)"),
+  NotedFailure(
+    testDescription: "of a machine alone", note: "-- Linux\n\(ofAMachine)\ngate: failed at p/a",
+    told: "gate: failed at p/a -- \(readTheNote)"),
+  NotedFailure(
+    testDescription: "of two systems",
+    note: "\(page)\n-- macOS\n\(ofAMachine)\ngate: failed at app/ui\n\(ofGitHubsGate)",
+    told: "p: a failed after 3s: exit status 1 -- The run that failed: \(page)"),
+  NotedFailure(
+    testDescription: "of a machine's section beside GitHub's page, of the former program",
+    note: "\(page)\n-- Linux\n\(ofTheFormerProgram)\ngate: failed at p/a\n-- macOS\ngate: failed",
+    told: "gate: failed at p/a -- \(readTheNote)"),
+  NotedFailure(
+    testDescription: "with a % and a carriage return in its line",
+    note: "\(page)\n-- Linux\np: a failed after 3s: 100% of %0A\rgone\n::warning::x",
+    told: "p: a failed after 3s: 100%25 of %250A%0Dgone -- The run that failed: \(page)"),
+])
+func aScheduleThatPassedOverAFailureEndsAsOne(of noted: NotedFailure) throws {
+  try inFolder { temp in
+    try git(["init", "--quiet", "--initial-branch=main", "\(temp)/origin"], in: temp)
+    try git(["commit", "--quiet", "--allow-empty", "-m", "a"], in: "\(temp)/origin")
+    try Data(noted.note.utf8).write(to: URL(fileURLWithPath: "\(temp)/note"))
+    try git(["notes", "--ref=gate-failed", "add", "-F", "\(temp)/note"], in: "\(temp)/origin")
+    try git(["clone", "--quiet", "\(temp)/origin", "\(temp)/clone"], in: temp)
+    let commit = try gitAnswer(["rev-parse", "HEAD"], in: "\(temp)/origin")
+    let (end, said) = try attemptInOneLog(
+      ["bash", "-c", try script(ofStep: "a schedule that passed over a failure ends as one")],
+      in: "\(temp)/clone",
+      environment: .ofThisProcess(adding: [
+        "SYSTEMS": "[\"Linux\"]", "REPOSITORY": "o/r",
+        "CALLER": "o/r/.github/workflows/gate.yml@refs/heads/main",
+      ]))
+    #expect(end == .exited(1), "\(said)")
+    let told = noted.told.replacingOccurrences(of: "{commit}", with: commit)
+    #expect(
+      said.split(separator: "\n")
+        == [
+          "::error::Linux: the gate of commit \(commit) failed before, and nothing changed since, so it is not run "
+            + "again. Its note says: \(told) -- To run the gate anew: gh workflow run gate.yml --repo o/r"
+        ], "\(said)")
+  }
+}
+
+/// The job that notes a failure needs the run of the gate and what says what it runs, and no job that ends a run for a
+/// failure noted before, whose end would be noted over that one. That job reads alone.
+@Test func theEndForAFailureNotedBeforeIsNotedAsNoNewOne() throws {
+  let workflow = try String(contentsOf: workflowFile, encoding: .utf8)
+  #expect(
+    workflow.contains(
+      """
+
+        failed:
+          needs: [due, gate]
+          # one a person cancelled is no failure
+          if: always() && contains(needs.*.result, 'failure')
+
+      """))
+  #expect(
+    workflow.contains(
+      """
+
+        failed-before:
+          needs: due
+          if: needs.due.outputs.failed-before != '[]'
+          runs-on: ubuntu-24.04
+          timeout-minutes: 5
+          permissions:
+            contents: read
+
+      """))
 }
 
 /// The step that runs the gate writes how it ended, for the step after it to read.

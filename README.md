@@ -1831,7 +1831,10 @@ jobs:
 - A branch's runs are one at a time, and of those that wait GitHub keeps the newest; runs of two branches may overlap,
   as one group for the repository would cancel the waiting run of the other branch. A commit whose pass is noted is not
   run again, nor by a schedule a commit that failed, so a workflow may have `schedule: [{cron: "17 20 * * *"}]` (once a
-  day) beside `workflow_dispatch:` in place of `push`: a look that finds no new commit costs a minute.
+  day) beside `workflow_dispatch:` in place of `push`: a look that finds no new commit costs a minute. A schedule that
+  passes over a commit that failed ends as a failure, each day until the commit is mended or a gate of it passes, with an
+  `::error::` that says what failed, where the run that failed is or how the note is read, and the command that runs the
+  gate anew.
 - It is called by a push or a schedule, never on `pull_request`: a stranger's code would run with a token that writes.
 - The steps run in the container `one-gate.Dockerfile` makes (above), which names their packages, on GitHub's
   `ubuntu-24.04`; `minutes` is the bound of the run, and `.github/workflows/gate-on-github.yml` here says its default.

@@ -34,6 +34,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       systems: ${{ steps.due.outputs.systems }}
+      # those a schedule passes over for a failure noted on the commit, which the job failed-before ends the run for
+      failed-before: ${{ steps.due.outputs.failed-before }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -52,6 +54,7 @@ jobs:
           }
           git fetch --quiet origin '+refs/notes/*:refs/notes/*'
           left=()
+          failed=()
           for system in $names; do
             case $system in
               Linux) ;;
@@ -70,12 +73,14 @@ jobs:
           done
           # the line "-- <system>" heads what that system's gate printed as it failed; a system with none has no gate's
           # failure (none began, its machine was lost, or another system's alone failed, on a machine of the owner's), so
-          # a schedule, or a rerun of this job, runs its gate
+          # a schedule, or a rerun of this job, runs its gate. A schedule that passes a failure over ends as a failure, as
+          # a run's conclusion is all that a list of runs or a badge shows
           if [[ $EVENT == schedule ]] && failure=$(git notes --ref=gate-failed show HEAD 2>/dev/null); then
             unfailed=()
             for system in "${left[@]}"; do
               if grep -qxF -e "-- $system" <<<"$failure"; then
                 echo "$system: this commit's gate failed already, and nothing changed since: gh workflow run runs it again"
+                failed+=("$system")
               else
                 echo "$system: no failure of its gate is noted, so it is run"
                 unfailed+=("$system")
@@ -84,6 +89,54 @@ jobs:
             left=("${unfailed[@]}")
           fi
           echo "systems=$(jq -cn '$ARGS.positional' --args "${left[@]}")" >>"$GITHUB_OUTPUT"
+          echo "failed-before=$(jq -cn '$ARGS.positional' --args "${failed[@]}")" >>"$GITHUB_OUTPUT"
+
+  # apart from the job failed, which does not need this one, so that its end is not noted as a new failure
+  failed-before:
+    needs: due
+    if: needs.due.outputs.failed-before != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: a schedule that passed over a failure ends as one
+        env:
+          SYSTEMS: ${{ needs.due.outputs.failed-before }}
+          REPOSITORY: ${{ github.repository }}
+          # the caller's, as the whole github context of a called workflow is: <owner>/<repository>/<file>@<ref>
+          CALLER: ${{ github.workflow_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin '+refs/notes/*:refs/notes/*'
+          note=$(git notes --ref=gate-failed show HEAD)
+          commit=$(git rev-parse HEAD)
+          caller=${CALLER%%@*}
+          first=${note%%$'\n'*}
+          # the note's text is what programs printed: it stays in variables, and one line of it is told, escaped
+          for system in $(jq -r '.[]' <<<"$SYSTEMS"); do
+            section=$(awk -v heading="-- $system" '/^-- (Linux|macOS)$/ { ours = $0 == heading; next } ours' <<<"$note")
+            line=$(grep -m 1 -E '^[^ ]+: .+ failed after [0-9]+s: ' <<<"$section" || tail -n 1 <<<"$section")
+            # what stands before every section is GitHub's, its run's page first. A section that a machine of the
+            # owner's wrote (FailureNote.ofAMachine, by whatever name its program had) is of no run of GitHub's,
+            # whatever stands before it
+            if [[ $first == "-- Linux" || $first == "-- macOS" ]] ||
+              grep -qE '^[^ ]+ test --all --note --unattended, OneGate ' <<<"${section%%$'\n'*}"; then
+              where="A machine of the owner's noted it, with no address of a run; read the note: git fetch origin +refs/notes/gate-failed:refs/notes/gate-failed && git notes --ref=gate-failed show $commit"
+            else
+              where="The run that failed: $first"
+            fi
+            message="$system: the gate of commit $commit failed before, and nothing changed since, so it is not run again. Its note says: $line -- $where -- To run the gate anew: gh workflow run ${caller##*/} --repo $REPOSITORY"
+            # as GitHub's workflow commands ask; % first, as the other two write one
+            message=${message//'%'/%25}
+            message=${message//$'\r'/%0D}
+            message=${message//$'\n'/%0A}
+            echo "::error::$message"
+          done
+          exit 1
 
   gate:
     needs: due
