@@ -88,7 +88,8 @@ private func isAPlaceholder(_ value: String, of trailer: String) -> Bool {
   if isTheWord(said, "none") { return false }
   // GATE1, or GATE1, GATE2
   let isTheTrailersName = said.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).allSatisfy {
-    $0.hasPrefix(trailer.lowercased()) && $0.dropFirst(trailer.count).allSatisfy(\.isNumber)
+    let withoutItsNumber = String($0.reversed().drop(while: \.isNumber).reversed())
+    return isTheWord(withoutItsNumber, trailer.lowercased())
   }
   if isTheTrailersName { return true }
   if isTheWord(trailer, "Gate") {
@@ -419,7 +420,7 @@ private func oneGatesCommandAlone(_ value: String) -> (
   command: String, endsWithTheLineQuoted: Bool
 )? {
   var bare = String(value.unicodeScalars.filter { $0 != "`" })
-  if bare.hasSuffix(".") { bare.removeLast() }
+  if isTheWord(bare.suffix(1), ".") { bare.removeLast() }
   let words = bare.split(whereSeparator: \.isWhitespace).map(String.init)
   guard words.count >= 2, programsOfAGate.contains(where: { isTheWord(words[0], $0) }),
     subcommands.contains(where: { isTheWord(words[1], $0.name) })

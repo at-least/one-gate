@@ -245,6 +245,8 @@ private let whereNoGateRan =
   ("swift test", "\u{201C}to be written\u{201D}", "Untested: says \u{201C}to be written\u{201D}"),
   ("swift test", "~TODO~", "Untested: says ~TODO~"),
   ("swift test", "=> TBD <=", "Untested: says => TBD <="),
+  // a combining mark makes another letter of the last one of the name, and one word is no command all the same
+  ("GATE\u{301}1", "none", "Gate: says GATE\u{301}1"),
 ])
 func aPlaceholderIsNoTrailer(gate: String, untested: String, said: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)\n\(attribution)"]) { folder in
@@ -274,6 +276,8 @@ func aTrailerWithNoValueIsToldAsEmpty(gate: String, untested: String, key: Strin
   ("swift test (exit 0: 12 tests)", "MachineTests, to be written about nowhere"),
   ("swift test (exit 0: 12 tests)", "TODO comments in the editor"),
   ("swift test (exit 0: 12 tests)", "to be run on a Mac: the iOS tests"),
+  // with a combining mark after its last letter it is not the trailer's name
+  ("swift test", "UNTESTED\u{301}"), ("GATE1, GATE\u{301}2", "none"),
 ])
 func anAnswerOfAFewWordsIsATrailer(gate: String, untested: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)"]) { folder in
@@ -299,6 +303,8 @@ private let old = "gate"
   "`one-gate test` on builder", "`one-gate test` on `builder`.",
   // a ` with a combining mark after it is one Character, which is no "`"
   "one-gate `\u{301}test`",
+  // a full stop with one after it is no full stop, and the word of a machine all the same
+  "one-gate test on builder.\u{301}",
   // `passed` is a subcommand too
   "\(old) passed on Linux",
 ])
@@ -361,6 +367,8 @@ func theRefusalOfACommandAloneGivesLinesThatPass(gate: String, command: String?)
     "one-gate test --step fleet/unit: \"fleet: passed build unit\"",
     "one-gate test, macOS, on this tree: \"gate: passed, every test step ran\"",
     "one-gate test app",
+    // a full stop with a combining mark after it is none at the end of a command, and "test.\u{301}" no subcommand
+    "one-gate test.\u{301}",
     // a count is no step, and a dash alone no flag
     "one-gate test 733/733", "one-gate test - 730/730", "one-gate test --all 12/12",
     // nor is an address of a run
