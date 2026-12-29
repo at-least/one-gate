@@ -505,6 +505,29 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
   }
 #endif
 
+/// By which a test of what macOS guards asks whether macOS refuses a program such a folder: a folder that is not there is no
+/// refusal, and the question fails.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may list a folder whatever its rights, so none is refused: run this test as another user")
+)
+func whetherAProgramMayListAFolderIsAnsweredWhereItCanBeAsked() throws {
+  try inFolder { folder in
+    try write(["open/a": "a", "closed/a": "a"], in: folder)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0], ofItemAtPath: "\(folder)/closed")
+    let words = [try besideTheTests("interrupted-gate"), "lists-a-folder"]
+    #expect(try answer(words + ["\(folder)/open"]) == "listed")
+    #expect(try answer(words + ["\(folder)/closed"]) == "refused")
+    let (end, said) = try attemptInOneLog(words + ["\(folder)/none"], in: folder)
+    #expect(end == .exited(1), "\(said)")
+    #expect(said.contains("\(folder)/none"), "\(said)")
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o700], ofItemAtPath: "\(folder)/closed")
+  }
+}
+
 #if os(macOS)
   /// The temporary folder that the system answers these tests with. Foundation asks the system before it reads TMPDIR.
   private func systemsTemporaryFolder() -> String {
@@ -591,6 +614,20 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
     return true
   }
 
+  /// Whether macOS refuses a program that answers for itself to list a `TemporaryItems` one folder below the user's temporary
+  /// folder, asked of one that is made there and deleted after. Where that cannot be asked it throws, which fails the test.
+  private func aProgramIsRefusedWhatMacOSGuards() throws -> Bool {
+    let folder = "\(try usersTemporaryFolder())/one-gate-asks-\(UUID().uuidString)"
+    let guarded = "\(folder)/TemporaryItems"
+    try FileManager.default.createDirectory(atPath: guarded, withIntermediateDirectories: true)
+    let program = try besideTheTests("interrupted-gate")
+    let said = Result {
+      try answer([program, "answers-for-itself", program, "lists-a-folder", guarded])
+    }
+    try FileManager.default.removeItem(atPath: folder)
+    return try said.get() == "refused"
+  }
+
   /// macOS lets no program without Full Disk Access list or remove a `TemporaryItems` one folder below the user's temporary
   /// folder, the run that has it in its own folder neither. That is told once, by the run as it ends or, where it was killed,
   /// by the next, and a run that has the right removes the folder. Another run on the machine may do so at
@@ -599,6 +636,10 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
     .enabled(
       if: mayListWhatMacOSGuards(),
       "macOS lets these tests remove no TemporaryItems, so what they made would stay: run them from a program with Full Disk Access"
+    ),
+    .enabled(
+      if: try aProgramIsRefusedWhatMacOSGuards(),
+      "macOS lets a program that answers for itself list a TemporaryItems one folder below the user's temporary folder on this machine, so a run removes it and has none to tell of"
     ), .serialized, arguments: ["true", "kill -KILL $PPID"])
   func whatMacOSGuardsIsToldOnceAndGoesWithARunThatMayRemoveIt(ends: String) throws {
     let step = describedStep(

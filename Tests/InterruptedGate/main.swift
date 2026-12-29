@@ -936,6 +936,16 @@ if place == "deletes-folders-of-ended-runs" {
     exit(status)
   }
 }
+if place == "lists-a-folder" {
+  // whether the system lets this program list the folder named: "listed" or "refused", and any other failure ends it with 1
+  exitOnError {
+    do {
+      _ = try FileManager.default.contentsOfDirectory(atPath: CommandLine.arguments[2])
+      print("listed")
+    } catch CocoaError.fileReadNoPermission { print("refused") }
+  }
+  exit(0)
+}
 #if os(macOS)
   if place == "says-the-systems-folders" {
     // the last first, as Foundation may ask for the temporary one, and the system writes what it answers into TMPDIR

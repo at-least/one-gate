@@ -570,6 +570,34 @@ func aFolderThatCannotBeReadIsSaidToBeNotAllSeen() throws {
   }
 }
 
+/// At its opening, at its reading and, once all that was in it is gone, at its own removing: each is told as left, and none
+/// keeps the others from being looked at.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read and empty a folder whatever its rights, so none is refused: run this test as another user"
+  )
+)
+func aFolderRefusedAtItsOpeningAtItsReadingOrAtItsRemovingIsToldAsLeft() throws {
+  try inFolder { folder in
+    let removed = "\(folder)/removed"
+    try write(["closed/a": "a", "listed/a": "a", "locked/emptied/a": "a"], in: removed)
+    for (name, rights) in ["closed": 0, "listed": 0o400, "locked": 0o500] {
+      try FileManager.default.setAttributes(
+        [.posixPermissions: rights], ofItemAtPath: "\(removed)/\(name)")
+    }
+    let refused = #expect(throws: Refused.self) { try removeFolder(removed) }
+    let said = refused?.description ?? ""
+    for left in [
+      "closed: Permission denied", "listed: it cannot be opened: Permission denied",
+      "locked/emptied: Permission denied",
+    ] { #expect(said.contains("\(removed)/\(left); "), "\(said)") }
+    #expect(!isThere("\(removed)/locked/emptied/a"), "what may go is gone")
+    try removeFolder(removed, givingRightsBack: true)
+    #expect(!isThere(removed))
+  }
+}
+
 @Test func aFolderThatIsGoneIsRemoved() throws {
   try inFolder { folder in
     try removeFolder("\(folder)/none")
