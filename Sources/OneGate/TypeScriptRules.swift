@@ -437,7 +437,7 @@ let stylelintConfiguration = """
 /// The compiler options every tsconfig.json writes, in this order: every check the compiler has that no program needs
 /// to be without, and only syntax node runs by stripping the types. Written in the file and not given by the gate, so
 /// tsc run by hand reports what the gate does.
-let standardCompilerOptions: KeyValuePairs = [
+package let standardCompilerOptions: KeyValuePairs = [
   "strict": true, "noUncheckedIndexedAccess": true, "exactOptionalPropertyTypes": true,
   "noImplicitOverride": true, "noImplicitReturns": true, "noFallthroughCasesInSwitch": true,
   "noPropertyAccessFromIndexSignature": true, "noUnusedLocals": true, "noUnusedParameters": true,

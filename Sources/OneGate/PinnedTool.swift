@@ -153,17 +153,10 @@ private let toolsFolder = "\(NSHomeDirectory())/\(toolsFolderInHome)"
 func stylelintFetched(
   into folder: String = toolsFolder
 ) throws -> String {
-  try kept("node_modules/stylelint/bin/stylelint.mjs", in: try stylelintHome(in: folder)) {
-    unpacking in
-    try Data(stylelintPackage.utf8).write(to: URL(fileURLWithPath: "\(unpacking)/package.json"))
-    try Data(stylelintLock.utf8).write(
-      to: URL(fileURLWithPath: "\(unpacking)/package-lock.json"))
-    try passing(
-      npmInstall, in: unpacking,
-      fix:
-        "Stylelint, which checks the CSS, was not installed: the first run needs npm on the PATH and the network"
-    )
-  }
+  try installedFromALock(
+    "node_modules/stylelint/bin/stylelint.mjs", in: try stylelintHome(in: folder),
+    package: stylelintPackage, lock: stylelintLock, install: npmInstall,
+    tool: "Stylelint, which checks the CSS,")
 }
 
 /// The folder Stylelint is installed in from `package` and `lock`, named for their hash: a lock made anew, for the same
@@ -171,12 +164,46 @@ func stylelintFetched(
 func stylelintHome(
   in folder: String, package: String = stylelintPackage, lock: String = stylelintLock
 ) throws -> String {
+  try home(of: "stylelint", in: folder, package: package, lock: lock)
+}
+
+/// svelte-check's program in the folder that holds the packages of its lock.
+let svelteCheckProgram = "svelte-check/bin/svelte-check"
+
+/// The node_modules that holds svelte-check, the content mapper of components and the TypeScript both read with, installed
+/// as Stylelint is. `svelte`, which each asks for beside itself, is left out: the repository's is read.
+func svelteCheckFetched(into folder: String = toolsFolder) throws -> String {
+  let program = try installedFromALock(
+    "node_modules/\(svelteCheckProgram)",
+    in: try home(
+      of: "svelte-check", in: folder, package: svelteCheckPackage, lock: svelteCheckLock),
+    package: svelteCheckPackage, lock: svelteCheckLock,
+    install: npmInstall + ["--legacy-peer-deps"],
+    tool: "svelte-check, which checks Svelte's components,")
+  return String(program.dropLast("/\(svelteCheckProgram)".count))
+}
+
+private func home(of tool: String, in folder: String, package: String, lock: String) throws
+  -> String
+{
   let hash = try inFolder { scratch in
     let both = "\(scratch)/package-and-lock"
     try Data((package + lock).utf8).write(to: URL(fileURLWithPath: both))
     return try sha256(of: both)
   }
-  return "\(folder)/stylelint-\(hash.prefix(16))"
+  return "\(folder)/\(tool)-\(hash.prefix(16))"
+}
+
+private func installedFromALock(
+  _ program: String, in home: String, package: String, lock: String, install: [String], tool: String
+) throws -> String {
+  try kept(program, in: home) { unpacking in
+    try Data(package.utf8).write(to: URL(fileURLWithPath: "\(unpacking)/package.json"))
+    try Data(lock.utf8).write(to: URL(fileURLWithPath: "\(unpacking)/package-lock.json"))
+    try passing(
+      install, in: unpacking,
+      fix: "\(tool) was not installed: the first run needs npm on the PATH and the network")
+  }
 }
 
 /// npm's install of what the lock names and nothing else, no package's script run.
@@ -208,7 +235,7 @@ func kept(_ program: String, in home: String, unpack: (_ folder: String) throws 
   return kept
 }
 
-private let typeScriptVersion = "7.1.2"
+let typeScriptVersion = "7.1.2"
 private let tsgolintVersion = "7.0.2009"
 private let oxlintVersion = "1.98.0"
 private let biomeVersion = "2.6.11"

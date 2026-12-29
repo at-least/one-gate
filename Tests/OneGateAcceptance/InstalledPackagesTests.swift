@@ -435,3 +435,37 @@ func whyPackagesCannotBeLookedAtIsToldWhereNoTurnCanBeTaken(turnIsTaken: Bool) t
     #expect(refused.log.components(separatedBy: "valid JSON").count == 2, "\(refused.log)")
   }
 }
+
+/// What reads components needs node and npm, which a repository of TypeScript alone may have none of, and asks for things a
+/// repository with no component has no use for.
+@Test func aRepositoryWithNoComponentStartsNeitherNodeNorNpmAndMeetsNoRefusalOfThem() throws {
+  let options = standardCompilerOptions.map { ", \"\($0.key)\": \($0.value)" }.joined()
+  let files = [
+    "a.ts": "export const a = 1;\n", "svelte.config.js": "export default {};\n",
+    "tsconfig.json":
+      "{ \"compilerOptions\": { \"module\": \"nodenext\", \"target\": \"es2024\", \"types\": []\(options) } }\n",
+    "package.json": "{ \"type\": \"module\" }\n",
+  ]
+  try with("node", saying: "echo node >> \"$STARTED\"; exit 1", in: files) { folder, environment in
+    let programs = "\(folder)/../programs"
+    try write(["npm": "#!/bin/sh\necho npm >> \"$STARTED\"\nexit 1\n"], in: programs)
+    try makeExecutable("\(programs)/npm")
+    let started = "\(folder)/../started"
+    // the tools this machine has, but what reads components, which an earlier run may have left there
+    let tools = "\(folder)/../home/.cache/one-gate/tools"
+    try FileManager.default.createDirectory(atPath: tools, withIntermediateDirectories: true)
+    let there = "\(NSHomeDirectory())/.cache/one-gate/tools"
+    let kept = try isFolder(there) ? FileManager.default.contentsOfDirectory(atPath: there) : []
+    for name in kept where !name.hasPrefix("svelte-check") {
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(tools)/\(name)", withDestinationPath: "\(there)/\(name)")
+    }
+    let run = try oneGate(
+      "standard", in: folder,
+      environment: environment.merging(["STARTED": started, "HOME": "\(folder)/../home"]) { $1 })
+    #expect(run.end == .exited(0), "\(run.log)")
+    #expect(!FileManager.default.fileExists(atPath: started))
+    let after = try FileManager.default.contentsOfDirectory(atPath: tools)
+    #expect(!after.contains { $0.hasPrefix("svelte-check") }, "\(after)")
+  }
+}

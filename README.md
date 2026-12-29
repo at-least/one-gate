@@ -1154,6 +1154,33 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   `tsconfig.json`'s program, as nothing else compiles it. A fault in a package's own declarations is not reported, a
   `tsconfig.json` has no `references`, as no program here writes the output they need, and a `.d.ts` written by hand is
   checked, so `skipLibCheck` is refused beside one.
+- A Svelte component (`.svelte`) that svelte-check reports, its warnings too: a fault of type in the script or the
+  markup, a prop left out, of another type or misspelt, a plain `let` that the markup reads and something changes, a
+  prop read once, elements wrongly nested, an image with no `alt`, a misspelt event, an unused variable, import or CSS
+  rule; one that is in no `tsconfig.json`'s program; and one with no `package-lock.json` above it that names `svelte`,
+  as a component's types and the compiler's warnings are those of the repository's own version, Svelte 5. A
+  `tsconfig.json` whose program holds a component writes this beside its `compilerOptions`, by which tsc reads the
+  component a `.ts` file imports, its props too:
+
+  ```json
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }]
+  ```
+
+  While the compiler cannot read a component, tsc tells no fault of type in any other. A misspelt prop that may be left
+  out is taken in a `.ts` file (`mount(Row, { props })`), as tsc and svelte-check report none there.
+
+  tsc and svelte-check run programs as they read a component, and of a repository's code none runs but the `svelte` its
+  lock names, with the packages that needs itself: OneGate installs both tools, the content mapper and their TypeScript
+  from its own lock with no script run, and has them read a `tsconfig.json` of its own that extends the repository's, in
+  a folder of the run. So `contentMappers` naming another package is refused where a repository has a component, and a
+  `svelte.config.*` and a `vite.config.*` are neither run nor read: what one sets (a preprocessor, an option of the
+  compiler) does not count here. svelte-check takes the declaration `*.svelte`, a component of no known props, out of
+  the types in `node_modules/svelte`.
+
+  Not held yet: what oxlint finds in a component's script and markup (a promise not awaited, an `as`), a list with no key,
+  `{@html}`, a script that is no TypeScript, a `svelte-ignore` comment, a component's layout, and the compiler's warnings
+  of a `.svelte.ts` file. oxlint knows no type of a component, so `mount(App, { target })` in a `.ts` file is refused as
+  `no-unsafe-argument`.
 - TypeScript and JavaScript that oxlint reports by the configuration OneGate holds
   (`Sources/OneGate/TypeScriptRules.swift`): typescript-eslint's strictTypeChecked and ESLint's recommended rules,
   oxlint's correctness rules, and those that leave one way to write a thing or have what is implicit written out (a
@@ -1181,12 +1208,12 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   compiles; oxlint does not read that file, and one that holds none, or that another file names, is refused.
 
   The tools are OneGate's, each at one version and checked by its sum, fetched once to `~/.cache/one-gate/tools`, so a
-  repository keeps none of them among its packages. Stylelint runs on node, so a repository that holds CSS needs node
-  and npm on the PATH. tsc and oxlint read the packages' types: where a `package-lock.json` stands above a file checked
-  and no `node_modules` beside it, the gate runs `npm ci --ignore-scripts` there and says so, in a checkout of a tree that
-  met the standard elsewhere too, as a step may run what it installs; where that install fails
-  or a signal ends it, the gate deletes what it had made. A `node_modules` that is there is never replaced: one that is
-  not what the lock names is refused, and `npm ci` is the writer's to run.
+  repository keeps none of them among its packages. Stylelint and svelte-check run on node, so a repository that holds
+  CSS or a Svelte component needs node and npm on the PATH. tsc, svelte-check and oxlint read the packages' types: where
+  a `package-lock.json` stands above a file checked and no `node_modules` beside it, the gate runs `npm ci
+  --ignore-scripts` there and says so, in a checkout of a tree that met the standard elsewhere too, as a step may run
+  what it installs; where that install fails or a signal ends it, the gate deletes what it had made. A `node_modules`
+  that is there is never replaced: one that is not what the lock names is refused, and `npm ci` is the writer's to run.
 - Python (`.py`, `.pyi`, `.pyw`, and any file whose first line names python or `uv run`) that ruff reports by the
   configuration OneGate holds (`Sources/OneGate/Python.swift`): every stable rule but those listed there with why,
   checked for the Python `pythonVersion` in Sources/OneGate/Python.swift names, Debian's; that is not laid out as `ruff

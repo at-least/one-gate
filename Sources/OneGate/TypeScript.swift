@@ -18,8 +18,9 @@ private func isMinifiedToOxlint(_ file: String) -> Bool {
 func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String>) throws {
   let typed = try filesWrittenByHand(endingIn: typeScript, repository: repository, frozen: frozen)
   let all = try scriptsAndStylesheets(repository: repository, frozen: frozen)
+  let components = try componentsWrittenByHand(repository: repository, frozen: frozen)
   let scripts = all.filter { !$0.hasSuffix(".css") }
-  if all.isEmpty { return }
+  if all.isEmpty, components.isEmpty { return }
   let misnamed = scripts.filter(isMinifiedToOxlint)
   if !misnamed.isEmpty {
     throw Refused(
@@ -28,7 +29,7 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
   }
   var excepted: [String] = []
   var importing: [String] = []
-  for file in all {
+  for file in all + components {
     guard let text = try textInUTF8(ofFile: "\(repository)/\(file)") else {
       throw Refused("\(file) is no text in UTF-8: write it in UTF-8")
     }
@@ -64,9 +65,10 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
             + "not read, so no other file names one: move what is used to another file")
       }
     },
-    { try refuseWhatBiomeReports(all, repository: repository) },
+    { if !all.isEmpty { try refuseWhatBiomeReports(all, repository: repository) } },
     {
-      try installPackages(for: all, repository: repository)
+      try refuseComponentsWithoutSvelte(components, repository: repository)
+      try installPackages(for: all + components, repository: repository)
       try refuseTogether([
         {
           if !stylesheets.isEmpty {
@@ -79,10 +81,10 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
             return importsAModule(
               try textOfAll(ofFile: "\(repository)/\(file)"))
           }
-          if !typed.isEmpty || !importingModules.isEmpty {
+          if !typed.isEmpty || !importingModules.isEmpty || !components.isEmpty {
             try refuseWhatTscReports(
-              typed, javaScriptThatImports: importingModules, repository: repository,
-              frozen: frozen)
+              typed, javaScriptThatImports: importingModules, components: components,
+              repository: repository, frozen: frozen)
           }
           // after tsc alone: a value it refuses has no type, which the rules that read types would report too
           if !linted.isEmpty { try refuseWhatOxlintReports(linted, repository: repository) }
@@ -354,33 +356,48 @@ private struct BiomeReport: Decodable {
   let diagnostics: [Diagnostic]
 }
 
-/// tsc over each tsconfig.json, which must write the standard's options; a TypeScript file in none's program is
-/// refused, as nothing would check it.
+/// tsc over each tsconfig.json, which must write the standard's options, and svelte-check over each whose program holds a
+/// component; a TypeScript file or a component in none's program is refused, as nothing would check it.
 private func refuseWhatTscReports(
-  _ typed: [String], javaScriptThatImports importing: [String], repository: String,
-  frozen: Set<String>
+  _ typed: [String], javaScriptThatImports importing: [String], components: [String],
+  repository: String, frozen: Set<String>
 ) throws {
   let projects = try filesWrittenByHand(
     endingIn: ["tsconfig.json"], repository: repository, frozen: frozen
   )
   .filter { ($0 as NSString).lastPathComponent == "tsconfig.json" }
-  let tsc = try PinnedTool.tsc.fetched()
+  try withProjectsOfTsc(projects, components: components, repository: repository) { projects in
+    let tsc = try PinnedTool.tsc.fetched()
+    try refuseOptionsOffTheStandard(of: projects, typed: typed, tsc: tsc, repository: repository)
+    try refuseWhatTscReports(
+      of: projects, typed: typed, javaScriptThatImports: importing, components: components,
+      tsc: tsc,
+      repository: repository, frozen: frozen)
+  }
+}
+
+private func refuseOptionsOffTheStandard(
+  of projects: [ProjectOfTsc], typed: [String], tsc: String, repository: String
+) throws {
   var withoutDeclarations: [String] = []
   let off = try projects.flatMap { project in
     let (end, shown, errors) = try attempt(
-      [tsc, "--project", project, "--showConfig"], in: repository)
+      [tsc] + project.words + ["--showConfig"], in: repository, environment: project.environment)
     guard end == .exited(0) else {
       // tsc writes what it finds wrong on its output
-      throw Refused("\(shown)\n\(errors)\ntsc cannot read \(project): mend it")
+      throw Refused("\(shown)\n\(errors)\ntsc cannot read \(project.name): mend it")
     }
     let shownOptions = try ShownConfiguration(shown)
-    if shownOptions.options["skipLibCheck"] as? Bool == true { withoutDeclarations.append(project) }
-    if shownOptions.hasReferences {
+    if shownOptions.options["skipLibCheck"] as? Bool == true {
+      withoutDeclarations.append(project.name)
+    }
+    // which no tsconfig.json has from one it extends
+    if shownOptions.hasReferences || project.ofComponents?.hasReferences == true {
       throw Refused(
-        "\(project) has references, which tsc takes of a program that writes its output alone, and here none does: "
+        "\(project.name) has references, which tsc takes of a program that writes its output alone, and here none does: "
           + "delete them, as a file a program imports is in that program")
     }
-    return shownOptions.offTheStandard().map { "\(project): \($0)" }
+    return shownOptions.offTheStandard().map { "\(project.name): \($0)" }
   }
   if !off.isEmpty {
     let written = standardCompilerOptions.map { "    \"\($0.key)\": \($0.value)" }
@@ -397,19 +414,26 @@ private func refuseWhatTscReports(
         + "\(withoutDeclarations.joined(separator: " ")) writes \"skipLibCheck\": true: delete it there, as a fault in a "
         + "package's own declarations is not reported here")
   }
+}
+
+private func refuseWhatTscReports(
+  of projects: [ProjectOfTsc], typed: [String], javaScriptThatImports importing: [String],
+  components: [String], tsc: String, repository: String, frozen: Set<String>
+) throws {
   func resolved(_ path: String) -> String {
     URL(fileURLWithPath: path).resolvingSymlinksInPath().path
   }
   // tsc reads what a tsconfig.json includes, whatever the standard leaves
   let scripts = try files(under: ["."], endingIn: "", repository: repository).filter { file in
-    (typeScript + javaScript + [".json"]).contains { file.hasSuffix($0) }
+    (typeScript + javaScript + [".json", ".svelte"]).contains { file.hasSuffix($0) }
   }
   let secrets = try secretsOfGitCrypt(among: scripts, repository: repository)
   var read: Set<String> = []
   var reported: [String] = []
   for project in projects {
     let (end, output, errors) = try attempt(
-      [tsc, "--project", project, "--pretty", "false", "--listFiles"], in: repository)
+      [tsc] + project.words + ["--pretty", "false", "--listFiles"], in: repository,
+      environment: project.environment)
     // --listFiles prints each file of the program by its absolute path, and a finding starts with a relative one
     let lines = output.split(separator: "\n").map(String.init)
     let listed = lines.filter { $0.hasPrefix("/") }
@@ -418,26 +442,42 @@ private func refuseWhatTscReports(
     let shown = secrets.filter { read.contains(resolved("\(repository)/\($0)")) }.sorted()
     if !shown.isEmpty {
       throw Refused(
-        "\(shown.joined(separator: "\n"))\n\(project)'s program holds the secrets above, which git-crypt keeps, and "
+        "\(shown.joined(separator: "\n"))\n\(project.name)'s program holds the secrets above, which git-crypt keeps, and "
           + "tsc prints the values of what it reports: leave them out of it (exclude, and no import), and have the "
           + "program read them as it runs")
+    }
+    try refuseAProjectThatCannotReadItsComponents(
+      project, listed: listed, repository: repository)
+    var ofComponents: [FindingOfSvelteCheck] = []
+    if let itself = project.ofComponents, listed.contains(where: { $0.hasSuffix(".svelte") }) {
+      ofComponents = try findingsOfSvelteCheck(
+        in: itself, name: project.name, files: listed.count, environment: project.environment,
+        repository: repository)
     }
     if end != .exited(0) {
       let findings = tscFindings(in: lines.filter { !$0.hasPrefix("/") })
       if findings.isEmpty {
         reported.append(
-          "tsc --project \(project) ended with \(end.whatHappened)\(errors.isEmpty ? "" : ": \(errors)")"
+          "tsc --project \(project.name) ended with \(end.whatHappened)\(errors.isEmpty ? "" : ": \(errors)")"
         )
       }
       // a package's own fault is not the repository's to mend; a file two programs hold is reported by both
       reported += findings.filter {
         !$0.contains(/^[^(]*node_modules\//) && !reported.contains($0)
           && !frozen.contains(String($0.prefix { $0 != "(" }))
+          // svelte-check tells it, whose last line is the page of the compiler's rule
+          && !$0.contains(/^[^(]*\.svelte\(/) && !$0.hasPrefix("https://svelte.dev/")
       }
     }
+    // it asks tsc of the whole program again
+    reported += ofComponents.filter { finding in
+      !finding.file.contains("node_modules/") && !frozen.contains(finding.file)
+        && !reported.contains { $0.hasPrefix(finding.asTscBegins) || $0 == finding.told }
+    }.map(\.told)
   }
   if !reported.isEmpty {
-    throw Refused("\(reported.joined(separator: "\n"))\ntsc reports the above: mend the code")
+    let reporting = components.isEmpty ? "tsc reports" : "tsc and svelte-check report"
+    throw Refused("\(reported.joined(separator: "\n"))\n\(reporting) the above: mend the code")
   }
   let unreadImporting = importing.filter { !read.contains(resolved("\(repository)/\($0)")) }
   if !unreadImporting.isEmpty {
@@ -470,6 +510,13 @@ private func refuseWhatTscReports(
           + "/** @param {import(\"playwright\").Page} page */")
     }
   }
+  let unreadComponents = components.filter { !read.contains(resolved("\(repository)/\($0)")) }
+  if !unreadComponents.isEmpty {
+    throw Refused(
+      "\(unreadComponents.joined(separator: "\n"))\nno tsconfig.json's program holds the components above, so nothing "
+        + "checks them: have the include of one take them (\"src\" and not \"src/**/*.ts\"), and write in it beside its "
+        + "compilerOptions\n  \(contentMappersOfComponents)")
+  }
   let unread = typed.filter { !read.contains(resolved("\(repository)/\($0)")) }
   if !unread.isEmpty {
     throw Refused(
@@ -482,11 +529,12 @@ private func refuseWhatTscReports(
 /// parameter of no type. The rest it says of JavaScript is of types written in comments, which few of it has. A URL is the
 /// browser's to resolve.
 private func findingsInJavaScript(
-  of importing: [String], codes: some RegexComponent, project: String, tsc: String,
+  of importing: [String], codes: some RegexComponent, project: ProjectOfTsc, tsc: String,
   repository: String
 ) throws -> [String] {
   let (_, output, _) = try attempt(
-    [tsc, "--project", project, "--checkJs", "--pretty", "false"], in: repository)
+    [tsc] + project.words + ["--checkJs", "--pretty", "false"], in: repository,
+    environment: project.environment)
   return output.split(separator: "\n").map(String.init).filter { line in
     importing.contains { line.hasPrefix("\($0)(") }
       && line.firstMatch(of: codes) != nil
@@ -543,7 +591,8 @@ private struct ShownConfiguration {
 /// need none of this, as `uv run` installs them.
 func installPackagesOfTheLocks(repository: String, frozen: Set<String>) throws {
   try installPackages(
-    for: scriptsAndStylesheets(repository: repository, frozen: frozen), repository: repository)
+    for: scriptsAndStylesheets(repository: repository, frozen: frozen)
+      + componentsWrittenByHand(repository: repository, frozen: frozen), repository: repository)
 }
 
 /// Installs the packages whose types and stylesheets are read, from each package-lock.json above a file checked, the
