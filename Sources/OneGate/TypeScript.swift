@@ -84,10 +84,14 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
           if !typed.isEmpty || !importingModules.isEmpty || !components.isEmpty {
             try refuseWhatTscReports(
               typed, javaScriptThatImports: importingModules, components: components,
-              repository: repository, frozen: frozen)
+              repository: repository, frozen: frozen
+            ) { programs in
+              try refuseWhatOxlintReports(
+                linted, components: components, of: programs, repository: repository)
+            }
+          } else if !linted.isEmpty {
+            try refuseWhatOxlintReports(linted, components: [], of: [], repository: repository)
           }
-          // after tsc alone: a value it refuses has no type, which the rules that read types would report too
-          if !linted.isEmpty { try refuseWhatOxlintReports(linted, repository: repository) }
         },
         { if !linted.isEmpty { try refuseWhatAstGrepReports(linted, repository: repository) } },
       ])
@@ -103,47 +107,6 @@ func refuseWhatBiomeReports(_ files: [String], repository: String) throws {
     throw Refused(
       "\(findings.map(\.said).joined(separator: "\n"))\none-gate format rewrites the layout and sorts the imports"
     )
-  }
-}
-
-/// Each finding as `file:line: message [rule]` with what mends it on a line of its own.
-private func refuseWhatOxlintReports(_ files: [String], repository: String) throws {
-  try withConfiguration(oxlintConfiguration, named: "oxlint.json") { configuration in
-    let words = [
-      try PinnedTool.oxlint.fetched(), "--config", configuration, "--disable-nested-config",
-      "--type-aware", "--no-ignore", "--format=json",
-    ]
-    let environment = ProgramEnvironment.ofThisProcess(adding: [
-      "OXLINT_TSGOLINT_PATH": try PinnedTool.tsgolint.fetched()
-    ])
-    let diagnostics = try portions(of: files.map(asAPath), after: words).flatMap { files in
-      let (end, output, errors) = try attempt(
-        words + files, in: repository, environment: environment)
-      let report = output.firstIndex(of: "{").map { Data(output[$0...].utf8) } ?? Data()
-      guard let read = try? JSONDecoder().decode(OxlintReport.self, from: report),
-        !read.diagnostics.isEmpty || end == .exited(0)
-      else {
-        throw Refused(
-          "\(output)\n\(errors)\noxlint ended with \(end.whatHappened) and no finding it reports as JSON"
-        )
-      }
-      guard !read.diagnostics.isEmpty || read.numberOfFiles == files.count else {
-        throw Refused(
-          "oxlint read \(read.numberOfFiles) of the \(files.count) files it was given, so some were not checked: it "
-            + "skips some by their names\n\(withoutThePath(files.joined(separator: "\n")))")
-      }
-      return read.diagnostics
-    }
-    if diagnostics.isEmpty { return }
-    let findings = diagnostics.map { finding in
-      // `typescript(no-explicit-any)`
-      let rule = finding.code?.split(separator: "(").last?.dropLast() ?? "parse"
-      let fix = oxlintFixes[String(rule)] ?? finding.help
-      return
-        "\(finding.filename.map(withoutThePath) ?? "?"):\(finding.labels?.first?.span.line ?? 0): \(finding.message) [\(rule)]"
-        + (fix.map { "\n  fix: \($0)" } ?? "")
-    }
-    throw Refused("\(findings.sorted().joined(separator: "\n"))\noxlint reports the above")
   }
 }
 
@@ -181,27 +144,6 @@ private func refuseWhatAstGrepReports(_ files: [String], repository: String) thr
       + (astGrepFixes[rule].map { "\n  fix: \($0)" } ?? "")
   }
   throw Refused("\(shown.sorted().joined(separator: "\n"))\nast-grep reports the above")
-}
-
-private struct OxlintReport: Decodable {
-  struct Diagnostic: Decodable {
-    struct Label: Decodable {
-      struct Span: Decodable { let line: Int }
-      let span: Span
-    }
-    let message: String
-    let code: String?
-    let help: String?
-    let filename: String?
-    let labels: [Label]?
-  }
-  let diagnostics: [Diagnostic]
-  let numberOfFiles: Int
-
-  private enum CodingKeys: String, CodingKey {
-    case diagnostics
-    case numberOfFiles = "number_of_files"
-  }
 }
 
 /// Stylelint reads the files with every other stylesheet that may define what they name: the repository's, generated
@@ -357,10 +299,12 @@ private struct BiomeReport: Decodable {
 }
 
 /// tsc over each tsconfig.json, which must write the standard's options, and svelte-check over each whose program holds a
-/// component; a TypeScript file or a component in none's program is refused, as nothing would check it.
+/// component; a TypeScript file or a component in none's program is refused, as nothing would check it. `then` is given the
+/// programs once nothing is reported: a value tsc refuses has no type, which the rules of oxlint that read types would
+/// report too.
 private func refuseWhatTscReports(
   _ typed: [String], javaScriptThatImports importing: [String], components: [String],
-  repository: String, frozen: Set<String>
+  repository: String, frozen: Set<String>, then: ([ProgramOfTsc]) throws -> Void
 ) throws {
   let projects = try filesWrittenByHand(
     endingIn: ["tsconfig.json"], repository: repository, frozen: frozen
@@ -369,10 +313,10 @@ private func refuseWhatTscReports(
   try withProjectsOfTsc(projects, components: components, repository: repository) { projects in
     let tsc = try PinnedTool.tsc.fetched()
     try refuseOptionsOffTheStandard(of: projects, typed: typed, tsc: tsc, repository: repository)
-    try refuseWhatTscReports(
-      of: projects, typed: typed, javaScriptThatImports: importing, components: components,
-      tsc: tsc,
-      repository: repository, frozen: frozen)
+    try then(
+      try programsWithNothingToReport(
+        of: projects, typed: typed, javaScriptThatImports: importing, components: components,
+        tsc: tsc, repository: repository, frozen: frozen))
   }
 }
 
@@ -416,10 +360,11 @@ private func refuseOptionsOffTheStandard(
   }
 }
 
-private func refuseWhatTscReports(
+/// The program of each tsconfig.json, where neither tsc nor svelte-check reports a thing.
+private func programsWithNothingToReport(
   of projects: [ProjectOfTsc], typed: [String], javaScriptThatImports importing: [String],
   components: [String], tsc: String, repository: String, frozen: Set<String>
-) throws {
+) throws -> [ProgramOfTsc] {
   func resolved(_ path: String) -> String {
     URL(fileURLWithPath: path).resolvingSymlinksInPath().path
   }
@@ -430,6 +375,7 @@ private func refuseWhatTscReports(
   let secrets = try secretsOfGitCrypt(among: scripts, repository: repository)
   var read: Set<String> = []
   var reported: [String] = []
+  var programs: [ProgramOfTsc] = []
   for project in projects {
     let (end, output, errors) = try attempt(
       [tsc] + project.words + ["--pretty", "false", "--listFiles"], in: repository,
@@ -438,6 +384,7 @@ private func refuseWhatTscReports(
     let lines = output.split(separator: "\n").map(String.init)
     let listed = lines.filter { $0.hasPrefix("/") }
     read.formUnion(listed.map(resolved))
+    programs.append(ProgramOfTsc(project: project, listed: listed))
     // told before any finding, as one prints a value it found wrong, of a file that imports the secret too
     let shown = secrets.filter { read.contains(resolved("\(repository)/\($0)")) }.sorted()
     if !shown.isEmpty {
@@ -523,6 +470,7 @@ private func refuseWhatTscReports(
       "\(unread.joined(separator: "\n"))\nno tsconfig.json's program holds the TypeScript above, so nothing checks "
         + "its types: include it in one")
   }
+  return programs
 }
 
 /// What tsc reports, reading the JavaScript too, by these codes: an import it finds no module or no types for, a
@@ -560,7 +508,7 @@ private func tscFindings(in lines: [String]) -> [String] {
 }
 
 /// A tsconfig.json as `tsc --showConfig` resolves it, what it extends read.
-private struct ShownConfiguration {
+struct ShownConfiguration {
   let options: [String: Any]
   let hasReferences: Bool
 

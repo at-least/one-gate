@@ -75,7 +75,8 @@ func withProjectsOfTsc(
   }
 }
 
-private func whereItStands(_ folder: String) throws -> String {
+/// The folder by the path that has every link followed, as tsc names a file of it.
+func whereItStands(_ folder: String) throws -> String {
   try answer(["pwd", "-P"], in: folder).trimmingCharacters(in: .newlines)
 }
 
@@ -131,15 +132,20 @@ private func projectOfComponents(
 }
 
 /// Links each package of a node_modules, if there is one, into `packages`, but one that has a package of its name already.
-private func linkEach(of nodeModules: String, in packages: String) throws {
+/// `leading` gives the place that a package's link leads to, from its path in `nodeModules`.
+func linkEach(
+  of nodeModules: String, in packages: String,
+  leading: (String) throws -> String = { package in package }
+) throws {
   guard isFolder(nodeModules) else { return }
   for name in try names(inFolder: nodeModules) where !name.hasPrefix(".") {
     if !name.hasPrefix("@") {
-      try link("\(nodeModules)/\(name)", as: name, in: packages)
+      try link(try leading("\(nodeModules)/\(name)"), as: name, in: packages)
       continue
     }
     for scoped in try names(inFolder: "\(nodeModules)/\(name)") {
-      try link("\(nodeModules)/\(name)/\(scoped)", as: "\(name)/\(scoped)", in: packages)
+      try link(
+        try leading("\(nodeModules)/\(name)/\(scoped)"), as: "\(name)/\(scoped)", in: packages)
     }
   }
 }

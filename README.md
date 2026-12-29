@@ -1177,10 +1177,28 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   compiler) does not count here. svelte-check takes the declaration `*.svelte`, a component of no known props, out of
   the types in `node_modules/svelte`.
 
-  Not held yet: what oxlint finds in a component's script and markup (a promise not awaited, an `as`), a list with no key,
-  `{@html}`, a script that is no TypeScript, a `svelte-ignore` comment, a component's layout, and the compiler's warnings
-  of a `.svelte.ts` file. oxlint knows no type of a component, so `mount(App, { target })` in a `.ts` file is refused as
-  `no-unsafe-argument`.
+  Once tsc and svelte-check report nothing, oxlint reads the components of each program too, in script and markup, by the
+  same configuration as a `.ts` file: a promise not awaited, a handler that gives one, an `as`, an `any`, a `$props()`
+  with no type beside it, each told by the component's own line. It reads them as the TypeScript that svelte2tsx writes
+  of them, in a copy of the program in a folder of the run, where the `paths`, `lib` and `types` of the `tsconfig.json`
+  hold, so a `.ts` file is judged with the types of the components it imports. svelte2tsx is of OneGate's lock too, and
+  reads a component with the repository's `svelte`; an event's handler is declared there to give nothing, as Svelte's
+  `any` would take one that gives a promise. A finding is left out where no part of the component is in what it is of.
+  A component is not held to:
+
+  - the rules `no-loop-func`, `no-unused-expressions` and `prefer-const`, as `oxlintRulesOffInComponents` in
+    Sources/OneGate/TypeScriptRules.swift says with why, nor to `no-self-import`, as a component that shows itself
+    imports itself;
+  - what a `.js` file is not held to, where its scripts have no `lang="ts"`; that a name is defined is tsc's to find;
+  - a finding on what svelte2tsx puts into a call of its own, as the `error` of a `{:catch error}` or a `bind:`, whose
+    type is `any` there whatever is written.
+
+  A module named as a component with an ending more (`list.svelte.ts` beside `list.svelte`, in any case of its letters)
+  is refused, as an import of `./list.svelte` may read either. A component that a package ships with no declaration
+  beside it has no type for oxlint. A tsconfig.json that has its `paths` from a package it extends writes them itself.
+
+  Not held yet: a list with no key, `{@html}`, a script that is no TypeScript, a `svelte-ignore` comment, a component's
+  layout, and the compiler's warnings of a `.svelte.ts` file.
 - TypeScript and JavaScript that oxlint reports by the configuration OneGate holds
   (`Sources/OneGate/TypeScriptRules.swift`): typescript-eslint's strictTypeChecked and ESLint's recommended rules,
   oxlint's correctness rules, and those that leave one way to write a thing or have what is implicit written out (a

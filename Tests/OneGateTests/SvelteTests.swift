@@ -401,3 +401,369 @@ func aRunOfSvelteCheckThatDidNotReadAllIsRefused(
       .appending(path: "../../README.md"), encoding: .utf8)
   #expect(readme.contains("```json\n  \(contentMappersOfComponents)\n  ```"))
 }
+
+/// Shows itself below itself, as a tree does, and so imports itself.
+private let tree = """
+  <script lang="ts">
+    import Tree from "./Tree.svelte";
+
+    interface Node {
+      name: string;
+      children: readonly Node[];
+    }
+
+    let { name, children }: Node = $props();
+  </script>
+
+  <p>{name}</p>
+  {#each children as child (child.name)}
+    <Tree {...child} />
+  {/each}
+
+  """
+
+private let main = """
+  import { mount } from "svelte";
+  import List from "./List.svelte";
+
+  const target = document.querySelector("main");
+  if (target !== null) {
+    mount(List, { target });
+  }
+
+  """
+
+/// What svelte2tsx alone writes of them breaks rules of oxlint in many places. Without a component's type, oxlint refuses
+/// the call of mount.
+@Test func oxlintFindsNothingInComponentsAsTheStandardHasThemNorInWhatMountsThem() throws {
+  let said = try refusal(with: [
+    "src/main.ts": main, "src/Tree.svelte": tree,
+  ])
+  #expect(said == nil, "\(said ?? "")")
+}
+
+/// Each in the script or in the markup, by its own line, in one refusal with what is found in a .ts file.
+@Test func eachFaultThatOxlintFindsInAComponentIsRefusedWithItsLine() throws {
+  let faults: [(name: String, text: String, old: String, new: String, told: String)] = [
+    (
+      "NotAwaited", row, "    onsave(draft);", "    onsave(draft);\n    fetch(draft);",
+      ":16: Promises must be awaited, add void operator to ignore. [no-floating-promises]\n  fix: await it"
+    ),
+    (
+      "GivesAPromise", row, "onclick={save}", "onclick={save} onfocus={() => fetch(title)}",
+      ":26: |[no-misused-promises]\n  fix: pass a function that returns nothing"
+    ),
+    (
+      "IsAsync", row, "onclick={save}",
+      "onclick={save}\n    onfocus={async () => {\n      await fetch(title);\n    }}",
+      ":27: |[no-misused-promises]"
+    ),
+    (
+      "AsInTheScript", row, "$state(\"\")", "$state(\"\" as string)",
+      ":12: |[consistent-type-assertions]\n  fix: parse the value"
+    ),
+    (
+      "AsInTheMarkup", row, "{position}.", "{position as number}.",
+      ":21: |[consistent-type-assertions]"
+    ),
+    ("NotNull", row, "{position}.", "{position}{image!.length}.", ":21: |[no-non-null-assertion]"),
+    ("AnyType", row, "let draft =", "let draft: any =", ":12: |[no-explicit-any]"),
+    (
+      "CaseLeftOut", row, "save(): void {\n    onsave(draft);",
+      "save(kind: \"a\" | \"b\" | MouseEvent): void {\n    switch (kind) {\n      case \"a\":\n        onsave(draft);\n    }",
+      ":15: |[switch-exhaustiveness-check]"
+    ),
+    (
+      "ObjectInATemplate", row, "{position}.", "{`${{ position }}`}.",
+      ":21: |[restrict-template-expressions]"
+    ),
+    (
+      "UndefinedInAnAttribute", row, "class=\"row\"", "class=\"row {image}\"",
+      ":20: |[restrict-template-expressions]"
+    ),
+    // it begins at the name of the attribute, which svelte2tsx writes in quotes
+    (
+      "AnyInAnAttribute", row, "alt={title}", "alt={JSON.parse(title)}",
+      ":23: |[no-unsafe-assignment]"
+    ),
+    (
+      "AfterLettersOfManyBytes", row, "{position}.",
+      "\(String(repeating: "é😀", count: 60))</span>\n  <span>{position as number}.",
+      ":22: |[consistent-type-assertions]"
+    ),
+    (
+      "PropsOfNoType",
+      "<script lang=\"ts\">\n  let { title } = $props();\n</script>\n\n<p>{title}</p>\n",
+      "title }", "title }", ":2: |[no-unsafe-assignment]"
+    ),
+  ]
+  var files = [
+    "src/a.ts": "export function a(): void {\n  fetch(\"a\");\n}\n",
+    "src/Egg.svelte":
+      "<script lang=\"ts\">\n  import Hen from \"./Hen.svelte\";\n</script>\n\n<Hen />\n",
+    "src/Hen.svelte":
+      "<script lang=\"ts\">\n  import Egg from \"./Egg.svelte\";\n</script>\n\n<Egg />\n",
+  ]
+  for fault in faults {
+    files["src/\(fault.name).svelte"] = try edited(fault.text, fault.old, fault.new)
+  }
+  let refused = try #require(try refusal(with: files))
+  for fault in faults {
+    let told = fault.told.split(separator: "|", maxSplits: 1).map(String.init)
+    let found = refused.components(separatedBy: "\nsrc/").contains {
+      $0.replacing(/^src\//, with: "").hasPrefix("\(fault.name).svelte\(told[0])")
+        && $0.contains(told[told.count - 1])
+    }
+    #expect(found, "\(fault.name)\n\(refused)")
+  }
+  #expect(refused.contains("src/a.ts:2: Promises must be awaited"), "\(refused)")
+  #expect(refused.contains("src/Egg.svelte:2: Dependency cycle detected [no-cycle]"), "\(refused)")
+  #expect(refused.hasSuffix("\noxlint reports the above"), "\(refused)")
+  #expect(!refused.contains(".svelte.ts"), "\(refused)")
+  #expect(!refused.contains("src/Row.svelte"), "\(refused)")
+  #expect(!refused.contains("src/List.svelte"), "\(refused)")
+}
+
+/// JavaScript has no types to write, so a component of it is held to what a .js file is.
+@Test func aComponentWhoseScriptIsJavaScriptIsHeldToTheRulesOfJavaScript() throws {
+  let plain = """
+    <script>
+      let { title } = $props();
+
+      function save() {
+        fetch(title);
+      }
+    </script>
+
+    <button type="button" onclick={save}>{title}</button>
+
+    """
+  let refused = try #require(try refusal(with: ["src/Plain.svelte": plain]))
+  #expect(refused.hasPrefix("src/Plain.svelte:5: Promises must be awaited"), "\(refused)")
+  #expect(refused.ranges(of: "\nsrc/").isEmpty, "\(refused)")
+}
+
+/// Each promise is known for one only where the option that gives its type holds.
+@Test func theOptionsOfEachTsconfigHoldWhereOxlintReadsItsComponents() throws {
+  let sending = """
+    <script lang="ts">
+      import { send } from "$lib/send";
+
+      function save(): void {
+        send();
+        ofTypes();
+        ofInclude();
+        Array.fromAsync([1]);
+      }
+    </script>
+
+    <button type="button" onclick={save}>Save</button>
+
+    """
+  let options = try edited(
+    try edited(
+      tsconfig(include: #""src", "ambient""#), #""types": ["svelte"]"#,
+      #""typeRoots": ["./types"], "types": ["given"], "paths": { "$lib/*": ["./src/lib/*"] }"#),
+    #""lib": ["es2024", "#, #""lib": ["es2024", "esnext.array", "#)
+  let folder = [
+    "src/Sending.svelte": sending,
+    "src/lib/send.ts": "export async function send(): Promise<void> {\n  await fetch(\"a\");\n}\n",
+    "types/given/index.d.ts": "declare const ofTypes: () => Promise<void>;\n",
+    "ambient/included.d.ts": "declare const ofInclude: () => Promise<void>;\n",
+  ]
+  var files = project.merging(folder) { $1 }
+  files["tsconfig.json"] = options
+  for (name, text) in folder { files["web/\(name)"] = text }
+  // its paths are those of the file it extends, from the folder of that one
+  files["web/tsconfig.json"] =
+    #"{ "extends": "../base", "include": ["src", "ambient"], \#(mapper) }"# + "\n"
+  files["base.json"] = try edited(
+    try edited(
+      try edited(options, "./types", "./web/types"), "./src/lib/", "./web/src/lib/"),
+    ",\n  \(mapper)", "")
+  let refused = try #require(try refusal(of: files))
+  for file in ["src/Sending.svelte", "web/src/Sending.svelte"] {
+    for line in 5...8 {
+      #expect(
+        "\n\(refused)".contains("\n\(file):\(line): Promises must be awaited"),
+        "\(file):\(line)\n\(refused)")
+    }
+  }
+  #expect(refused.ranges(of: "]\n").count == 8, "\(refused)")
+}
+
+/// `./List.svelte` is found beside the component as nodenext finds a file too.
+@Test func componentsOfAProgramThatNodeResolvesAreRead() throws {
+  let nodenext = try edited(
+    tsconfig(), #""module": "esnext", "moduleResolution": "bundler""#, #""module": "nodenext""#)
+  let said = try refusal(with: ["tsconfig.json": nodenext, "src/main.ts": main])
+  #expect(said == nil, "\(said ?? "")")
+}
+
+/// The TypeScript made of List.svelte would stand where the module does.
+@Test func aModuleThatHasTheNameOfAComponentIsRefusedWithWhatToRename() throws {
+  let refused = try #require(
+    try refusal(with: ["src/List.svelte.ts": "export const titles: readonly string[] = [];\n"]))
+  #expect(refused.contains("src/List.svelte.ts: beside src/List.svelte\n"), "\(refused)")
+  #expect(refused.contains("rename the module"), "\(refused)")
+  // which macOS's disk takes for one name
+  let other = #expect(throws: Refused.self) {
+    try refuseAModuleNamedAsAComponent(["src/List.svelte"], among: ["src/list.svelte.js"])
+  }
+  #expect(other?.description.contains("src/list.svelte.js: beside src/List.svelte") == true)
+}
+
+@Test func elementsOfSvelteWithoutTheLineThatIsReplacedAreRefusedWithTheVersion() throws {
+  try inRepository(project) { folder in
+    try refuseWhatIsNotTheStandard(repository: folder)
+    let elements = URL(fileURLWithPath: "\(folder)/node_modules/svelte/elements.d.ts")
+    let text = try String(contentsOf: elements, encoding: .utf8)
+    try Data(try edited(text, "\n) => any;\n", "\n) => unknown;\n").utf8).write(to: elements)
+    let refused = #expect(throws: Refused.self) {
+      try refuseWhatIsNotTheStandard(repository: folder)
+    }
+    let said = refused?.description ?? ""
+    #expect(
+      said.contains("elements.d.ts of svelte 5.63.0 does not hold the line `) => any;` once"),
+      "\(said)")
+  }
+}
+
+/// A finding of oxlint in a component shows that the components were made TypeScript with the traps in place.
+@Test func theTranslationRunsNoConfigurationNorPreprocessorAndWritesNothingInTheRepository() throws
+{
+  var files = project
+  // not written by hand, so no rule is asked of them
+  files[".gitignore"] = "node_modules/\n*.config.*\n"
+  files["src/Row.svelte"] = try edited(row, "{position}.", "{position as number}.")
+  try inRepository(files) { folder in
+    func refusal() -> String {
+      let refused = #expect(throws: Refused.self) {
+        try refuseWhatIsNotTheStandard(repository: folder)
+      }
+      return refused?.description ?? ""
+    }
+    let before = refusal()
+    #expect(before.hasSuffix("\noxlint reports the above"), "\(before)")
+    let ran = "\(folder)/../ran"
+    let trap =
+      "import { appendFileSync } from \"node:fs\";\nappendFileSync(\(String(reflecting: ran)), import.meta.url);\nexport default {};\n"
+    var traps: [String: String] = [:]
+    for place in ["", "src/"] {
+      for name in ["svelte.config", "vite.config"] {
+        for ending in ["js", "mjs"] { traps["\(place)\(name).\(ending)"] = trap }
+      }
+    }
+    for package in ["svelte-preprocess", "svelte2tsx", "@sveltejs/vite-plugin-svelte"] {
+      traps["node_modules/\(package)/package.json"] =
+        #"{ "name": "\#(package)", "version": "1.0.0", "type": "module", "main": "a.js" }"#
+      traps["node_modules/\(package)/a.js"] = trap
+    }
+    try write(traps, in: folder)
+    let there = try FileManager.default.subpathsOfDirectory(atPath: folder).sorted()
+    #expect(refusal() == before)
+    #expect(!FileManager.default.fileExists(atPath: ran))
+    #expect(try FileManager.default.subpathsOfDirectory(atPath: folder).sorted() == there)
+  }
+}
+
+private let made =
+  #"{"component":"/r/A.svelte","spans":[[0,5,3,5,0]],"typedProps":[],"isJavaScript":false}"#
+
+/// Any of them taken for a whole one would pass what stands in a component.
+@Test(arguments: [
+  (made, End.exited(1), "told of 1 of the 1 components it was given; left out: none"),
+  ("", .exited(0), "told of 0 of the 1 components it was given; left out: A.svelte"),
+  (
+    "\(made)\n\(made.replacingOccurrences(of: "A.", with: "B."))", .exited(0),
+    "told of 2 of the 1 components"
+  ),
+  ("Debugger attached.\n\(made)", .exited(0), "a line that is not understood: Debugger attached."),
+  (#"{"component":"/r/A.svelte"}"#, .exited(0), "a line that is not understood: "),
+  (
+    #"{"component":"/r/A.svelte","failure":"7: Unexpected token"}"#, .exited(0),
+    "could not read\nA.svelte:7: Unexpected token"
+  ),
+  (
+    made.replacingOccurrences(of: "[0,5,3,5,0]", with: "[0,5,4,5,0]"), .exited(0),
+    "A.svelte: its map gives other text than it has at 4"
+  ),
+  (
+    made.replacingOccurrences(of: "[0,5,3,5,0]", with: "[0,5,900,5,0]"), .exited(0),
+    "A.svelte: its map gives other text than it has at 900"
+  ),
+  (
+    made.replacingOccurrences(of: "[0,5,3,5,0]", with: "[0,5]"), .exited(0),
+    "A.svelte: [0, 5] is no place of its map"
+  ),
+])
+func aTranslationThatDidNotReadAllIsRefused(printed: String, end: End, why: String) throws {
+  try inFolder { folder in
+    try write(["A.svelte": "<p>Words</p>\n", "made/A.svelte.ts": "Words;\n"], in: folder)
+    let refused = #expect(throws: Refused.self) {
+      try componentsAsTypeScript(
+        printed: printed.replacingOccurrences(of: "/r/", with: "\(folder)/"), errors: "its errors",
+        end: end, of: [("A.svelte", "\(folder)/made/A.svelte.ts")], root: folder)
+    }
+    let said = refused?.description ?? ""
+    #expect(said.contains("its errors\nsvelte2tsx ended with"), "\(said)")
+    #expect(said.contains(why), "\(said)")
+  }
+}
+
+/// A finding is dropped where no one wrote what it is of, and never where its place is not known.
+@Test func aFindingOfOxlintIsToldDroppedOrRefusedByItsPlace() throws {
+  func found(_ file: String, _ span: (Int, Int)?, code: String? = "eslint(curly)") throws
+    -> [String]
+  {
+    try inFolder { folder in
+      try write(["A.svelte": "<p>\nWords</p>\n", "made/A.svelte.ts": "Words;\n"], in: folder)
+      let printed = made.replacingOccurrences(of: "[0,5,3,5,0]", with: "[0,5,4,5,0]")
+      let components = try componentsAsTypeScript(
+        printed: printed.replacingOccurrences(of: "/r/", with: "\(folder)/"), errors: "",
+        end: .exited(0), of: [("A.svelte", "\(folder)/made/A.svelte.ts")], root: folder)
+      let labels = span.map {
+        [DiagnosticOfOxlint.Label(span: .init(offset: $0.0, length: $0.1, line: 1))]
+      }
+      return try findings(
+        [DiagnosticOfOxlint(message: "m", code: code, help: nil, filename: file, labels: labels)],
+        inWhatWasMadeOf: ["A.svelte.ts": components[0]])
+    }
+  }
+  #expect(try found("A.svelte.ts", (0, 5)) == ["A.svelte:2: m [curly]"])
+  // it ends in what svelte2tsx wrote
+  #expect(try found("A.svelte.ts", (0, 7)) == ["A.svelte:2: m [curly]"])
+  #expect(try found("A.svelte.ts", (5, 1)) == [])
+  #expect(try found("A.svelte.ts", nil) == ["A.svelte:0: m [curly]"])
+  // what oxlint cannot parse
+  #expect(try found("A.svelte.ts", (5, 1), code: nil) == ["A.svelte:0: m [parse]"])
+  let elsewhere = #expect(throws: Refused.self) { try found("B.svelte.ts", (0, 5)) }
+  #expect(elsewhere?.description.contains("of a file that it was not given") == true)
+  let beyond = #expect(throws: Refused.self) { try found("A.svelte.ts", (90, 5)) }
+  #expect(beyond?.description.contains("cannot be brought back") == true)
+}
+
+/// Else a rule taken from components would be one that oxlint has under another name.
+@Test func componentsAreHeldToEachRuleButThoseNamed() throws {
+  func rules(_ configuration: String) throws -> [String: Data] {
+    let read = try JSONSerialization.jsonObject(with: Data(configuration.utf8)) as? [String: Any]
+    return try #require(read?["rules"] as? [String: Any]).mapValues {
+      try JSONSerialization.data(withJSONObject: [$0], options: .sortedKeys)
+    }
+  }
+  let all = try rules(oxlintConfiguration)
+  let held = try rules(try oxlintConfigurationOfComponents(areJavaScript: false))
+  #expect(
+    Set(all.keys.filter { all[$0] != held[$0] })
+      == ["no-loop-func", "no-unused-expressions", "prefer-const"])
+}
+
+@Test func theREADMENamesEachRuleThatNoComponentIsHeldTo() throws {
+  let readme = try String(
+    contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .appending(path: "../../README.md"), encoding: .utf8)
+  let named = oxlintRulesOffInComponents.keys.sorted().map { "`\($0)`" }
+  #expect(
+    readme.contains(
+      "the rules \(named.dropLast().joined(separator: ", ")) and \(named.last ?? ""),"))
+}

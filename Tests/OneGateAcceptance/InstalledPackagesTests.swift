@@ -448,8 +448,14 @@ func whyPackagesCannotBeLookedAtIsToldWhereNoTurnCanBeTaken(turnIsTaken: Bool) t
   ]
   try with("node", saying: "echo node >> \"$STARTED\"; exit 1", in: files) { folder, environment in
     let programs = "\(folder)/../programs"
-    try write(["npm": "#!/bin/sh\necho npm >> \"$STARTED\"\nexit 1\n"], in: programs)
-    try makeExecutable("\(programs)/npm")
+    // Foundation finds the home by CFFIXED_USER_HOME and by no HOME, and so does swiftly, whose own home is this machine's
+    let path = quotedForTheShell(ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")
+    try write(
+      [
+        "npm": "#!/bin/sh\necho npm >> \"$STARTED\"\nexit 1\n",
+        "swift": "#!/bin/sh\nunset CFFIXED_USER_HOME\nPATH=\(path)\nexec swift \"$@\"\n",
+      ], in: programs)
+    for program in ["npm", "swift"] { try makeExecutable("\(programs)/\(program)") }
     let started = "\(folder)/../started"
     // the tools this machine has, but what reads components, which an earlier run may have left there
     let tools = "\(folder)/../home/.cache/one-gate/tools"
@@ -460,11 +466,33 @@ func whyPackagesCannotBeLookedAtIsToldWhereNoTurnCanBeTaken(turnIsTaken: Bool) t
       try FileManager.default.createSymbolicLink(
         atPath: "\(tools)/\(name)", withDestinationPath: "\(there)/\(name)")
     }
-    let run = try oneGate(
-      "standard", in: folder,
-      environment: environment.merging(["STARTED": started, "HOME": "\(folder)/../home"]) { $1 })
+    let settings = environment.merging([
+      "STARTED": started, "CFFIXED_USER_HOME": "\(folder)/../home",
+    ]) { $1 }
+    let run = try oneGate("standard", in: folder, environment: settings)
     #expect(run.end == .exited(0), "\(run.log)")
     #expect(!FileManager.default.fileExists(atPath: started))
+    // a second run, of a changed file as the first left a pass, whose oxlint tells how it was started: over the files where
+    // they stand, by their paths there
+    try write(["a.ts": "export const a = 2;\n"], in: folder)
+    let name = try #require(
+      try FileManager.default.contentsOfDirectory(atPath: tools).first { $0.hasPrefix("oxlint-") })
+    let oxlint = try #require(
+      try FileManager.default.contentsOfDirectory(atPath: "\(tools)/\(name)/unpacked").first)
+    try FileManager.default.moveItem(atPath: "\(tools)/\(name)", toPath: "\(tools)/the-true-one")
+    try write(
+      [
+        oxlint:
+          "#!/bin/sh\necho \"$PWD $*\" >> \"$STARTED\"\nexec '\(tools)/the-true-one/unpacked/\(oxlint)' \"$@\"\n"
+      ], in: "\(tools)/\(name)/unpacked")
+    try makeExecutable("\(tools)/\(name)/unpacked/\(oxlint)")
+    let second = try oneGate("standard", in: folder, environment: settings)
+    #expect(second.end == .exited(0), "\(second.log)")
+    let words = try String(contentsOf: URL(fileURLWithPath: started), encoding: .utf8)
+    #expect(
+      words.contains(
+        /^\S+\/repository --config \S+\/oxlint\.json --disable-nested-config --type-aware --no-ignore --format=json \.\/a\.ts \.\/svelte\.config\.js\n$/
+      ), "\(words)")
     let after = try FileManager.default.contentsOfDirectory(atPath: tools)
     #expect(!after.contains { $0.hasPrefix("svelte-check") }, "\(after)")
   }

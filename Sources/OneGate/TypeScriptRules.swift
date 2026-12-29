@@ -1,3 +1,5 @@
+import Foundation
+
 /// oxlint's configuration of every repository. Each rule is named and an error, none on by a category, as a release of
 /// oxlint moves rules between them: typescript-eslint's strictTypeChecked and ESLint's recommended sets, oxlint's
 /// correctness rules, and those that leave one way to write a thing or make what is implicit explicit (a value that may
@@ -275,7 +277,7 @@ let oxlintConfiguration = """
         "rules": { "node/no-process-env": "off" }
       },
       {
-        "files": ["**/*.{js,jsx,mjs,cjs}"],
+        "files": ["\(filesOfJavaScript)"],
         "env": { "browser": true, "node": true, "es2024": true },
         "rules": {
           "no-undef": "error",
@@ -293,6 +295,39 @@ let oxlintConfiguration = """
     ]
   }
   """
+
+/// The rules of `oxlintConfiguration` that no component is held to, each with why: they judge the code svelte2tsx makes of
+/// right markup by what stands around it, which no place in it tells apart.
+let oxlintRulesOffInComponents = [
+  "no-loop-func": "an {#each} is a loop, and a handler in it writes the state of the script",
+  "no-unused-expressions": "each expression of the markup is a statement",
+  "prefer-const": "each name that an {#each} or a $props() gives is a let",
+]
+
+/// `oxlintConfiguration` as it holds for the TypeScript made of components. One whose scripts are JavaScript is freed of
+/// what the configuration takes from a file of JavaScript, but for its no-undef, as tsc finds an unknown name there.
+func oxlintConfigurationOfComponents(areJavaScript: Bool) throws -> String {
+  let read = try JSONSerialization.jsonObject(with: Data(oxlintConfiguration.utf8))
+  guard var configuration = read as? [String: Any],
+    var rules = configuration["rules"] as? [String: Any],
+    let overrides = configuration["overrides"] as? [[String: Any]],
+    let ofJavaScript = overrides.first(where: { $0["files"] as? [String] == [filesOfJavaScript] }),
+    let changed = ofJavaScript["rules"] as? [String: String]
+  else { throw Refused("OneGate's configuration of oxlint does not hold its rules of JavaScript") }
+  let off =
+    oxlintRulesOffInComponents.keys
+    + (areJavaScript ? changed.filter { $0.value == "off" }.map { $0.key } : [])
+  for rule in off {
+    guard rules.updateValue("off", forKey: rule) != nil else {
+      throw Refused("OneGate's configuration of oxlint has no rule \(rule) to take from components")
+    }
+  }
+  configuration["rules"] = rules
+  return String(
+    decoding: try JSONSerialization.data(withJSONObject: configuration), as: UTF8.self)
+}
+
+private let filesOfJavaScript = "**/*.{js,jsx,mjs,cjs}"
 
 /// What mends a finding whose rule's own words name no fix, by the rule's name.
 let oxlintFixes = [
