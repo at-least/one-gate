@@ -14,14 +14,16 @@ func refuseWhatOxlintReports(
   _ scripts: [String], components: [String], of programs: [ProgramOfTsc], repository: String
 ) throws {
   var scripts = scripts
-  var components = Set(components)
+  let writtenByHand = Set(components)
+  var components = writtenByHand
   var told: [String] = []
   for program in programs {
     guard let ofComponents = program.project.ofComponents,
       program.listed.contains(where: { $0.hasSuffix(".svelte") })
     else { continue }
     let copy = try copyOfAProgram(
-      program.project, ofComponents, listed: program.listed, repository: repository)
+      program.project, ofComponents, listed: program.listed, writtenByHand: writtenByHand,
+      repository: repository)
     // one that two programs hold is told of once
     let held = scripts.filter(copy.others.contains)
     scripts.removeAll(where: copy.others.contains)

@@ -341,6 +341,9 @@ let oxlintFixes = [
   "no-non-null-assertion": "handle the case where it is null or undefined",
   "no-process-env":
     "read it in a file named environment.ts, which exports each value by its name; a tool's *.config.ts may read it too",
+  "no-unnecessary-condition":
+    "delete the condition; where it reads a let of $state(false) that something changes later, write the type, "
+    + "$state<boolean>(false)",
   "no-undef":
     "spell it as it is defined or import it; one another script defines is read as globalThis.name",
   "promise-function-async": "write async before the function",

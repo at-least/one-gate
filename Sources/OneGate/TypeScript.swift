@@ -386,7 +386,10 @@ private func programsWithNothingToReport(
   func resolved(_ path: String) -> String {
     URL(fileURLWithPath: path).resolvingSymlinksInPath().path
   }
-  func isToMend(_ file: String) -> Bool { !isOfAPackage(file) && !frozen.contains(file) }
+  func isToMend(_ file: String) -> Bool {
+    if file.hasSuffix(".svelte") { return components.contains(file) }
+    return !isOfAPackage(file) && !frozen.contains(file)
+  }
   // tsc reads what a tsconfig.json includes, whatever the standard leaves
   let scripts = try files(under: ["."], endingIn: "", repository: repository).filter { file in
     (typeScript + javaScript + [".json", ".svelte"]).contains { file.hasSuffix($0) }

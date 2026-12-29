@@ -164,8 +164,8 @@ private struct WhatWasMade: Decodable {
 
 /// Writes each of `components`, by its path in the repository, as TypeScript at `made`, all by one start of node.
 func componentsAsTypeScript(
-  _ components: [(name: String, made: String)], tools: String, environment: ProgramEnvironment,
-  root: String
+  _ components: [(name: String, made: String)], writtenByHand: Set<String>, tools: String,
+  environment: ProgramEnvironment, root: String
 ) throws -> [ComponentAsTypeScript] {
   try inFolder { folder in
     let program = "\(folder)/translation.mjs"
@@ -177,7 +177,8 @@ func componentsAsTypeScript(
     let (end, output, errors) = try attempt(
       ["node", program, asked], in: folder, environment: environment)
     return try componentsAsTypeScript(
-      printed: output, errors: errors, end: end, of: components, root: root)
+      printed: output, errors: errors, end: end, of: components, writtenByHand: writtenByHand,
+      root: root)
   }
 }
 
@@ -185,7 +186,7 @@ func componentsAsTypeScript(
 /// what a component's findings are brought back by would be missing.
 func componentsAsTypeScript(
   printed output: String, errors: String, end: End, of components: [(name: String, made: String)],
-  root: String
+  writtenByHand: Set<String>, root: String
 ) throws -> [ComponentAsTypeScript] {
   func refused(_ why: String) -> Refused {
     Refused(
@@ -201,9 +202,13 @@ func componentsAsTypeScript(
       )
     }
     if let failure = said.failure {
-      failed.append(
-        "\(said.component.hasPrefix("\(root)/") ? String(said.component.dropFirst(root.count + 1)) : said.component):\(failure)"
-      )
+      let component = pathInTheRepository(said.component, root: root)
+      failed.append("\(component):\(failure)")
+      if !writtenByHand.contains(component) {
+        failed.append(
+          "  \(component) is frozen, generated or ignored by git, so svelte-check's words on it are not told: mend what "
+            + "writes it, or leave it out of the program with what imports it")
+      }
     }
     read[said.component] = said.read
   }

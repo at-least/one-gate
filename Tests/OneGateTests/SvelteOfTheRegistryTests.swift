@@ -27,6 +27,13 @@ private func lock(withSvelte entry: [String: Any], and more: [String: Any] = [:]
   return try json(lock)
 }
 
+private func entryOfSvelte() throws -> [String: Any] {
+  let lock = try #require(
+    try JSONSerialization.jsonObject(with: Data(lockOfSvelte.utf8)) as? [String: Any])
+  let packages = try #require(lock["packages"] as? [String: Any])
+  return try #require(packages["node_modules/svelte"] as? [String: Any])
+}
+
 private func json(_ value: Any) throws -> String {
   String(
     decoding: try JSONSerialization.data(
@@ -81,6 +88,41 @@ private func said(ofTheStandardIn folder: String) throws -> String {
     #expect(!FileManager.default.fileExists(atPath: ran), "\(said(in: ran))")
     #expect(
       refused.contains("package-lock.json: node_modules/svelte is the package ours"), "\(refused)")
+  }
+}
+
+/// npm passes over an entry that nothing depends on, and takes a second spelling of svelte's own place for svelte's.
+@Test(arguments: [
+  ("node_modules/svelte/compiler", nil), ("node_modules/a/../svelte", nil),
+  ("node_modules/svelte/", "node_modules/svelte was installed from file:ours.tgz"),
+])
+func anEntryThatLeadsIntoTheFolderOfSvelteWritesNothingThatRuns(
+  key: String, told: String?
+) throws {
+  try inRepository(repositoryOfSvelte) { folder in
+    let ran = "\(folder)/../ran"
+    var packed = svelteThatWrites(ran, in: "package")
+    packed["package/index.js"] = packed["package/a.js"]
+    try write(packed, in: "\(folder)/../packed")
+    try passing(
+      ["tar", "-czf", "\(folder)/ours.tgz", "-C", "\(folder)/../packed", "package"], in: folder,
+      fix: "tar packs the test's own files")
+    try write(
+      [
+        "package-lock.json": try lock(
+          withSvelte: try entryOfSvelte(),
+          and: [key: ["name": "svelte", "version": "5.63.0", "resolved": "file:ours.tgz"]])
+      ], in: folder)
+    let refused = try said(ofTheStandardIn: folder)
+    #expect(!FileManager.default.fileExists(atPath: ran), "\(said(in: ran))")
+    guard let told else {
+      #expect(refused == "")
+      let compiler = "\(folder)/node_modules/svelte/compiler/index.js"
+      #expect(FileManager.default.fileExists(atPath: compiler))
+      #expect(!said(in: compiler).contains("appendFileSync(\"\(folder)"))
+      return
+    }
+    #expect(refused.contains(told), "\(refused)")
   }
 }
 

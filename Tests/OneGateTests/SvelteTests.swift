@@ -183,6 +183,11 @@ private func edited(_ text: String, _ old: String, _ new: String) throws -> Stri
       ":12: 'spare' is declared but its value is never read. [TS6133]"
     ),
     (
+      "UnusedSnippet", row, "<span>{position}.",
+      "{#snippet spare()}<b>Next</b>{/snippet}<span>{position}.",
+      ":21: 'spare' is declared but its value is never read. [TS6133]"
+    ),
+    (
       "UnusedImport", row, "  interface Props",
       "  import { tick } from \"svelte\";\n  interface Props",
       ":2: 'tick' is declared but its value is never read. [TS6133]"
@@ -304,6 +309,25 @@ private let declarationOfEveryComponent = "declare module '*.svelte'"
     }
     let said = "took the declaration of every *.svelte out of node_modules/svelte/types/index.d.ts"
     #expect(runs.map { $0.log.contains(said) } == [true, false], "\(runs.map(\.log))")
+  }
+}
+
+/// The first run finds node_modules as npm writes it, and the second as the first left it.
+@Test func whatMountsAComponentPassesOverAFreshNodeModulesAndOverOneThatARunLeft() throws {
+  var files = repositoryOfSvelte.merging(["src/main.ts": main]) { $1 }
+  files["one-gate.json"] = description()
+  try inRepository(files) { folder in
+    var runs = [try oneGate("standard", in: folder)]
+    // else the pass of the first is the second's
+    try OneGateFixtures.write(
+      ["src/Row.svelte": try edited(row, "= \"Title\"", "= \"Words\"")], in: folder)
+    runs.append(try oneGate("standard", in: folder))
+    for (run, isFresh) in zip(runs, [true, false]) {
+      #expect(run.end == .exited(0), "\(run.log)")
+      #expect(run.log.contains("TypeScript, JavaScript and CSS took"), "\(run.log)")
+      #expect(run.log.contains("took the declaration of every *.svelte") == isFresh, "\(run.log)")
+      #expect(!run.log.contains("oxlint"), "\(run.log)")
+    }
   }
 }
 
@@ -730,6 +754,46 @@ private let declarationOfEveryComponent = "declare module '*.svelte'"
   }
 }
 
+/// oxlint judges what mounts one by its type, and is given nothing of the component itself to tell.
+@Test func whatMountsAComponentThatNobodyWritesByHandIsJudgedWithItsType() throws {
+  let names = ["src/List.svelte", "src/Row.svelte"]
+  let ofNobody = [
+    "src/Row.svelte": try edited(
+      try edited(row, "$state(\"\")", "$state(\"\" as string)"), "  .row {", "  .none {")
+  ]
+  let ignored = [".gitignore": "node_modules/\n*.svelte\n"]
+  for (more, frozen) in [([:], names), (ignored, [])] {
+    let files = ofNobody.merging(more) { $1 }
+    let said = try refusal(with: files.merging(["src/main.ts": main]) { $1 }, frozen: frozen)
+    #expect(said == nil, "\(said ?? "")")
+    let notAwaited = try edited(main, "  mount(", "  fetch(\"a\");\n  mount(")
+    let refused = try #require(
+      try refusal(with: files.merging(["src/main.ts": notAwaited]) { $1 }, frozen: frozen))
+    #expect(
+      refused == """
+        src/main.ts:6: Promises must be awaited, add void operator to ignore. [no-floating-promises]
+          fix: await it
+        oxlint reports the above
+        """)
+  }
+}
+
+@Test func aComponentThatNobodyWritesByHandAndTheCompilerCannotReadIsRefusedAsWhatItIs() throws {
+  let files = [
+    "src/main.ts": main, "src/Row.svelte": try edited(row, "{/if}", ""),
+  ]
+  let frozen = try refusal(with: files, frozen: ["src/List.svelte", "src/Row.svelte"])
+  let ignored = try refusal(
+    with: files.merging([".gitignore": "node_modules/\n*.svelte\n"]) { $1 })
+  for refused in [frozen, ignored] {
+    let refused = try #require(refused)
+    #expect(refused.contains("\nsrc/Row.svelte:27: `</li>` attempted to close"), "\(refused)")
+    #expect(
+      refused.contains("\n  src/Row.svelte is frozen, generated or ignored by git"), "\(refused)")
+    #expect(!refused.contains("List.svelte"), "\(refused)")
+  }
+}
+
 /// Each would write a file as it runs. Nothing of a repository runs but the svelte its lock names, though both tools read
 /// the components, whose faults they tell.
 @Test func noConfigurationNorMapperNorCompilerOfTheRepositoryIsRun() throws {
@@ -949,6 +1013,16 @@ private let main = """
       "AfterLettersOfManyBytes", row, "{position}.",
       "\(String(repeating: "é😀", count: 60))</span>\n  <span>{position as number}.",
       ":22: |[consistent-type-assertions]"
+    ),
+    (
+      "AnyInAProp", list, "      {title}", "      title={JSON.parse(title)}",
+      ":12: |[no-unsafe-assignment]"
+    ),
+    (
+      "PropThatGivesAPromise", list,
+      "onsave={(draft) => {\n        saved = draft;",
+      "onsave={async () => {\n        await fetch(title);",
+      ":14: |[no-misused-promises]"
     ),
     (
       "PropsOfNoType",
@@ -1269,7 +1343,8 @@ func aTranslationThatDidNotReadAllIsRefused(printed: String, end: End, why: Stri
     let refused = #expect(throws: Refused.self) {
       try componentsAsTypeScript(
         printed: printed.replacingOccurrences(of: "/r/", with: "\(folder)/"), errors: "its errors",
-        end: end, of: [("A.svelte", "\(folder)/made/A.svelte.ts")], root: folder)
+        end: end, of: [("A.svelte", "\(folder)/made/A.svelte.ts")],
+        writtenByHand: ["A.svelte"], root: folder)
     }
     let said = refused?.description ?? ""
     #expect(said.contains("its errors\nsvelte2tsx ended with"), "\(said)")
@@ -1287,7 +1362,8 @@ func aTranslationThatDidNotReadAllIsRefused(printed: String, end: End, why: Stri
       let printed = made.replacingOccurrences(of: "[0,5,3,5,0]", with: "[0,5,4,5,0]")
       let components = try componentsAsTypeScript(
         printed: printed.replacingOccurrences(of: "/r/", with: "\(folder)/"), errors: "",
-        end: .exited(0), of: [("A.svelte", "\(folder)/made/A.svelte.ts")], root: folder)
+        end: .exited(0), of: [("A.svelte", "\(folder)/made/A.svelte.ts")],
+        writtenByHand: ["A.svelte"], root: folder)
       let labels = span.map {
         [DiagnosticOfOxlint.Label(span: .init(offset: $0.0, length: $0.1, line: 1))]
       }

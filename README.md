@@ -1186,7 +1186,10 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   variable of the environment that begins with `SVELTE_`. svelte's own types declare every `*.svelte`, there or not,
   as a component of no known props: before both tools run, OneGate blanks that declaration in
   `node_modules/svelte/types/index.d.ts`, its lines kept, and says so, and an import of a component that is not there
-  is refused.
+  is refused. So OneGate has to write there: a `node_modules` that it cannot write is refused.
+
+  Of a component that is frozen, or that git ignores, nothing is told, and what imports it is judged with its type. One
+  of them that the compiler cannot read is refused, as what imports it has no type to go by.
 
   Once tsc and svelte-check report nothing, oxlint reads the components of each program too, in script and markup, by the
   same configuration as a `.ts` file: a promise not awaited, a handler that gives one, an `as`, an `any`, a `$props()`

@@ -19,7 +19,8 @@ private func made(of component: String) -> String { "\(component).ts" }
 /// so that its program is that one whatever `include`, `files` and `types` say; `lib` and the rest it has from the
 /// repository's.
 func copyOfAProgram(
-  _ project: ProjectOfTsc, _ ofComponents: ProjectOfComponents, listed: [String], repository: String
+  _ project: ProjectOfTsc, _ ofComponents: ProjectOfComponents, listed: [String],
+  writtenByHand: Set<String>, repository: String
 ) throws -> CopyOfAProgram {
   let root = try whereItStands(repository)
   let own = listed.filter { $0.hasPrefix("\(root)/") && !$0.contains(inPackages) }
@@ -40,8 +41,8 @@ func copyOfAProgram(
     try FileManager.default.copyItem(atPath: "\(root)/\(file)", toPath: "\(folder)/\(file)")
   }
   let translated = try componentsAsTypeScript(
-    components.map { ($0, "\(folder)/\(made(of: $0))") }, tools: ofComponents.tools,
-    environment: project.environment, root: root)
+    components.map { ($0, "\(folder)/\(made(of: $0))") }, writtenByHand: writtenByHand,
+    tools: ofComponents.tools, environment: project.environment, root: root)
   for component in components {
     // where nodenext looks for the types of `./Row.svelte`, and every other resolution before all else
     let name = String((component as NSString).lastPathComponent)
