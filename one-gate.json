@@ -128,6 +128,15 @@
           "fix": "write setOriginOnGitHub(\"<address>\", in: folder), of Tests/Fixtures/Repositories.swift, whose origin git cannot ask"
         },
         {
+          "check": "a-count-of-wcs-is-compared-by-number",
+          "why": "macOS's wc pads its number with spaces, which stay in a quoted text: compared by = it is never the number there, and a stand-in that waits by it does not. This names, on one line, a quoted $(…) that ends in wc and its words, with = or != behind it. It does not see: a count first put in a variable; one read by case; the count on the right of the =; a wc whose own words hold a closing bracket. One with no quotes round it is right, as the shell drops the spaces",
+          "refuse-lines": {
+            "pattern": "\\$\\((.*\\|)?\\s*wc\\b[^)]*\\)\\\\*\"\\s+!?==?\\s",
+            "among": ["Tests", "MachineTests"]
+          },
+          "fix": "compare it as a number: [ \"$(wc -l <file)\" -eq 1 ], or -ne"
+        },
+        {
           "check": "no-test-has-a-limit-of-time",
           "why": "Swift Testing's .timeLimit counts the time that a test waits for its turn too, so a sound test fails on a small or busy machine, and it ends no call that blocks. A test that hangs is ended by the bound of its step, which names it.",
           "refuse-lines": { "pattern": "\\.timeLimit\\(", "among": ["Tests", "MachineTests"] },

@@ -293,7 +293,7 @@ private func installing(_ folder: String, halfMade: Bool, whole: String, end: St
   let half = halfMade ? "mkdir -p \(folder)/half" : ":"
   return """
     echo install >>../../installs
-    if [ "$(wc -l <../../installs)" = 1 ]; then
+    if [ "$(wc -l <../../installs)" -eq 1 ]; then
       \(half)
       : >../../filling
       while [ ! -e ../../go ]; do sleep 0.01; done

@@ -766,7 +766,7 @@
           """
           \(unitsOfTheRun)
           "$ONE_GATE" review waiting --each "\(folder)" & pid=$!
-          until [ "$(ls "\(running)"/*/found/begun 2>/dev/null | wc -l)" = 2 ] || ! kill -0 $pid; do sleep 0.05; done
+          until [ "$(ls "\(running)"/*/found/begun 2>/dev/null | wc -l)" -eq 2 ] || ! kill -0 $pid; do sleep 0.05; done
           echo "units $(units | wc -l) folders $(ls "\(running)" | wc -l)"
           SECONDS=0; kill -TERM $pid; wait $pid
           echo "$? $((SECONDS < 60)) units $(units | wc -l) folders $(ls "\(running)" | wc -l)"
