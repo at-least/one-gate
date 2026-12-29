@@ -389,6 +389,15 @@ if place == "steps-that-hang" {
   }
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
+if place == "all-of-one-part" {
+  // of the folder's one-gate.json the one part named, as a run of all of it, which keeps what it ships and records its pass
+  let repository = FileManager.default.currentDirectoryPath
+  let parts = exitOnError {
+    try descriptionOfTheGate(in: repository, asked: ["test"]).gateParts()
+      .filter { $0.name == CommandLine.arguments[2] }
+  }
+  exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
+}
 if place == "steps-on-simulators-a-minute-later" {
   // every step of the folder's one-gate.json, their simulators held in the folder given, a minute going by on the clock
   // of their bounds as the file after it comes to be there
