@@ -834,10 +834,11 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     `#if` are no pair. A file written empty stands (`createFile` with `contents:` `nil` or `Data()`, `Data().write` and
     `"".write`), as it holds no program to start; a name or a call whose value is not known counts as a text. So does a
     writing in the body of an exit test (`processExitsWith:`), which runs in a process of its own in which no other test
-    runs, and what Linux does not compile, as the fault is Linux's: a writing in a clause of an `#if` that Linux leaves
-    out (`#if os(macOS)`, `#if canImport(AppKit)`), and any writing in a file that imports, outside every `#if`, a module
-    of Apple's alone (`import AppKit`). The finding writes the mend: the text goes to a file beside it, and a child puts
-    it in place (`install -m 755`). Where the repository has a helper that does this, calling it is the mend.
+    runs; a mode given there counts, as the file may have been written outside of it. What Linux does not compile is no
+    writing and no mode, as the fault is Linux's: what stands in a clause of an `#if` that Linux leaves out (`#if
+    os(macOS)`, `#if canImport(AppKit)`), and any writing in a file that imports, outside every `#if`, a module of Apple's
+    alone (`import AppKit`). The finding writes the mend: the text goes to a file beside it, and a child puts it in place
+    (`install -m 755`). Where the repository has a helper that does this, calling it is the mend.
     May be found wrongly: two files that two closures of one function call by one name; a file with a text that nothing
     starts; a suite that the gate runs alone and one test after another; a helper that waits until nobody has the file
     open for writing; and a file of a package that no entry builds on Linux and that does not tell so itself. The mend

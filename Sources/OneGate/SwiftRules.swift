@@ -344,7 +344,8 @@ private final class SwiftRules: SyntaxVisitor {
         && !Self.importsAModuleOfApplesAlone(tree)
         ? programsWrittenInTheProcess(
           in: tree, converter: converter,
-          meetsNoChild: { self.isInAnExitTest($0) || Self.isLeftOut($0, on: "Linux") }) : []
+          isInAnExitTest: { self.isInAnExitTest($0) },
+          isLeftOutOnLinux: { Self.isLeftOut($0, on: "Linux") }) : []
     }
     find(.noAssert) {
       isATest

@@ -204,6 +204,33 @@ private let aTest = "Tests/ATests/a.swift"
     "#if os(macOS)\n#else\ntry data.write(to: program)\n\(mode) program.path)\n#endif",
     aTest
   ),
+  // nor is a mode one that Linux does not compile, and it hides none that Linux does
+  (
+    "try data.write(toFile: other)\n#if os(macOS)\nchmod(other, 0o755)\n#endif",
+    "try data.write(toFile: other)\n#if os(Linux)\nchmod(other, 0o755)\n#endif",
+    aTest
+  ),
+  (
+    "try data.write(toFile: other)\n#if os(Linux)\n#else\nchmod(other, 0o755)\n#endif",
+    "try data.write(toFile: other)\n#if os(macOS)\n#else\nchmod(other, 0o755)\n#endif",
+    aTest
+  ),
+  (
+    "try data.write(toFile: other)\n#if os(Linux)\nchmod(other, 0o600)\n#endif\nchmod(other, 0o755)",
+    "try data.write(toFile: other)\n#if os(macOS)\nchmod(other, 0o600)\n#endif\nchmod(other, 0o755)",
+    aTest
+  ),
+  (
+    "try data.write(toFile: other)\n#if os(macOS)\n#else\nchmod(other, 0o600)\n#endif\nchmod(other, 0o755)",
+    "try data.write(toFile: other)\n#if os(Linux)\n#else\nchmod(other, 0o600)\n#endif\nchmod(other, 0o755)",
+    aTest
+  ),
+  // a mode that an exit test gives counts, as the file was written in the test's own process
+  (
+    "await #expect(processExitsWith: .success) {\ntry data.write(toFile: other)\n}\nchmod(other, 0o755)",
+    "try data.write(toFile: other)\nawait #expect(processExitsWith: .success) {\nchmod(other, 0o755)\n}",
+    aTest
+  ),
   // a module of Apple's alone, imported outside every #if, is in no file that Linux compiles
   (
     "try data.write(to: program)\n\(mode) program.path)\n}\nimport AppKit\nfunc g() {",
