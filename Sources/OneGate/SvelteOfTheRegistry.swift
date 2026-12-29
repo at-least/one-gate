@@ -113,19 +113,6 @@ private struct SourceOfAPackage: Decodable {
 
 private func told(_ text: String) -> String { cutWithoutKeys(text, to: .firstCharacters(200)).text }
 
-/// The packages that a lock of npm's names, by the folder of each, nil where there is no such lock or it names none.
-private func packagesOfTheLock(_ file: String, root: String, mending command: String) throws
-  -> [String: SourceOfAPackage]?
-{
-  struct Lock: Decodable { let packages: [String: SourceOfAPackage]? }
-  guard let text = try bytesIfThere(ofFile: "\(root)/\(file)") else { return nil }
-  do { return try JSONDecoder().decode(Lock.self, from: text).packages } catch let error
-    as DecodingError
-  {
-    throw Refused("\(file) cannot be read as a lock of npm's (\(error)): run \(command)")
-  }
-}
-
 private func refuseUnlessOfTheRegistry(_ package: String, listed: [String], root: String) throws {
   let parts = package.split(separator: "/").map(String.init)
   let first = parts.firstIndex(of: "node_modules") ?? 0
@@ -146,10 +133,8 @@ private func refuseUnlessOfTheRegistry(_ package: String, listed: [String], root
     "what checks a component runs svelte and each package it needs, so each is of npm's registry, "
     + "\(registry)\(name)/-/, under its own name and with an integrity of sha512"
   let again = Set([name, "svelte"]).sorted().joined(separator: " ")
-  guard
-    let locked = try packagesOfTheLock(
-      lock, root: root, mending: "npm install --package-lock-only")?[key]
-  else {
+  let packages: [String: SourceOfAPackage]? = try packagesOfTheLock(lock, root: root)
+  guard let locked = packages?[key] else {
     throw Refused(
       "\(lock) names no package \(key), which is there: \(why): delete that folder, and run npm ci \(run)"
     )
@@ -161,7 +146,8 @@ private func refuseUnlessOfTheRegistry(_ package: String, listed: [String], root
         + "svelte")
   }
   let ofNpm = path("node_modules/.package-lock.json")
-  let installed = try packagesOfTheLock(ofNpm, root: root, mending: "npm ci")?[key]
+  let packagesInstalled: [String: SourceOfAPackage]? = try packagesOfTheLock(ofNpm, root: root)
+  let installed = packagesInstalled?[key]
   if installed?.resolved != locked.resolved || installed?.integrity != locked.integrity
     || installed?.another(than: name) != nil
   {

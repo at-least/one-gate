@@ -283,25 +283,16 @@ func refuseAProjectThatCannotReadItsComponents(
 
 /// Refuses the components that no package-lock.json gives a `svelte`: their types and the compiler's warnings are its.
 func refuseComponentsWithoutSvelte(_ components: [String], repository: String) throws {
-  struct Lock: Decodable {
-    struct Package: Decodable {}
-    let packages: [String: Package]?
-  }
+  struct Package: Decodable {}
   if components.isEmpty { return }
   let package = "node_modules/svelte"
-  let holding: [String] = try files(
-    under: ["."], endingIn: "package-lock.json", repository: repository
-  )
-  .filter { ($0 as NSString).lastPathComponent == "package-lock.json" }
-  .flatMap { file in
+  let holding = try foldersOfTheLocks(above: components, repository: repository).flatMap { folder in
+    let above = folder.isEmpty ? "" : "\(folder)/"
+    let packages: [String: Package]? = try packagesOfTheLock(
+      "\(above)package-lock.json", root: repository)
     // one of a workspace may stand in the workspace's own folder
-    try JSONDecoder().decode(Lock.self, from: try bytes(ofFile: "\(repository)/\(file)"))
-      .packages.map { packages in
-        packages.keys.filter { $0 == package || $0.hasSuffix("/\(package)") }.map {
-          let folder = folderHolding(file)
-          return (folder.isEmpty ? "" : "\(folder)/") + String($0.dropLast(package.count))
-        }
-      } ?? []
+    return (packages ?? [:]).keys.filter { $0 == package || $0.hasSuffix("/\(package)") }
+      .map { above + $0.dropLast(package.count) }
   }
   let without = components.filter { component in !holding.contains { component.hasPrefix($0) } }
   if without.isEmpty { return }
@@ -333,7 +324,6 @@ private let svelteFixes = [
   "non_reactive_update": "let name = $state(…), so the markup follows it",
   "state_referenced_locally":
     "read it in $derived(…), which follows it; what is read in <script> is read once",
-  "a11y_missing_attribute": "write what the image shows, or alt=\"\" where it only decorates",
   "css_unused_selector": "delete the rule, or give the class to what it is for",
 ]
 

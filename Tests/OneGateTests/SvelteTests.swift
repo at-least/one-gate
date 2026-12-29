@@ -160,14 +160,22 @@ private func edited(_ text: String, _ old: String, _ new: String) throws -> Stri
     ),
     (
       "ReadOnce", row, "let draft = $state(\"\")", "let draft = $state(title)",
-      ":12: This reference only captures the initial value of `title`."
+      """
+      :12: This reference only captures the initial value of `title`. Did you mean to reference it inside a `$derived(...)` instead? [state_referenced_locally]
+        fix: read it in $derived(…), which follows it; what is read in <script> is read once
+      """
     ),
     (
       "NoAlt", row, " alt={title}", "",
-      """
-      :23: `<img>` element should have an alt attribute [a11y_missing_attribute]
-        fix: write what the image shows, or alt="" where it only decorates
-      """
+      ":23: `<img>` element should have an alt attribute [a11y_missing_attribute]"
+    ),
+    (
+      "NoTitle", row, "<span>{position}.", "<iframe src=\"/a\"></iframe><span>{position}.",
+      ":21: `<iframe>` element should have a title attribute [a11y_missing_attribute]"
+    ),
+    (
+      "NoHref", row, "<span>{position}.", "<a>Next</a><span>{position}.",
+      ":21: `<a>` element should have an href attribute [a11y_missing_attribute]"
     ),
     ("MisspeltEvent", row, "onclick=", "onclik=", ":26: Object literal may only specify"),
     (
@@ -181,7 +189,10 @@ private func edited(_ text: String, _ old: String, _ new: String) throws -> Stri
     ),
     (
       "UnusedRule", row, "  .row {", "  .spare {\n    color: red;\n  }\n\n  .row {",
-      ":30: Unused CSS selector \".spare\" [css_unused_selector]"
+      """
+      :30: Unused CSS selector ".spare" [css_unused_selector]
+        fix: delete the rule, or give the class to what it is for
+      """
     ),
   ]
   var files: [String: String] = [:]
@@ -193,6 +204,9 @@ private func edited(_ text: String, _ old: String, _ new: String) throws -> Stri
     #expect(
       refused.contains("src/\(fault.name).svelte\(fault.told)"), "\(fault.name)\n\(refused)")
   }
+  // each other message says itself what to write
+  let fixes = faults.map { $0.told.ranges(of: "\n  fix: ").count }.reduce(0, +)
+  #expect(refused.ranges(of: "\n  fix: ").count == fixes, "\(refused)")
   #expect(refused.contains("\ntsc and svelte-check report the above: mend the code"), "\(refused)")
   #expect(!refused.contains("src/Row.svelte"), "\(refused)")
   #expect(!refused.contains("src/List.svelte"), "\(refused)")
@@ -536,6 +550,22 @@ private let declarationOfEveryComponent = "declare module '*.svelte'"
       "\(refused)")
     #expect(refused.contains("npm install --save-dev svelte"), "\(refused)")
   }
+}
+
+/// One that stands above no component gives none its svelte, as those of a test's own data do not.
+@Test func aLockThatStandsAboveNoComponentIsNotRead() throws {
+  let said = try refusal(with: ["src/testdata/package-lock.json": "no JSON\n"])
+  #expect(said == nil, "\(said ?? "")")
+}
+
+@Test func aLockAboveAComponentThatIsNoJSONIsRefusedWithItsFileAndWhatToRun() throws {
+  let refused = try #require(
+    try refusal(with: [
+      "web/A.svelte": "<p>a</p>\n", "web/package-lock.json": "no JSON\n",
+    ]))
+  #expect(
+    refused.hasPrefix("web/package-lock.json cannot be read as a lock of npm's ("), "\(refused)")
+  #expect(refused.hasSuffix("): run npm install --package-lock-only in web"), "\(refused)")
 }
 
 @Test func aTsconfigOfComponentsWithoutTheMapperIsRefusedWithTheLinesToWrite() throws {

@@ -432,7 +432,10 @@ func whyPackagesCannotBeLookedAtIsToldWhereNoTurnCanBeTaken(turnIsTaken: Bool) t
     let refused = try oneGate("standard", in: folder, environment: environment)
     #expect(refused.end == .exited(1), "\(refused.log)")
     #expect(refused.log.contains("one-gate-install.lock") != turnIsTaken, "\(refused.log)")
-    #expect(refused.log.components(separatedBy: "valid JSON").count == 2, "\(refused.log)")
+    let told = "web/package-lock.json cannot be read as a lock of npm's ("
+    #expect(refused.log.components(separatedBy: told).count == 2, "\(refused.log)")
+    #expect(
+      refused.log.contains("): run npm install --package-lock-only in web"), "\(refused.log)")
   }
 }
 

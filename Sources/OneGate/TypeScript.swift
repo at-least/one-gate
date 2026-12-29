@@ -629,26 +629,50 @@ func installPackagesOfTheLocks(repository: String, frozen: Set<String>) throws {
       + componentsWrittenByHand(repository: repository, frozen: frozen), repository: repository)
 }
 
+/// The folder of each package-lock.json that stands above one of `checked`, the root's as "".
+func foldersOfTheLocks(above checked: [String], repository: String) throws -> [String] {
+  try files(under: ["."], endingIn: "package-lock.json", repository: repository)
+    .filter { ($0 as NSString).lastPathComponent == "package-lock.json" }
+    .map(folderHolding)
+    .filter { folder in checked.contains { folder.isEmpty || $0.hasPrefix("\(folder)/") } }
+}
+
+/// The packages that a lock of npm's names, by the folder of each, nil where there is no such lock or it names none: the
+/// one a repository holds, or the one that npm keeps in node_modules of what it installed.
+func packagesOfTheLock<Package: Decodable>(_ file: String, root: String) throws
+  -> [String: Package]?
+{
+  guard let text = try bytesIfThere(ofFile: "\(root)/\(file)") else { return nil }
+  do {
+    return try JSONDecoder().decode(LockOfNpms<Package>.self, from: text).packages
+  } catch let error as DecodingError {
+    let ofNpm = (file as NSString).lastPathComponent == ".package-lock.json"
+    let folder = ofNpm ? folderHolding(folderHolding(file)) : folderHolding(file)
+    throw Refused(
+      "\(file) cannot be read as a lock of npm's (\(error)): run npm "
+        + "\(ofNpm ? "ci" : "install --package-lock-only") in \(folder.isEmpty ? "the repository's root" : folder)"
+    )
+  }
+}
+
+private struct LockOfNpms<Package: Decodable>: Decodable { let packages: [String: Package]? }
+
 /// Installs the packages whose types and stylesheets are read, from each package-lock.json above a file checked, the
 /// root's too, whose folder has no node_modules, and says so. One that is there is never replaced, as a package's script
 /// may have built in it what another step runs: one that is not what the lock names is refused, with the command.
 private func installPackages(for checked: [String], repository: String) throws {
-  let locked = try files(under: ["."], endingIn: "package-lock.json", repository: repository)
-    .filter { ($0 as NSString).lastPathComponent == "package-lock.json" }
-    .map(folderHolding)
-    .filter { folder in checked.contains { folder.isEmpty || $0.hasPrefix("\(folder)/") } }
-  for folder in locked {
+  for folder in try foldersOfTheLocks(above: checked, repository: repository) {
     let path = folder.isEmpty ? repository : "\(repository)/\(folder)"
     let named = folder.isEmpty ? "" : "\(folder)/"
     try installingOneAtATime(
       in: repository, say: say,
       isWhole: {
         try FileManager.default.fileExists(atPath: "\(path)/node_modules")
-          && packagesOffTheLock(in: path).isEmpty
+          && packagesOffTheLock(in: folder, repository: repository).isEmpty
       },
       lookAndInstall: {
         if FileManager.default.fileExists(atPath: "\(path)/node_modules") {
-          let off = try packagesOffTheLock(in: path)
+          let off = try packagesOffTheLock(in: folder, repository: repository)
           if off.isEmpty { return }
           throw Refused(
             "\(off.joined(separator: "\n"))\n\(named)node_modules is not what \(named)package-lock.json names: run npm ci in "
@@ -677,19 +701,16 @@ private func installPackages(for checked: [String], repository: String) throws {
 
 /// Each package node_modules holds at another version than the lock's, holds beyond it or lacks, read from the lock
 /// npm keeps of what it installed. One for another system is not lacking.
-func packagesOffTheLock(in folder: String) throws -> [String] {
-  struct Lock: Decodable {
-    struct Package: Decodable {
-      let version: String?
-      let optional: Bool?
-      let devOptional: Bool?
-    }
-    let packages: [String: Package]?
+func packagesOffTheLock(in folder: String, repository: String) throws -> [String] {
+  struct Package: Decodable {
+    let version: String?
+    let optional: Bool?
+    let devOptional: Bool?
   }
-  func packages(_ file: String) throws -> [String: Lock.Package]? {
-    guard let text = try bytesIfThere(ofFile: "\(folder)/\(file)") else { return nil }
-    return try JSONDecoder().decode(Lock.self, from: text).packages?
-      .filter { $0.key.hasPrefix("node_modules/") }
+  func packages(_ file: String) throws -> [String: Package]? {
+    let named: [String: Package]? = try packagesOfTheLock(
+      folder.isEmpty ? file : "\(folder)/\(file)", root: repository)
+    return named?.filter { $0.key.hasPrefix("node_modules/") }
   }
   guard let installed = try packages("node_modules/.package-lock.json") else {
     return ["npm did not write it, as it holds no .package-lock.json"]
