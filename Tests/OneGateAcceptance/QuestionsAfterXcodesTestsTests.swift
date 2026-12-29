@@ -192,7 +192,8 @@ private struct Seconds {
 }
 
 /// Runs the "xcodebuild-test" on the stand-ins, its entry saying `more`, by a OneGate that takes itself for one in a sandbox
-/// where `inASandbox` says so.
+/// where `inASandbox` says so. A DEVELOPER_DIR that whoever starts the tests has set is not handed on, as the Xcode in use
+/// would be that one then, with its own programs, and not the stand-in's; one that `more` sets for the step counts.
 private func run(
   _ planted: [String: String], seconds: Seconds = Seconds(), and moreSteps: String = "",
   saying more: String = "", filter: String? = nil, inASandbox: Bool = false
@@ -220,10 +221,11 @@ private func run(
         "\(seconds.forTheRecord)", "\(seconds.forAnAnswer)", "\(seconds.forAReport)",
         "\(seconds.untilTheLog)", "\(state)\(seconds.filesOfTheLog)", "501", "\(inASandbox)",
       ] + (filter.map { [$0] } ?? []), in: folder,
-      environment: .ofThisProcess(adding: [
-        // by which Foundation finds the home on macOS, and by no HOME
-        "PATH": "\(state):\(path)", "HOME": "\(state)/home", "CFFIXED_USER_HOME": "\(state)/home",
-      ]), stoppingAfter: .seconds(secondsUntilATestGivesUp))
+      environment: .ofThisProcess(
+        adding: [
+          // by which Foundation finds the home on macOS, and by no HOME
+          "PATH": "\(state):\(path)", "HOME": "\(state)/home", "CFFIXED_USER_HOME": "\(state)/home",
+        ], leavingOut: ["DEVELOPER_DIR"]), stoppingAfter: .seconds(secondsUntilATestGivesUp))
     let record = text.firstMatch(of: /\(the run's whole record: ([^)]+)\)/)?.output.1
     return Ran(
       end: end, text: text, reports: "\(state)/reports",
