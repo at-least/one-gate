@@ -10,17 +10,18 @@ struct CopyOfAProgram {
   let others: Set<String>
 }
 
+private let inPackages = "/node_modules/"
+
 /// The name of the TypeScript made of a component, by which `./Row.svelte` finds it.
 private func made(of component: String) -> String { "\(component).ts" }
 
 /// Copies the files of `project`'s program, `listed` by their whole paths. Every one is named in the copy's tsconfig.json,
-/// so that its program is that one whatever `include`, `files` and `types` say; `paths`, `lib` and the rest it has from
-/// the repository's, copied each at its own place.
+/// so that its program is that one whatever `include`, `files` and `types` say; `lib` and the rest it has from the
+/// repository's.
 func copyOfAProgram(
   _ project: ProjectOfTsc, _ ofComponents: ProjectOfComponents, listed: [String], repository: String
 ) throws -> CopyOfAProgram {
   let root = try whereItStands(repository)
-  let inPackages = "/node_modules/"
   let own = listed.filter { $0.hasPrefix("\(root)/") && !$0.contains(inPackages) }
     .map { String($0.dropFirst(root.count + 1)) }
   let components = own.filter { $0.hasSuffix(".svelte") }
@@ -61,8 +62,8 @@ func copyOfAProgram(
   let elements = "\(ofOneGate)/elements.d.ts"
   try Data(try elementsWhoseHandlersGiveNothing(svelte: "\(ofOneGate)/node_modules/svelte").utf8)
     .write(to: URL(fileURLWithPath: elements))
-  let configuration = try CopiedConfiguration(project, root: root, in: folder)
-  try configuration.write(naming: files, elements: elements)
+  try writeConfiguration(
+    of: project, ofComponents.written, root: root, in: folder, naming: files, elements: elements)
   return CopyOfAProgram(
     folder: folder,
     components: Dictionary(uniqueKeysWithValues: translated.map { (made(of: $0.component), $0) }),
@@ -133,163 +134,38 @@ func elementsWhoseHandlersGiveNothing(svelte: String) throws -> String {
       + "keep svelte at the version before")
 }
 
-/// A value of a tsconfig.json, whose comments JSONSerialization reads on macOS alone.
-private enum WrittenValue: Codable {
-  case truth(Bool)
-  case number(Double)
-  case text(String)
-  case list([WrittenValue])
-  case object([String: WrittenValue])
-  case null
-
-  init(from decoder: any Decoder) throws {
-    let value = try decoder.singleValueContainer()
-    if value.decodeNil() {
-      self = .null
-    } else if let truth = try? value.decode(Bool.self) {
-      self = .truth(truth)
-    } else if let number = try? value.decode(Double.self) {
-      self = .number(number)
-    } else if let text = try? value.decode(String.self) {
-      self = .text(text)
-    } else if let list = try? value.decode([WrittenValue].self) {
-      self = .list(list)
-    } else {
-      self = .object(try value.decode([String: WrittenValue].self))
-    }
-  }
-
-  func encode(to encoder: any Encoder) throws {
-    var value = encoder.singleValueContainer()
-    switch self {
-    case .truth(let truth): try value.encode(truth)
-    case .number(let number): try value.encode(number)
-    case .text(let text): try value.encode(text)
-    case .list(let list): try value.encode(list)
-    case .object(let object): try value.encode(object)
-    case .null: try value.encodeNil()
-    }
-  }
-}
-
-/// A tsconfig.json of the repository and those it extends there, copied each to its own place under another name, as the
-/// copy has one tsconfig.json alone.
-private struct CopiedConfiguration {
-  private let folder: String
-  private let project: String
-  /// Each file copied, by its path in the repository.
-  private var copied: [String: (name: String, paths: Paths?)] = [:]
-  /// What `paths` holds, from the place of the file that writes it, which `tsc --showConfig` does not tell.
-  private var paths: Paths?
-  /// Whether one is extended that is not copied, as a package has it.
-  private var extendsAPackage = false
-
-  private typealias Paths = (values: [String: [String]], place: String)
-
-  init(_ project: ProjectOfTsc, root: String, in folder: String) throws {
-    self.folder = folder
-    self.project = project.name
-    paths = try copy(project.name, root: root)
-    if !extendsAPackage { return }
-    let (_, shown, _) = try attempt(
-      [try PinnedTool.tsc.fetched()] + project.words + ["--showConfig"], in: root,
-      environment: project.environment)
-    if try ShownConfiguration(shown).options["paths"] as? [String: [String]] != paths?.values {
-      throw Refused(
-        "\(project.name) has its paths from a package that it extends, and oxlint reads the components in a copy of the "
-          + "repository, where their places are not known: write the paths in \(project.name) itself"
-      )
-    }
-  }
-
-  /// Copies the file and those it extends, and gives the `paths` it has.
-  private mutating func copy(_ file: String, root: String) throws -> Paths? {
-    if let already = copied[file] { return already.paths }
-    let place = folderHolding(file)
-    let name = "\(place.isEmpty ? "" : "\(place)/")\(copied.count).of-the-repository.json"
-    copied[file] = (name, nil)
-    let decoder = JSONDecoder()
-    // tsc takes comments and a comma after the last of a list
-    decoder.allowsJSON5 = true
-    var written = try decoder.decode(
-      [String: WrittenValue].self, from: try bytes(ofFile: "\(root)/\(file)"))
-    for key in ["contentMappers", "include", "exclude", "files", "references"] {
-      written[key] = nil
-    }
-    var paths: Paths?
-    let extended: [String] =
-      switch written["extends"] {
-      case .text(let one)?: [one]
-      case .list(let some)?: some.compactMap { if case .text(let one) = $0 { one } else { nil } }
-      default: []
+/// Writes the copy's tsconfig.json at its root, where every file of the program finds it. It extends the repository's own,
+/// and each path of its compilerOptions is the same place in the copy, or in a package where that stands.
+private func writeConfiguration(
+  of project: ProjectOfTsc, _ written: WrittenConfiguration, root: String, in folder: String,
+  naming files: [String], elements: String
+) throws {
+  func placed(_ value: Any) -> Any {
+    switch value {
+    case let path as String:
+      let whole = URL(fileURLWithPath: path).standardized.path
+      guard whole == root || whole.hasPrefix("\(root)/"), !whole.contains(inPackages) else {
+        return whole
       }
-    if !extended.isEmpty {
-      let copies = try extended.map { name in
-        let whole =
-          name.hasPrefix(".")
-          ? URL(fileURLWithPath: "\(root)/\(place)/\(name)").standardized.path : name
-        guard whole.hasPrefix("\(root)/"), !whole.contains("/node_modules/") else {
-          extendsAPackage = true
-          return whole
-        }
-        let path =
-          FileManager.default.fileExists(atPath: whole) && !isFolder(whole)
-          ? whole : "\(whole).json"
-        let within = String(path.dropFirst(root.count + 1))
-        // of two that write it, the last one's is taken
-        paths = try copy(within, root: root) ?? paths
-        return "\(folder)/\(copied[within]?.name ?? within)"
-      }
-      written["extends"] = .list(copies.map(WrittenValue.text))
+      return folder + whole.dropFirst(root.count)
+    case let list as [Any]: return list.map(placed)
+    case let paths as [String: Any]: return paths.mapValues(placed)
+    default: return value
     }
-    if case .object(let options)? = written["compilerOptions"],
-      case .object(let own)? = options["paths"]
-    {
-      let values = own.mapValues { places -> [String] in
-        guard case .list(let some) = places else { return [] }
-        return some.compactMap { if case .text(let one) = $0 { one } else { nil } }
-      }
-      paths = (values, place)
-    }
-    copied[file] = (name, paths)
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .withoutEscapingSlashes
-    let text = String(decoding: try encoder.encode(written), as: UTF8.self)
-    let copy = "\(folder)/\(name)"
-    try FileManager.default.createDirectory(
-      atPath: folderHolding(copy), withIntermediateDirectories: true)
-    try Data(withTheProjectsPlace(text).utf8).write(to: URL(fileURLWithPath: copy))
-    return paths
   }
-
-  /// `${configDir}` is the folder of the tsconfig.json that is read, which in the copy is another.
-  private func withTheProjectsPlace(_ text: String) -> String {
-    let place = folderHolding(project)
-    return text.replacingOccurrences(
-      of: "${configDir}", with: place.isEmpty ? folder : "\(folder)/\(place)")
-  }
-
-  /// Writes the copy's tsconfig.json at its root, where every file of the program finds it.
-  func write(naming files: [String], elements: String) throws {
-    var all = ["svelte/elements": [elements]]
-    if let paths {
-      for (name, places) in paths.values where name != "svelte/elements" {
-        all[name] = places.map(withTheProjectsPlace).map {
-          $0.hasPrefix("/") ? $0 : "\(folder)/\(paths.place)/\($0)"
-        }
-      }
-    }
-    try JSONSerialization.data(withJSONObject: [
-      "extends": "\(folder)/\(copied[project]?.name ?? project)", "files": files,
-      "include": [String](),
-      "compilerOptions": [
-        "paths": all,
-        // each file that `types` names is in the program's list
-        "types": [String](),
-        "allowArbitraryExtensions": true,
-      ],
-    ]).write(to: URL(fileURLWithPath: "\(folder)/tsconfig.json"))
-  }
+  let place = folderHolding(project.name)
+  var options = written.optionsThatHoldPaths(from: place.isEmpty ? root : "\(root)/\(place)")
+    .mapValues(placed)
+  var paths = options["paths"] as? [String: Any] ?? [:]
+  paths["svelte/elements"] = [elements]
+  options["paths"] = paths
+  // each file that `types` names is in the program's list
+  options["types"] = [String]()
+  options["allowArbitraryExtensions"] = true
+  try JSONSerialization.data(withJSONObject: [
+    "extends": "\(root)/\(project.name)", "contentMappers": [String](), "files": files,
+    "include": [String](), "compilerOptions": options,
+  ]).write(to: URL(fileURLWithPath: "\(folder)/tsconfig.json"))
 }
 
 extension CopyOfAProgram {

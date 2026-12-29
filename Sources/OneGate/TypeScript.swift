@@ -338,11 +338,12 @@ private func refuseOptionsOffTheStandard(
       withoutDeclarations.append(project.name)
     }
     // which no tsconfig.json has from one it extends
-    if shownOptions.hasReferences || project.ofComponents?.hasReferences == true {
+    if shownOptions.hasReferences || project.ofComponents?.written.hasReferences == true {
       throw Refused(
         "\(project.name) has references, which tsc takes of a program that writes its output alone, and here none does: "
           + "delete them, as a file a program imports is in that program")
     }
+    try refusePathsReadOtherwiseThanByTsc(shownOptions, of: project, repository: repository)
     return shownOptions.offTheStandard().map { "\(project.name): \($0)" }
   }
   if !off.isEmpty {
@@ -360,6 +361,21 @@ private func refuseOptionsOffTheStandard(
         + "\(withoutDeclarations.joined(separator: " ")) writes \"skipLibCheck\": true: delete it there, as a fault in a "
         + "package's own declarations is not reported here")
   }
+}
+
+/// Where components are read OneGate writes the `paths` anew, so it has to find each: a package's `exports` may give its
+/// tsconfig.json another place than its name says, which tsc alone reads.
+private func refusePathsReadOtherwiseThanByTsc(
+  _ shown: ShownConfiguration, of project: ProjectOfTsc, repository: String
+) throws {
+  guard let written = project.ofComponents?.written else { return }
+  let place = folderHolding(project.name)
+  let found = written.pathsAsShown(from: place.isEmpty ? repository : "\(repository)/\(place)")
+  if shown.options["paths"] as? [String: [String]] ?? [:] == found { return }
+  throw Refused(
+    "\(project.name) has other paths by tsc than OneGate finds, as a package that it extends names its tsconfig.json in "
+      + "the exports or the tsconfig of its package.json: extend the file itself, as "
+      + "\"./node_modules/<package>/<file>.json\"")
 }
 
 /// The program of each tsconfig.json, where neither tsc nor svelte-check reports a thing.
@@ -542,7 +558,7 @@ private func isOfAPackage(_ file: String) -> Bool {
 }
 
 /// A tsconfig.json as `tsc --showConfig` resolves it, what it extends read.
-struct ShownConfiguration {
+private struct ShownConfiguration {
   let options: [String: Any]
   let hasReferences: Bool
 

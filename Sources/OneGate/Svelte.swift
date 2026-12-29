@@ -33,15 +33,16 @@ struct ProjectOfComponents {
   /// The packages of the contentMappers that tsc has of the repository's tsconfig.json, one it extends asked too, nil
   /// where none is written.
   let mappers: [String]?
-  /// What the repository's tsconfig.json writes itself, as tsc takes them from none that is extended.
-  let hasReferences: Bool
+  /// The repository's tsconfig.json.
+  let written: WrittenConfiguration
 }
 
 /// Gives `work` each tsconfig.json as tsc reads it: by itself where the repository has no component written by hand and no
-/// tsconfig.json with contentMappers, which one of generated components alone has too. Where it has one, tsc reads a tsconfig.json of OneGate's that extends it, in a folder of this run's own, as what reads a component is looked
-/// for from the folder of the tsconfig.json: the content mapper and TypeScript are found there as OneGate's, `svelte` and
-/// every other package as the repository's, and in place of its vite.config.ts and svelte.config.js, which would be run,
-/// a configuration that sets nothing. So of a repository's packages `svelte` alone runs, with those it needs itself.
+/// tsconfig.json with contentMappers, which one of generated components alone has too. Where it has one, tsc reads a
+/// tsconfig.json of OneGate's that extends it, in a folder of this run's own, as what reads a component is looked for from
+/// the folder of the tsconfig.json: the content mapper and TypeScript are found there as OneGate's, `svelte` and every
+/// other package as the repository's, and in place of its vite.config.ts and svelte.config.js, which would be run, a
+/// configuration that sets nothing. So of a repository's packages `svelte` alone runs, with those it needs itself.
 func withProjectsOfTsc(
   _ projects: [String], components: [String], repository: String,
   _ work: ([ProjectOfTsc]) throws -> Void
@@ -154,7 +155,7 @@ private func projectOfComponents(
     ]),
     ofComponents: ProjectOfComponents(
       configuration: configuration, svelteConfiguration: svelteConfiguration, tools: tools,
-      hasSvelte: hasSvelte, mappers: mappers, hasReferences: itself.hasReferences))
+      hasSvelte: hasSvelte, mappers: mappers, written: itself))
 }
 
 private let svelteTypes = "node_modules/svelte/types/index.d.ts"

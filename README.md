@@ -1206,7 +1206,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
 
   A module named as a component with an ending more (`list.svelte.ts` beside `list.svelte`, in any case of its letters)
   is refused, as an import of `./list.svelte` may read either. A component that a package ships with no declaration
-  beside it has no type for oxlint. A tsconfig.json that has its `paths` from a package it extends writes them itself.
+  beside it has no type for oxlint. A `tsconfig.json` is refused that has its `paths` from a package whose `exports`
+  name the file extended: it names that file by its own path.
 
   Not held yet: a list with no key, `{@html}`, a script that is no TypeScript, a `svelte-ignore` comment, a component's
   layout, and the compiler's warnings of a `.svelte.ts` file.

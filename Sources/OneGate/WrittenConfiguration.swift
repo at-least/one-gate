@@ -54,13 +54,13 @@ struct WrittenConfiguration {
     }
     let extended =
       written["extends"] as? [String] ?? (written["extends"] as? String).map { [$0] } ?? []
-    return try extended.compactMap { Self.file(extended: $0, from: folderHolding(file)) }
+    return try extended.compactMap { try Self.file(extended: $0, from: folderHolding(file)) }
       .flatMap { try layers(of: $0, below: below + [file], root: root) }
       + [Layer(file: file, written: written)]
   }
 
   /// The file that `extends` names: by its path, `.json` left out or not, or by a package's name, the file in it or not.
-  private static func file(extended name: String, from folder: String) -> String? {
+  private static func file(extended name: String, from folder: String) throws -> String? {
     func file(_ path: String) -> String? {
       [path, "\(path).json"].first {
         FileManager.default.fileExists(atPath: $0) && !isFolder($0)
@@ -73,7 +73,10 @@ struct WrittenConfiguration {
     var above = folder
     while above.count > 1 {
       let package = "\(above)/node_modules/\(name)"
-      if let found = file(isFolder(package) ? "\(package)/tsconfig.json" : package) { return found }
+      if let found = file(isFolder(package) ? "\(package)/tsconfig.json" : package) {
+        // one of a workspace is a link to its own folder, from which tsc reads what it writes
+        return "\(try whereItStands(folderHolding(found)))/\((found as NSString).lastPathComponent)"
+      }
       above = folderHolding(above)
     }
     return nil
@@ -89,43 +92,84 @@ struct WrittenConfiguration {
   /// tsc takes references from the tsconfig.json itself alone.
   var hasReferences: Bool { layers.last?.written["references"] != nil }
 
-  /// What is written with `${configDir}`, which tsc takes for the folder of the tsconfig.json it is given, as another
-  /// tsconfig.json has to write it to mean `folder`, that of this one.
+  /// What another tsconfig.json that extends this one, and stands elsewhere, has to write to mean what it means in
+  /// `folder`, its own: tsc takes `${configDir}` for the folder of the tsconfig.json it is given, and looks for a file that
+  /// `types` names from there too.
   func whatNamesItsFolder(_ folder: String) -> [String: Any] {
-    let variable = "${configDir}"
-    func inFull(_ value: Any, from writer: String) -> Any {
-      switch value {
-      case let path as String where path.hasPrefix(variable):
-        folder + path.dropFirst(variable.count)
-      // beside one that is, so it is written in full too: a path is read from the file it stands in
-      case let path as String where !path.hasPrefix("/"): "\(writer)/\(path)"
-      case let list as [Any]: list.map { inFull($0, from: writer) }
-      case let paths as [String: Any]: paths.mapValues { inFull($0, from: writer) }
-      default: value
-      }
-    }
-    func holds(_ value: Any) -> Bool {
-      switch value {
-      case let path as String: path.hasPrefix(variable)
-      case let list as [Any]: list.contains(where: holds)
-      case let paths as [String: Any]: paths.values.contains(where: holds)
-      default: false
-      }
-    }
     var ours: [String: Any] = [:]
-    var options: [String: Any] = [:]
-    for layer in layers {
-      let writer = folderHolding(layer.file)
-      for key in ["files", "include", "exclude"] {
-        if let value = layer.written[key] {
-          ours[key] = holds(value) ? inFull(value, from: writer) : nil
-        }
+    for key in ["files", "include", "exclude"] {
+      if let (value, file) = last(key), namesTheFolder(value) {
+        ours[key] = inFull(value, writtenIn: file, folder: folder)
       }
-      for (key, value) in layer.written["compilerOptions"] as? [String: Any] ?? [:] {
-        options[key] = holds(value) ? inFull(value, from: writer) : nil
-      }
+    }
+    var options = optionsThatHoldPaths(from: folder, where: namesTheFolder)
+    // with typeRoots written tsc looks in those alone, whose places hold for each tsconfig.json
+    if lastOption("typeRoots") == nil, let (types, _) = lastOption("types"),
+      let names = types as? [String], names.contains(where: isRelative)
+    {
+      options["types"] = names.map { isRelative($0) ? "\(folder)/\($0)" : $0 }
     }
     if !options.isEmpty { ours["compilerOptions"] = options }
     return ours
+  }
+
+  /// The options of compilerOptions that hold paths, each path in full; `folder` is that of the tsconfig.json itself.
+  func optionsThatHoldPaths(from folder: String, where isAsked: (Any) -> Bool = { _ in true })
+    -> [String: Any]
+  {
+    var options: [String: Any] = [:]
+    for key in optionsOfPaths {
+      if let (value, file) = lastOption(key), isAsked(value) {
+        options[key] = inFull(value, writtenIn: file, folder: folder)
+      }
+    }
+    return options
+  }
+
+  /// `paths` as `tsc --showConfig` prints them of one that extends this one with what `whatNamesItsFolder` gives.
+  func pathsAsShown(from folder: String) -> [String: [String]] {
+    let ours = optionsThatHoldPaths(from: folder, where: namesTheFolder)["paths"]
+    return (ours ?? lastOption("paths")?.value) as? [String: [String]] ?? [:]
+  }
+
+  /// What tsc has of an option, and the file that writes it; one that is null is as one not written.
+  private func lastOption(_ key: String) -> (value: Any, file: String)? {
+    for layer in layers.reversed() {
+      if let value = (layer.written["compilerOptions"] as? [String: Any])?[key] {
+        return value is NSNull ? nil : (value, layer.file)
+      }
+    }
+    return nil
+  }
+}
+
+private let variableOfTheFolder = "${configDir}"
+
+/// The compilerOptions that tsc reads as paths, from the folder of the file that writes them.
+private let optionsOfPaths = [
+  "declarationDir", "outDir", "paths", "rootDir", "rootDirs", "tsBuildInfoFile", "typeRoots",
+]
+
+private func namesTheFolder(_ value: Any) -> Bool {
+  switch value {
+  case let path as String: path.hasPrefix(variableOfTheFolder)
+  case let list as [Any]: list.contains(where: namesTheFolder)
+  case let paths as [String: Any]: paths.values.contains(where: namesTheFolder)
+  default: false
+  }
+}
+
+/// Whether `types` names a file and no package.
+private func isRelative(_ name: String) -> Bool { name.hasPrefix("./") || name.hasPrefix("../") }
+
+private func inFull(_ value: Any, writtenIn file: String, folder: String) -> Any {
+  switch value {
+  case let path as String where path.hasPrefix(variableOfTheFolder):
+    folder + path.dropFirst(variableOfTheFolder.count)
+  case let path as String where !path.hasPrefix("/"): "\(folderHolding(file))/\(path)"
+  case let list as [Any]: list.map { inFull($0, writtenIn: file, folder: folder) }
+  case let paths as [String: Any]:
+    paths.mapValues { inFull($0, writtenIn: file, folder: folder) }
+  default: value
   }
 }

@@ -265,7 +265,17 @@ private func description(_ more: String = "") -> String {
   {
     "systems": ["linux", "macOS"],\(more)
     "parts": [
-      { "part": "a", "steps": [{ "step": "b", "run": ["true"], "reads": ["package.json"], "fix": "mend it" }] }
+      {
+        "part": "a",
+        "steps": [
+          {
+            "step": "b",
+            "run": ["true"],
+            "reads": ["package.json"],
+            "fix": "mend it"
+          }
+        ]
+      }
     ]
   }
 
@@ -1039,6 +1049,113 @@ private let main = """
     }
   }
   #expect(refused.ranges(of: "]\n").count == 8, "\(refused)")
+}
+
+/// A place that a package's tsconfig.json writes is in the package, and `${configDir}` is the folder of what extends it.
+@Test func thePathsOfAPackageThatIsExtendedHoldWhereOxlintReadsItsComponents() throws {
+  let sending = """
+    <script lang="ts">
+      import { given } from "$given";
+      import { send } from "$lib/send";
+
+      function save(): void {
+        send();
+        given();
+      }
+    </script>
+
+    <button type="button" onclick={save}>Save</button>
+
+    """
+  let ofPackage = try edited(
+    tsconfig(""), #""target""#,
+    #""paths": { "$lib/*": ["${configDir}/src/lib/*"], "$given": ["./given.d.ts"] }, "target""#)
+  var files = repositoryOfSvelte.merging([
+    "tsconfig.json": #"{ "extends": "whole", "include": ["src"], \#(mapper) }"# + "\n",
+    "src/Sending.svelte": sending,
+    "src/lib/send.ts": "export async function send(): Promise<void> {\n  await fetch(\"a\");\n}\n",
+  ]) { $1 }
+  func refused(_ package: String, in place: String) throws -> String {
+    try inRepository(files) { folder in
+      try installPackagesOfTheLocks(repository: folder, frozen: [])
+      try OneGateFixtures.write(
+        [
+          "node_modules/whole/package.json": package,
+          "node_modules/whole/\(place)tsconfig.json": ofPackage,
+          "node_modules/whole/\(place)given.d.ts":
+            "export declare const given: () => Promise<void>;\n",
+        ], in: folder)
+      let refused = #expect(throws: Refused.self) {
+        try refuseWhatIsNotTheStandard(repository: folder, frozen: [:])
+      }
+      return try #require(refused).description
+    }
+  }
+  let told = try refused(#"{ "name": "whole" }"#, in: "")
+  for line in 6...7 {
+    #expect(
+      "\n\(told)".contains("\nsrc/Sending.svelte:\(line): Promises must be awaited"), "\(told)")
+  }
+  #expect(told.ranges(of: "]\n").count == 2, "\(told)")
+
+  let elsewhere = #"{ "name": "whole", "exports": { ".": "./more/tsconfig.json" } }"#
+  let ofExports = try refused(elsewhere, in: "more/")
+  #expect(
+    ofExports.hasPrefix("tsconfig.json has other paths by tsc than OneGate finds"), "\(ofExports)")
+  files["tsconfig.json"] =
+    #"{ "extends": "./node_modules/whole/more/tsconfig.json", "include": ["src"], \#(mapper) }"#
+    + "\n"
+  #expect(try refused(elsewhere, in: "more/") == told)
+}
+
+/// `types` names a file from the folder of the tsconfig.json, or from each of typeRoots, and else a package.
+@Test func whatTypesNamesIsFoundInATsconfigOfComponents() throws {
+  let sending = """
+    <script lang="ts">
+      function save(): void {
+        ofTypes();
+      }
+    </script>
+
+    <button type="button" onclick={save}>Save</button>
+
+    """
+  for (options, place) in [
+    (#""types": ["./types/given.d.ts", "svelte"]"#, "types/given.d.ts"),
+    (#""types": ["./types/given", "svelte"]"#, "types/given.d.ts"),
+    (#""typeRoots": ["./types"], "types": ["given"]"#, "types/given/index.d.ts"),
+    (#""typeRoots": ["./types"], "types": ["./given.d.ts"]"#, "types/given.d.ts"),
+    (#""typeRoots": ["${configDir}/types"], "types": ["given"]"#, "types/given/index.d.ts"),
+  ] {
+    let refused = try #require(
+      try refusal(with: [
+        "tsconfig.json": try edited(tsconfig(), #""types": ["svelte"]"#, options),
+        "src/Sending.svelte": sending,
+        place: "declare const ofTypes: () => Promise<void>;\n",
+      ]))
+    #expect(
+      refused == """
+        src/Sending.svelte:3: Promises must be awaited, add void operator to ignore. [no-floating-promises]
+          fix: await it
+        oxlint reports the above
+        """, "\(options)")
+  }
+}
+
+/// tsc by hand finds none of these either: a package beside typeRoots, or a file by `${configDir}`.
+@Test func whatTypesNamesAndTscDoesNotFindIsRefusedByTheNameThatIsWritten() throws {
+  for (options, name) in [
+    (#""typeRoots": ["./types"], "types": ["given", "svelte"]"#, "svelte"),
+    (#""types": ["${configDir}/types/given.d.ts", "svelte"]"#, "${configDir}/types/given.d.ts"),
+  ] {
+    let refused = try #require(
+      try refusal(with: [
+        "tsconfig.json": try edited(tsconfig(), #""types": ["svelte"]"#, options),
+        "types/given/index.d.ts": "declare const ofTypes: () => Promise<void>;\n",
+      ]))
+    #expect(refused.contains("Cannot find type definition file for '\(name)'"), "\(refused)")
+    #expect(refused.ranges(of: "TS2688").count == 1, "\(refused)")
+  }
 }
 
 /// `./List.svelte` is found beside the component as nodenext finds a file too.
