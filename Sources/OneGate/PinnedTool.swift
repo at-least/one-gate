@@ -14,13 +14,13 @@ struct PinnedTool {
     archive: ofThisSystem(
       linuxX64: npm(
         "@typescript/typescript-linux-x64", typeScriptVersion,
-        "7ecad6f67377e831856367ab062ef394f21506a611405bf8ac0ff039348637d3"),
+        "aebf2043dea481bfe914e5c5243c3cd988ab3b390a412340de0f96583938e866"),
       linuxARM64: npm(
         "@typescript/typescript-linux-arm64", typeScriptVersion,
-        "c83d931ac9dd7549cde6e71246aa9d6a9812843023df3e277fe3b5dcf41dd0ea"),
+        "4a04ab4ee5df406b2de7fa09e8c32bdb6992d759cb7d646e176e19bbd8f2d7ea"),
       macOS: npm(
         "@typescript/typescript-darwin-arm64", typeScriptVersion,
-        "902e2fe1cf0799198ef902c6b8c310a450fef629a6baba41d45641ef75c04ebd")))
+        "2b7fe05be9042551561fe37c9e5e9056d2dd44682593e236246a99c45698e673")))
 
   /// oxlint's reader of TypeScript's types, which the rules that need them run in.
   static let tsgolint = Self(
@@ -208,7 +208,7 @@ func kept(_ program: String, in home: String, unpack: (_ folder: String) throws 
   return kept
 }
 
-private let typeScriptVersion = "7.0.2"
+private let typeScriptVersion = "7.1.2"
 private let tsgolintVersion = "7.0.2009"
 private let oxlintVersion = "1.98.0"
 private let biomeVersion = "2.6.11"
