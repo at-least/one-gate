@@ -897,3 +897,58 @@ func aManifestThatLacksALineIsRefused(_ lacking: [String]) throws {
     }
   }
 }
+
+/// The same turn is waited for by a run of another worktree that is on another commit of the tree: else it would find
+/// nothing kept between the two, take the recorded pass, and not build what ships from its own commit.
+@Test func aRunOfAnotherCommitWaitsForTheRunThatIsKeepingTheTreesFiles() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    #expect(runGate([shipping(folder)], repository: folder, run: .all) { _ in } == 0)
+    let other = "\(folder)-other"
+    try git(["worktree", "add", "--quiet", "--detach", other], in: folder)
+    try git(["commit", "--quiet", "--amend", "--message", "reworded"], in: other)
+    let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: folder)
+    let place = "\(folder)/.git/gate-shipped/\(tree)-\(GateSystem.current.rawValue)"
+    let held = try takeTheLock("\(try gitFolder(of: folder))/one-gate-shipped.lock")
+    let aside = "\(folder)/../aside"
+    try FileManager.default.moveItem(atPath: place, toPath: aside)
+
+    let lines = Mutex<[String]>([])
+    func saidByIt() -> [String] { lines.withLock { $0 } }
+    func hasEnded() -> Bool { saidByIt().contains { $0.hasPrefix("ended ") } }
+    let parts = [shipping(other, text: "app 2")]
+    Thread.detachNewThread {
+      let end = runGate(parts, repository: other, run: .all) { line in
+        lines.withLock { $0 += text([line]) }
+      }
+      lines.withLock { $0.append("ended \(end)") }
+    }
+    try wait { hasEnded() || saidByIt().contains { $0.contains("waiting for ") } }
+    try FileManager.default.moveItem(atPath: aside, toPath: place)
+    close(held)
+    try wait { hasEnded() }
+
+    #expect(
+      saidByIt().contains { $0.contains("waiting for the shipped files kept in ") },
+      "\(saidByIt())")
+    #expect(
+      saidByIt().contains { $0.hasSuffix(", so it runs again to build them from it") },
+      "\(saidByIt())")
+    #expect(saidByIt().last == "ended 0", "\(saidByIt())")
+    #expect(said(in: "\(place)/files/out/app") == "app 2")
+  }
+}
+
+/// A clone that keeps no shipped files has nothing to take turns for, so its runs leave no file of a turn in git's folder:
+/// neither the one that passes nor the one that finds that pass recorded.
+@Test func aRunInACloneThatKeepsNoShippedFilesTakesNoTurn() throws {
+  try inRepository(["a": "1"]) { folder in
+    for isTheFirst in [true, false] {
+      var said: [Line] = []
+      #expect(
+        runGate([Part("unit") { _ in }], repository: folder, run: .all) { said.append($0) } == 0)
+      #expect(text(said).contains { $0.contains("already passed") } != isTheFirst, "\(said)")
+      let left = try FileManager.default.contentsOfDirectory(atPath: "\(folder)/.git")
+      #expect(left.filter { $0.contains("shipped") } == [], "\(said)")
+    }
+  }
+}

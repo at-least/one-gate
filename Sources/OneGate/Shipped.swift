@@ -212,13 +212,21 @@ private func builtFrom(_ commit: String) -> String {
 
 /// Why a tree whose pass is recorded runs again: its run kept what it shipped from another commit's files than the
 /// files' now (a reword, a rebase to the same tree, a commit of files no commit held), and what ships may name the commit
-/// it was built from. nil where nothing is kept for the tree, or it is from these files' commit.
-func shippedFromAnotherCommit(in repository: Repository, tree: String) throws -> String? {
-  let manifestFile =
-    "\(shippedPlace(in: try repository.shippedFolder(), tree: tree))/\(manifestName)"
-  guard FileManager.default.fileExists(atPath: manifestFile) else { return nil }
-  let kept = try ShippedManifest(
-    parsing: try textOfAll(ofFile: manifestFile), of: manifestFile)
+/// it was built from. nil where nothing is kept for the tree, or it is from these files' commit. The answer is of the turn
+/// it was read in: another run may keep the tree anew right after it, and `one-gate shipped` refuses another commit's files.
+func shippedFromAnotherCommit(
+  in repository: Repository, tree: String, say: (Line) -> Void
+) throws -> String? {
+  let folder = try repository.shippedFolder()
+  // most repositories ship nothing, and a turn makes a file in git's folder: the first keep of a clone makes the folder
+  guard FileManager.default.fileExists(atPath: folder) else { return nil }
+  let manifestFile = "\(shippedPlace(in: folder, tree: tree))/\(manifestName)"
+  // a run that keeps the tree anew removes the place before it moves its own there
+  let read = try inATurnOfTheShipped(of: repository.root, say: say) {
+    FileManager.default.fileExists(atPath: manifestFile)
+      ? try ShippedManifest(parsing: try textOfAll(ofFile: manifestFile), of: manifestFile) : nil
+  }
+  guard let kept = read else { return nil }
   let now = try repository.commitOfTheFiles() ?? noCommit
   guard kept.builtFrom != now else { return nil }
   let files =

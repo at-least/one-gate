@@ -66,7 +66,7 @@ func runInAContainer(
   // where the files fix the Swift, their record was asked before the image was built, and where the steps run again for
   // what they ship, that was said then
   if try whatFixesNoSwift(repository: inside.checkout) != nil,
-    try shippedFromAnotherCommit(in: repository, tree: tree) == nil,
+    try shippedFromAnotherCommit(in: repository, tree: tree, say: say) == nil,
     try alreadyPassed(
       names.joined(separator: " "), on: on, tree: tree, record: record, entry: wanted, again: nil,
       secondTry: secondTry, say: say)

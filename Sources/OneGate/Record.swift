@@ -343,7 +343,7 @@ private func runAll(
   let on = try toolchain()
   let entry = entry(of: parts.map(\.name), on: on)
   let record = try repository.recordFile(of: tree)
-  let again = try shippedFromAnotherCommit(in: repository, tree: tree)
+  let again = try shippedFromAnotherCommit(in: repository, tree: tree, say: say)
   if try alreadyPassed(
     names, on: on, tree: tree, record: record, entry: entry, again: again, secondTry: secondTry,
     say: say)
@@ -484,7 +484,7 @@ func passedInAnEarlierRun(
   guard untrusted == nil,
     let pass = try recordedPass(of: names, repository: repository.root, secondTry: secondTry)
   else { return nil }
-  let again = try shippedFromAnotherCommit(in: repository, tree: tree)
+  let again = try shippedFromAnotherCommit(in: repository, tree: tree, say: say)
   // where the steps run again for what they ship, they do so whatever Swift the image has
   if again == nil, let open = try whatFixesNoSwift(repository: repository.root) {
     say(
