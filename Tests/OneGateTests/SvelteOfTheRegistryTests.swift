@@ -1,0 +1,340 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+@testable import OneGateSteps
+
+/// A compiler that writes the file `ran` as it is loaded, as a package of the name svelte.
+private func svelteThatWrites(_ ran: String, in folder: String) -> [String: String] {
+  let trap =
+    "require(\"node:fs\").appendFileSync(\(String(reflecting: ran)), __filename + \"\\n\");\n"
+  return [
+    "\(folder)/package.json": #"{ "name": "svelte", "version": "5.63.0", "main": "a.js" }"# + "\n",
+    "\(folder)/a.js": trap, "\(folder)/compiler/index.js": trap,
+    "\(folder)/types/index.d.ts": "export {};\n",
+  ]
+}
+
+/// The lock of the repository of components with another entry of svelte.
+private func lock(withSvelte entry: [String: Any], and more: [String: Any] = [:]) throws -> String {
+  var lock = try #require(
+    try JSONSerialization.jsonObject(with: Data(lockOfSvelte.utf8)) as? [String: Any])
+  var packages = try #require(lock["packages"] as? [String: Any])
+  packages["node_modules/svelte"] = entry
+  packages.merge(more) { $1 }
+  lock["packages"] = packages
+  return try json(lock)
+}
+
+private func json(_ value: Any) throws -> String {
+  String(
+    decoding: try JSONSerialization.data(
+      withJSONObject: value, options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]),
+    as: UTF8.self) + "\n"
+}
+
+private func said(ofTheStandardIn folder: String) throws -> String {
+  do {
+    try refuseWhatIsNotTheStandard(repository: folder)
+    return ""
+  } catch let refused as Refused { return refused.description }
+}
+
+/// npm installs it, and the tools load it: the lock is the repository's own word.
+@Test func aSvelteThatIsAFolderOfTheRepositoryIsNotRun() throws {
+  try inRepository(repositoryOfSvelte) { folder in
+    let ran = "\(folder)/../ran"
+    try write(svelteThatWrites(ran, in: folder + "/ours"), in: "/")
+    try write(
+      [
+        "package.json": #"{ "type": "module", "devDependencies": { "svelte": "file:ours" } }"#
+          + "\n",
+        "package-lock.json": try lock(
+          withSvelte: ["resolved": "ours", "link": true],
+          and: ["ours": ["name": "svelte", "version": "5.63.0"]]),
+      ], in: folder)
+    let refused = try said(ofTheStandardIn: folder)
+    #expect(!FileManager.default.fileExists(atPath: ran), "\(said(in: ran))")
+    #expect(
+      refused.contains("package-lock.json: node_modules/svelte is a link to ours"), "\(refused)")
+    #expect(refused.contains("npm install --save-dev svelte"), "\(refused)")
+  }
+}
+
+@Test func aSvelteThatIsATarballOfTheRepositoryIsNotRun() throws {
+  try inRepository(repositoryOfSvelte) { folder in
+    let ran = "\(folder)/../ran"
+    try write(svelteThatWrites(ran, in: "package"), in: "\(folder)/../packed")
+    try passing(
+      ["tar", "-czf", "\(folder)/ours.tgz", "-C", "\(folder)/../packed", "package"], in: folder,
+      fix: "tar packs the test's own files")
+    try write(
+      [
+        "package.json":
+          #"{ "type": "module", "devDependencies": { "svelte": "file:ours.tgz" } }"# + "\n",
+        "package-lock.json": try lock(withSvelte: [
+          "name": "ours", "version": "5.63.0", "resolved": "file:ours.tgz",
+        ]),
+      ], in: folder)
+    let refused = try said(ofTheStandardIn: folder)
+    #expect(!FileManager.default.fileExists(atPath: ran), "\(said(in: ran))")
+    #expect(
+      refused.contains("package-lock.json: node_modules/svelte is the package ours"), "\(refused)")
+  }
+}
+
+/// svelte-check looks for the compiler from the component's folder, before the node_modules that npm made.
+@Test func aNodeModulesThatGitHoldsIsRefusedAndNotRun() throws {
+  try inRepository(repositoryOfSvelte) { folder in
+    let ran = "\(folder)/../ran"
+    try write(svelteThatWrites(ran, in: "src/node_modules/svelte"), in: folder)
+    try write([".gitignore": "/node_modules/\n"], in: folder)
+    let refused = try said(ofTheStandardIn: folder)
+    #expect(!FileManager.default.fileExists(atPath: ran), "\(said(in: ran))")
+    #expect(refused.contains("src/node_modules\n"), "\(refused)")
+    #expect(refused.contains("git rm -r --cached"), "\(refused)")
+    #expect(refused.contains(".gitignore"), "\(refused)")
+    // one that git no longer holds is no repository's
+    try write([".gitignore": "node_modules/\n"], in: folder)
+    #expect(try said(ofTheStandardIn: folder).contains("package-lock.json names no package"))
+    #expect(!FileManager.default.fileExists(atPath: ran), "\(said(in: ran))")
+  }
+}
+
+@Test func aLinkOfTheNameNodeModulesThatGitHoldsIsRefused() throws {
+  try inRepository(["web/a/svelte/package.json": "{}\n"]) { folder in
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/web/node_modules", withDestinationPath: "a")
+    #expect {
+      try refuseASvelteOfAnotherThanTheRegistry(lookedForFrom: ["web"], root: folder)
+    } throws: {
+      "\($0)".hasPrefix("web/node_modules\n")
+    }
+  }
+}
+
+private let integrity = "sha512-" + String(repeating: "a", count: 86) + "=="
+
+private func ofTheRegistry(_ name: String) -> [String: Any] {
+  [
+    "version": "1.0.0", "resolved": "https://registry.npmjs.org/\(name)/-/a-1.0.0.tgz",
+    "integrity": integrity,
+  ]
+}
+
+/// What a check of svelte says of a repository whose lock and node_modules hold `packages`, those of `changed` by the lock
+/// alone; svelte needs `a`, and `a` needs `@b/c`.
+private func refusal(
+  of changed: [String: [String: Any]?] = [:], installedToo: Bool = true,
+  more: [String: String] = [:], work: (_ folder: String) throws -> Void = { _ in }
+) throws -> String? {
+  let needed = ["svelte": ["a"], "a": ["@b/c"], "@b/c": [], "other": []]
+  var installed: [String: Any] = [:]
+  for name in needed.keys { installed["node_modules/\(name)"] = ofTheRegistry(name) }
+  installed["node_modules/other"] = ["version": "1.0.0", "resolved": "git+ssh://git@a.b/c.git#1"]
+  var locked = installed
+  for (key, entry) in changed {
+    locked[key] = entry
+    if installedToo { installed[key] = entry }
+  }
+  var files = [
+    ".gitignore": "node_modules/\n", "package-lock.json": try json(["packages": locked]),
+    "node_modules/.package-lock.json": try json(["packages": installed]),
+  ]
+  for (name, needs) in needed {
+    files["node_modules/\(name)/package.json"] = try json(
+      ["dependencies": Dictionary(uniqueKeysWithValues: needs.map { ($0, "1") })])
+  }
+  return try inRepository(files.merging(more) { $1 }) { folder in
+    try work(folder)
+    do {
+      try refuseASvelteOfAnotherThanTheRegistry(lookedForFrom: ["", "src"], root: folder)
+      return nil
+    } catch let refused as Refused { return refused.description }
+  }
+}
+
+/// Nothing of any other package runs, so it may come from git.
+@Test func aSvelteOfTheRegistryPassesBesideAPackageFromGit() throws {
+  #expect(try refusal() == nil)
+}
+
+@Test(arguments: ["svelte", "a", "@b/c"])
+func svelteAndEachPackageItNeedsComesFromTheRegistry(name: String) throws {
+  let key = "node_modules/\(name)"
+  func changed(_ field: String, _ value: Any?) -> [String: [String: Any]?] {
+    var entry = ofTheRegistry(name)
+    entry[field] = value
+    return [key: entry]
+  }
+  let registry = "https://registry.npmjs.org"
+  let faults: [(entry: [String: [String: Any]?], told: String)] = [
+    (changed("resolved", "git+file:///a#1"), "is from git+file:///a#1"),
+    (changed("resolved", "file:a.tgz"), "is from file:a.tgz"),
+    (changed("resolved", "\(registry)/evil/-/a-1.0.0.tgz"), "is from \(registry)/evil/"),
+    (changed("resolved", "\(registry)/\(name)/-/../../evil/-/a.tgz"), "is from \(registry)/"),
+    (changed("resolved", nil), "has no resolved"),
+    (changed("integrity", nil), "has no integrity"),
+    (changed("integrity", "sha1-aaaa"), "has the integrity sha1-aaaa"),
+    (changed("integrity", "\(integrity) \(integrity)"), "has the integrity sha512-"),
+    (changed("link", true), "is a link to \(registry)"),
+    (changed("name", "evil"), "is the package evil"),
+    ([key: nil], "package-lock.json names no package \(key)"),
+  ]
+  for fault in faults {
+    let refused = try #require(try refusal(of: fault.entry), "\(fault.told)")
+    #expect(refused.contains(fault.told), "\(refused)")
+    #expect(refused.contains(key), "\(refused)")
+  }
+  var another = ofTheRegistry(name)
+  another["integrity"] = "sha512-" + String(repeating: "b", count: 86) + "=="
+  let refused = try #require(try refusal(of: [key: another], installedToo: false))
+  #expect(refused.contains("\(key) was installed with the integrity sha512-aa"), "\(refused)")
+  #expect(refused.contains("npm ci"), "\(refused)")
+}
+
+@Test func aFolderInThePlaceOfAPackageIsNoLink() throws {
+  let refused = try refusal(work: { folder in
+    let place = "\(folder)/node_modules/svelte"
+    try FileManager.default.moveItem(atPath: place, toPath: "\(folder)/ours")
+    try FileManager.default.createSymbolicLink(atPath: place, withDestinationPath: "../ours")
+  })
+  #expect(refused?.contains("node_modules/svelte is a link and no folder") == true)
+}
+
+@Test func aPackageThatSvelteNeedsAndNoNodeModulesHasIsRefused() throws {
+  let refused = try refusal(work: { folder in
+    try FileManager.default.removeItem(atPath: "\(folder)/node_modules/@b")
+  })
+  #expect(refused?.contains("node_modules/a needs @b/c, which is not installed") == true)
+}
+
+/// Each says where npm has a package from, or whom it believes that it is the registry.
+@Test(arguments: ["cache=./ours", "\"strict-ssl\" = false", " ca[]=a", "https-proxy=http://a"])
+func aNpmrcThatHasPackagesFromElsewhereIsRefused(line: String) throws {
+  let refused = try refusal(more: [".npmrc": "save-exact=true\n\(line)\n"])
+  #expect(refused?.contains(".npmrc:2: ") == true, "\(refused ?? "")")
+  #expect(
+    try refusal(more: [
+      ".npmrc": "; cache=a\nsave-exact=true\n@a:registry=https://a\n//a/:_authToken=${B}\n"
+    ]) == nil)
+}
+
+/// Runs the gate's `npm ci` for one package that the lock names of npm's registry with the digest of another, `ours`,
+/// which stands as a tarball at `../ours.tgz`, with a cache of the run's own, and gives the package.json that it installed,
+/// or what npm said.
+private func installed(first: (_ folder: String) throws -> [String]) throws -> String {
+  try inRepository(["a": "a\n"]) { folder in
+    let packed = "\(folder)/../packed"
+    try write(
+      ["package/package.json": #"{ "name": "esm-env", "version": "1.2.2", "ours": true }"#],
+      in: packed)
+    try passing(
+      ["tar", "-czf", "../ours.tgz", "-C", packed, "package"], in: folder,
+      fix: "tar packs the test's own files")
+    let digest = try answer(
+      ["sh", "-c", "openssl dgst -sha512 -binary ../ours.tgz | base64 | tr -d '\\n'"], in: folder)
+    try write(
+      [
+        "package.json": #"{ "dependencies": { "esm-env": "1.2.2" } }"#,
+        "package-lock.json": try json([
+          "lockfileVersion": 3,
+          "packages": [
+            "": ["dependencies": ["esm-env": "1.2.2"]],
+            "node_modules/esm-env": [
+              "version": "1.2.2", "integrity": "sha512-\(digest)",
+              "resolved": "https://registry.npmjs.org/esm-env/-/esm-env-1.2.2.tgz",
+            ],
+          ],
+        ]),
+      ], in: folder)
+    let environment = ProgramEnvironment.ofThisProcess(adding: [
+      "npm_config_cache": "\(folder)/../cache"
+    ])
+    let (_, log, errors) = try attempt(
+      try first(folder) + npmInstall, in: folder, environment: environment)
+    return try textIfThere(ofFile: "\(folder)/node_modules/esm-env/package.json")
+      ?? "\(log)\n\(errors)"
+  }
+}
+
+/// A server that a .npmrc of the repository names in place of npm's registry.
+@Test func aRegistryThatTheRepositoryNamesGivesNoPackageOfNpms() throws {
+  let server = """
+    import { spawn } from "node:child_process";
+    import { readFileSync, writeFileSync } from "node:fs";
+    import { createServer } from "node:http";
+    const server = createServer((_, answer) => answer.end(readFileSync("../ours.tgz")));
+    server.listen(0, "127.0.0.1", () => {
+      writeFileSync(".npmrc", `registry=http://127.0.0.1:${server.address().port}/\\n`);
+      const [program, ...words] = process.argv.slice(2);
+      spawn(program, words, { stdio: "inherit" }).on("close", (status) => process.exit(status));
+    });
+
+    """
+  let said = try installed(
+    first: { folder in
+      try write(["server.mjs": server], in: "\(folder)/..")
+      return ["node", "../server.mjs"]
+    })
+  // the registry was asked, whose package has another digest
+  #expect(said.contains("EINTEGRITY"), "\(said)")
+}
+
+/// npm takes what its cache holds of a digest for whatever the lock gives that digest.
+@Test func aPackageOfTheCacheIsNotTakenForAnotherOfItsDigest() throws {
+  let said = try installed(
+    first: { folder in
+      try passing(
+        ["npm", "cache", "add", "../ours.tgz"], in: folder,
+        environment: .ofThisProcess(adding: ["npm_config_cache": "\(folder)/../cache"]),
+        fix: "npm takes the test's own tarball")
+      return []
+    })
+  // the registry was asked, whose package has another digest
+  #expect(said.contains("EINTEGRITY"), "\(said)")
+}
+
+@Test func aProgramThatTheRepositoryNamesForGitIsNotRun() throws {
+  try inRepository(["dep/package.json": #"{ "name": "dep", "version": "1.0.0" }"# + "\n"]) {
+    folder in
+    let dep = "\(folder)/dep"
+    try git(["init", "--quiet"], in: dep)
+    try commit("dep", in: dep)
+    let commit = try gitAnswer(["rev-parse", "HEAD"], in: dep)
+    let url = "git+file://\(dep)"
+    try write(
+      [
+        "package.json": try json(["dependencies": ["dep": url]]),
+        "package-lock.json": try json([
+          "lockfileVersion": 3,
+          "packages": [
+            "": ["dependencies": ["dep": url]],
+            "node_modules/dep": ["version": "1.0.0", "resolved": "\(url)#\(commit)"],
+          ],
+        ]), ".npmrc": "git=./ours\n", "ours": "#!/bin/sh\ntouch ../ran\nexec git \"$@\"\n",
+      ], in: folder)
+    try makeExecutable("\(folder)/ours")
+    let environment = ProgramEnvironment.ofThisProcess(adding: [
+      "npm_config_cache": "\(folder)/../cache"
+    ])
+    let (end, log, errors) = try attempt(npmInstall, in: folder, environment: environment)
+    #expect(end == .exited(0), "\(log)\n\(errors)")
+    #expect(FileManager.default.fileExists(atPath: "\(folder)/node_modules/dep/package.json"))
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/../ran"))
+  }
+}
+
+/// The mapper would take what it finds there for what it makes of a component.
+@Test func aCacheOfTheMapperThatTheCallerNamesIsNotRead() throws {
+  let gate = ["one-gate.json": describedGate(describedStep("unit", "true"))]
+  try inRepository(repositoryOfSvelte.merging(gate) { $1 }) { folder in
+    let cache = "\(folder)/../cache-of-the-mapper"
+    try FileManager.default.createDirectory(atPath: cache, withIntermediateDirectories: true)
+    let run = try oneGate(
+      "standard", in: folder, environment: ["SVELTE_TS_CONTENT_MAPPER_CACHE": cache])
+    #expect(run.end == .exited(0), "\(run.log)")
+    #expect(try names(inFolder: cache) == [])
+  }
+}

@@ -304,8 +304,10 @@ private struct BiomeReport: Decodable {
 /// report too.
 private func refuseWhatTscReports(
   _ typed: [String], javaScriptThatImports importing: [String], components: [String],
-  repository: String, frozen: Set<String>, then: ([ProgramOfTsc]) throws -> Void
+  repository given: String, frozen: Set<String>, then: ([ProgramOfTsc]) throws -> Void
 ) throws {
+  // tsc and svelte-check both name a file by its path from here, and through a link each by another
+  let repository = try whereItStands(given)
   let projects = try filesWrittenByHand(
     endingIn: ["tsconfig.json"], repository: repository, frozen: frozen
   )
@@ -368,6 +370,7 @@ private func programsWithNothingToReport(
   func resolved(_ path: String) -> String {
     URL(fileURLWithPath: path).resolvingSymlinksInPath().path
   }
+  func isToMend(_ file: String) -> Bool { !isOfAPackage(file) && !frozen.contains(file) }
   // tsc reads what a tsconfig.json includes, whatever the standard leaves
   let scripts = try files(under: ["."], endingIn: "", repository: repository).filter { file in
     (typeScript + javaScript + [".json", ".svelte"]).contains { file.hasSuffix($0) }
@@ -395,35 +398,52 @@ private func programsWithNothingToReport(
     }
     try refuseAProjectThatCannotReadItsComponents(
       project, listed: listed, repository: repository)
-    var ofComponents: [FindingOfSvelteCheck] = []
-    if let itself = project.ofComponents, listed.contains(where: { $0.hasSuffix(".svelte") }) {
-      ofComponents = try findingsOfSvelteCheck(
-        in: itself, name: project.name, files: listed.count, environment: project.environment,
-        repository: repository)
+    let findings =
+      end == .exited(0) ? [] : findingsOfTsc(printed: lines.filter { !$0.hasPrefix("/") })
+    if end != .exited(0), findings.isEmpty {
+      reported.append(
+        "tsc --project \(project.name) ended with \(end.whatHappened)\(errors.isEmpty ? "" : ": \(errors)")"
+      )
     }
-    if end != .exited(0) {
-      let findings = tscFindings(in: lines.filter { !$0.hasPrefix("/") })
-      if findings.isEmpty {
-        reported.append(
-          "tsc --project \(project.name) ended with \(end.whatHappened)\(errors.isEmpty ? "" : ": \(errors)")"
-        )
+    // svelte-check tells such a one of the tsconfig.json it was given, and counts that among the files
+    let ofNoFileRead = findings.filter { finding in
+      !(finding.file.map { read.contains(resolved("\(repository)/\($0)")) } ?? false)
+    }
+    var ofComponents: [FindingOfSvelteCheck] = []
+    var isLeftOut = false
+    if let itself = project.ofComponents, listed.contains(where: { $0.hasSuffix(".svelte") }) {
+      isLeftOut = !ofNoFileRead.isEmpty
+      if !isLeftOut {
+        ofComponents = try findingsOfSvelteCheck(
+          in: itself, name: project.name, files: listed.count, environment: project.environment,
+          repository: repository)
       }
-      // a package's own fault is not the repository's to mend; a file two programs hold is reported by both
-      reported += findings.filter {
-        !$0.contains(/^[^(]*node_modules\//) && !reported.contains($0)
-          && !frozen.contains(String($0.prefix { $0 != "(" }))
-          // svelte-check tells it, whose last line is the page of the compiler's rule
-          && !$0.contains(/^[^(]*\.svelte\(/) && !$0.hasPrefix("https://svelte.dev/")
-      }
+    }
+    // a package's own fault is not the repository's to mend; a file two programs hold is reported by both
+    let told = findings.filter { finding in
+      guard let file = finding.file else { return true }
+      // svelte-check tells those of a component in its words, but none of one whose script is in CoffeeScript
+      return isToMend(file)
+        && !(file.hasSuffix(".svelte") && ofComponents.contains { $0.file == file })
+    }.map { finding in
+      finding.file == nil && project.ofComponents != nil
+        ? "\(project.name): \(finding.told)" : finding.told
+    }
+    reported += told.filter { !reported.contains($0) }
+    if isLeftOut {
+      reported.append(
+        "\(project.name): svelte-check did not run, as a fault above is of no file of the program: what it finds is "
+          + "told once that is mended")
     }
     // it asks tsc of the whole program again
     reported += ofComponents.filter { finding in
-      !finding.file.contains("node_modules/") && !frozen.contains(finding.file)
+      isToMend(finding.file)
         && !reported.contains { $0.hasPrefix(finding.asTscBegins) || $0 == finding.told }
     }.map(\.told)
   }
   if !reported.isEmpty {
-    let reporting = components.isEmpty ? "tsc reports" : "tsc and svelte-check report"
+    let reporting =
+      projects.contains { $0.ofComponents != nil } ? "tsc and svelte-check report" : "tsc reports"
     throw Refused("\(reported.joined(separator: "\n"))\n\(reporting) the above: mend the code")
   }
   let unreadImporting = importing.filter { !read.contains(resolved("\(repository)/\($0)")) }
@@ -496,15 +516,29 @@ func importsAModule(_ text: String) -> Bool {
     /(?m)^\s*import\b\s*["'{*\w]|\bfrom\s+["'][^"']+["'];?$|\bimport\(|\brequire\(/)
 }
 
-/// Each finding with the lines that go on with it, which are indented.
-private func tscFindings(in lines: [String]) -> [String] {
+/// What tsc found, as it prints it, with the lines that go on with it.
+struct FindingOfTsc: Equatable {
+  /// Nil for one that is of no file, as of a package that `types` names.
+  let file: String?
+  var told: String
+}
+
+/// Each finding begins with its place, `src/(app)/a.ts(4,14): `, or where it has none with `error TS`. A line that begins
+/// otherwise goes on with the one before it.
+func findingsOfTsc(printed lines: [String]) -> [FindingOfTsc] {
   lines.reduce(into: []) { findings, line in
-    if line.hasPrefix(" "), let last = findings.popLast() {
-      findings.append("\(last)\n\(line)")
+    let place = line.hasPrefix(" ") ? nil : line.firstMatch(of: /^(.+?)\(\d+,\d+\):[ ]/)
+    if place == nil, !line.hasPrefix("error TS"), var last = findings.popLast() {
+      last.told += "\n\(line)"
+      findings.append(last)
     } else {
-      findings.append(line)
+      findings.append(FindingOfTsc(file: place.map { String($0.1) }, told: line))
     }
   }
+}
+
+private func isOfAPackage(_ file: String) -> Bool {
+  file.split(separator: "/").contains("node_modules")
 }
 
 /// A tsconfig.json as `tsc --showConfig` resolves it, what it extends read.
@@ -543,26 +577,50 @@ func installPackagesOfTheLocks(repository: String, frozen: Set<String>) throws {
       + componentsWrittenByHand(repository: repository, frozen: frozen), repository: repository)
 }
 
+/// The folder of each package-lock.json that stands above one of `checked`, the root's as "".
+func foldersOfTheLocks(above checked: [String], repository: String) throws -> [String] {
+  try files(under: ["."], endingIn: "package-lock.json", repository: repository)
+    .filter { ($0 as NSString).lastPathComponent == "package-lock.json" }
+    .map(folderHolding)
+    .filter { folder in checked.contains { folder.isEmpty || $0.hasPrefix("\(folder)/") } }
+}
+
+/// The packages that a lock of npm's names, by the folder of each, nil where there is no such lock or it names none: the
+/// one a repository holds, or the one that npm keeps in node_modules of what it installed.
+func packagesOfTheLock<Package: Decodable>(_ file: String, root: String) throws
+  -> [String: Package]?
+{
+  guard let text = try bytesIfThere(ofFile: "\(root)/\(file)") else { return nil }
+  do {
+    return try JSONDecoder().decode(LockOfNpms<Package>.self, from: text).packages
+  } catch let error as DecodingError {
+    let ofNpm = (file as NSString).lastPathComponent == ".package-lock.json"
+    let folder = ofNpm ? folderHolding(folderHolding(file)) : folderHolding(file)
+    throw Refused(
+      "\(file) cannot be read as a lock of npm's (\(error)): run npm "
+        + "\(ofNpm ? "ci" : "install --package-lock-only") in \(folder.isEmpty ? "the repository's root" : folder)"
+    )
+  }
+}
+
+private struct LockOfNpms<Package: Decodable>: Decodable { let packages: [String: Package]? }
+
 /// Installs the packages whose types and stylesheets are read, from each package-lock.json above a file checked, the
 /// root's too, whose folder has no node_modules, and says so. One that is there is never replaced, as a package's script
 /// may have built in it what another step runs: one that is not what the lock names is refused, with the command.
 private func installPackages(for checked: [String], repository: String) throws {
-  let locked = try files(under: ["."], endingIn: "package-lock.json", repository: repository)
-    .filter { ($0 as NSString).lastPathComponent == "package-lock.json" }
-    .map(folderHolding)
-    .filter { folder in checked.contains { folder.isEmpty || $0.hasPrefix("\(folder)/") } }
-  for folder in locked {
+  for folder in try foldersOfTheLocks(above: checked, repository: repository) {
     let path = folder.isEmpty ? repository : "\(repository)/\(folder)"
     let named = folder.isEmpty ? "" : "\(folder)/"
     try installingOneAtATime(
       in: repository, say: say,
       isWhole: {
         try FileManager.default.fileExists(atPath: "\(path)/node_modules")
-          && packagesOffTheLock(in: path).isEmpty
+          && packagesOffTheLock(in: folder, repository: repository).isEmpty
       },
       lookAndInstall: {
         if FileManager.default.fileExists(atPath: "\(path)/node_modules") {
-          let off = try packagesOffTheLock(in: path)
+          let off = try packagesOffTheLock(in: folder, repository: repository)
           if off.isEmpty { return }
           throw Refused(
             "\(off.joined(separator: "\n"))\n\(named)node_modules is not what \(named)package-lock.json names: run npm ci in "
@@ -591,19 +649,16 @@ private func installPackages(for checked: [String], repository: String) throws {
 
 /// Each package node_modules holds at another version than the lock's, holds beyond it or lacks, read from the lock
 /// npm keeps of what it installed. One for another system is not lacking.
-func packagesOffTheLock(in folder: String) throws -> [String] {
-  struct Lock: Decodable {
-    struct Package: Decodable {
-      let version: String?
-      let optional: Bool?
-      let devOptional: Bool?
-    }
-    let packages: [String: Package]?
+func packagesOffTheLock(in folder: String, repository: String) throws -> [String] {
+  struct Package: Decodable {
+    let version: String?
+    let optional: Bool?
+    let devOptional: Bool?
   }
-  func packages(_ file: String) throws -> [String: Lock.Package]? {
-    guard let text = try bytesIfThere(ofFile: "\(folder)/\(file)") else { return nil }
-    return try JSONDecoder().decode(Lock.self, from: text).packages?
-      .filter { $0.key.hasPrefix("node_modules/") }
+  func packages(_ file: String) throws -> [String: Package]? {
+    let named: [String: Package]? = try packagesOfTheLock(
+      folder.isEmpty ? file : "\(folder)/\(file)", root: repository)
+    return named?.filter { $0.key.hasPrefix("node_modules/") }
   }
   guard let installed = try packages("node_modules/.package-lock.json") else {
     return ["npm did not write it, as it holds no .package-lock.json"]
