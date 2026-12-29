@@ -390,3 +390,48 @@ private func aSecondRunWaitsForTheInstallOfTheFirst(
       "\(said(in: logs[0]))\n\(second)")
   }
 }
+
+/// A signal that comes as the packages are looked at ends the run by what the look ended with: no program is started for
+/// a turn that nobody will take.
+@Test func aSignalAsThePackagesAreLookedAtEndsTheRunThere() throws {
+  try inRepository(["a": "1"]) { folder in
+    let (end, said) = try attemptInOneLog(
+      [try besideTheTests("interrupted-gate"), "signalled-as-packages-are-looked-at", folder],
+      stoppingAfter: .seconds(secondsUntilATestGivesUp))
+    #expect(end == .exited(128 + SIGTERM), "\(said)")
+    #expect(said.contains("ended with: the look was cut short"), "\(said)")
+  }
+}
+
+/// Why it is not known whether the packages are whole is told beside the refusal of a turn that cannot be taken, as in git's
+/// folder where this user may not write: that alone would send the reader to the rights, and not to the package-lock.json.
+/// Where the turn is taken, the look in it tells the same, once.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root writes in a folder whatever its rights, so no turn is refused: run this test as another user"
+  ), arguments: [true, false])
+func whyPackagesCannotBeLookedAtIsToldWhereNoTurnCanBeTaken(turnIsTaken: Bool) throws {
+  let web = [
+    "web/package.json": "{ \"type\": \"module\" }\n",
+    "web/package-lock.json": "{ \"lockfileVersion\": 3, \"packages\": {} }\n",
+    "web/a.js": "globalThis.a = 1;\n", ".gitignore": "node_modules/\n",
+  ]
+  try with("npm", saying: "exit 1", in: web) { folder, environment in
+    try write(
+      [
+        "web/package-lock.json": "no JSON\n",
+        "web/node_modules/.package-lock.json": "{ \"packages\": {} }\n",
+      ],
+      in: folder)
+    let files = FileManager.default
+    if !turnIsTaken {
+      try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: "\(folder)/.git")
+    }
+    defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(folder)/.git") }
+    let refused = try oneGate("standard", in: folder, environment: environment)
+    #expect(refused.end == .exited(1), "\(refused.log)")
+    #expect(refused.log.contains("one-gate-install.lock") != turnIsTaken, "\(refused.log)")
+    #expect(refused.log.components(separatedBy: "valid JSON").count == 2, "\(refused.log)")
+  }
+}

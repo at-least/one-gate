@@ -113,6 +113,22 @@ if place == "signalled-as-it-waits" {
       return 0
     })
 }
+if place == "signalled-as-packages-are-looked-at" {
+  // looks at a folder of packages of the checkout given, a SIGTERM coming from within the look, and says what ended it
+  let checkout = CommandLine.arguments.dropFirst(2).first ?? ""
+  exit(
+    saidWhenSignalled {
+      do {
+        try installingOneAtATime(
+          in: checkout, say: say,
+          isWhole: {
+            kill(getpid(), SIGTERM)
+            throw Refused("the look was cut short")
+          }, lookAndInstall: { print("installs") })
+      } catch { print("ended with: \(error)") }
+      return 0
+    })
+}
 if place == "waits-for-lock" {
   // waits for the lock named, a SIGTERM going to another thread than the one that waits, as macOS may give it
   let name = CommandLine.arguments.dropFirst(2).first ?? ""

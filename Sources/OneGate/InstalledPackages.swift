@@ -4,17 +4,36 @@ import Foundation
 /// time: `one-gate standard` holds no lock of the checkout, and a run that looks while another installs takes the folder
 /// for absent, or for one that is not what the lock names. A folder that `isWhole` finds so is left with no lock, so that
 /// the run writes nothing in git's folder; where it does not, or cannot say, `lookAndInstall` looks anew with the lock held.
+/// Why it cannot say is told where that lock cannot be taken.
 /// The file is the install's own, as a run of `one-gate test` holds the checkout's already.
 func installingOneAtATime(
   in repository: String, say: (Line) -> Void, isWhole: () throws -> Bool,
   lookAndInstall: () throws -> Void
 ) throws {
-  // why it cannot say is said by `lookAndInstall`, which asks the same of a folder that no run is filling then
-  if (try? isWhole()) == true { return }
-  let git = try answer(git(["rev-parse", "--absolute-git-dir"]), in: repository)
-  try whileHolding(
-    "\(git)/one-gate-install.lock", what: "the install of packages in \(repository)", say: say,
-    lookAndInstall)
+  // an error is no refusal yet, as another run may be filling the folder: `lookAndInstall` asks the same once none is, and
+  // tells one that lasts
+  let whyNotKnown: (any Error)?
+  do {
+    if try isWhole() { return }
+    whyNotKnown = nil
+  } catch {
+    if interruptingSignal != nil { throw error }
+    whyNotKnown = error
+  }
+  var isInItsTurn = false
+  do {
+    let git = try answer(git(["rev-parse", "--absolute-git-dir"]), in: repository)
+    try whileHolding(
+      "\(git)/one-gate-install.lock", what: "the install of packages in \(repository)", say: say
+    ) {
+      isInItsTurn = true
+      try lookAndInstall()
+    }
+  } catch {
+    guard let whyNotKnown, !isInItsTurn, interruptingSignal == nil else { throw error }
+    throw Refused(
+      "\(error)\nbefore that, whether the packages are whole could not be told: \(whyNotKnown)")
+  }
 }
 
 /// Runs `install`, which makes `folder`, where there was none. One that does not end whole leaves it half made, and the
