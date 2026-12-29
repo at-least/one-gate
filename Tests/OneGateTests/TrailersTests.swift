@@ -135,7 +135,6 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
     let (refused, said) = asked(["HEAD"], in: folder)
     #expect(refused == nil, "\(refused ?? "")")
     #expect(said.first?.contains("the message of \(tip.prefix(12)) ends with ") == true, "\(said)")
-    #expect(asked(["nowhere"], in: folder).refused?.contains("nowhere names none of") == true)
   }
 }
 

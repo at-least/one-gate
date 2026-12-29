@@ -163,17 +163,20 @@ import Testing
   }
 }
 
-/// git's own words say why, as a worktree whose main checkout moved is a checkout git cannot read.
+/// git's own words say why, as a worktree whose main checkout moved is a checkout git cannot read. They are asked of git
+/// here, as they are not the same in every version of it.
 @Test func aCheckoutGitCannotReadIsRefusedInGitsWords() throws {
   try inRepository(["a": "a"]) { folder in
     try write(["moved/.git": "gitdir: /nowhere/x\n"], in: folder)
+    let (end, _, words) = try attempt(["git", "rev-parse", "--git-dir"], in: "\(folder)/moved")
+    try #require(end == .exited(128), "\(words)")
+    try #require(words.hasPrefix("fatal: "), "\(words)")
     let refused = try oneGateOnAMachineOfItsOwn("test", in: "\(folder)/moved")
     #expect(refused.end == .exited(1))
     #expect(
       refused.log.hasPrefix("one-gate: no git repository holds "),
       "\(refused.log)")
-    #expect(
-      refused.log.contains("fatal: not a git repository"), "\(refused.log)")
+    #expect(refused.log.contains(words), "\(words): \(refused.log)")
   }
 }
 

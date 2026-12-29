@@ -37,6 +37,15 @@ import Testing
   ),
   ("fatal: could not read Username for 'https://h': No such device", .noneThatAWaitMends),
   ("fatal: 'x.git' does not appear to be a git repository", .noneThatAWaitMends),
+  // an origin on this machine whose .git file leads nowhere, in the words of git until 2.55 and since 2.56
+  (
+    "fatal: not a git repository: /nowhere/x\nfatal: Could not read from remote repository.",
+    .noneThatAWaitMends
+  ),
+  (
+    "fatal: gitfile does not point to a valid repository: /x/.git\nfatal: Could not read from remote repository.",
+    .noneThatAWaitMends
+  ),
   ("error: object file .git/objects/aa/bb is empty", .noneThatAWaitMends),
   ("fetch-pack: unexpected disconnect while reading sideband packet\nfatal: early EOF", .notKnown),
   ("fatal: unable to access 'https://h/x.git/': The requested URL returned error: 502", .notKnown),

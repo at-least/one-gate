@@ -618,10 +618,36 @@ func theRangesHaveBegunOnceOneEndedWithACount(lines: [String], hasBegun: Bool) t
     try git(["update-ref", "refs/remotes/origin/main", tip], in: folder)
     try write([".git/objects/info/alternates": "\(folder)/../gone\n"], in: folder)
     #expect(try PlanToReview("HEAD", in: folder, of: "app").commit == tip)
-    let refused = #expect(throws: NoPlanToReview.self) {
-      try PlanToReview("nowhere", in: folder, of: "app")
+  }
+}
+
+/// A git that warns of the clone where it is asked for a name of nothing, and ends with 1, does not say which of the two it
+/// is: the name is not said to be none, and git's words are told with what to look at. Not every git warns there, so this
+/// one is of the test. In a process of its own, as the folders in which a program is found (PATH) are the whole process's.
+@Test func aNameOfNothingIsNotSaidToBeNoneWhereGitWarnsBesideIt() async {
+  await #expect(processExitsWith: .success) {
+    try inRepository(["README.md": "a\n"]) { folder in
+      let programs = "\(folder)/../programs"
+      let error = "error: unable to normalize alternate object path: /gone"
+      let git = """
+        #!/bin/sh
+        case "$*" in *" nowhere^{commit}") echo "\(error)" >&2; exit 1 ;; esac
+        exec /usr/bin/git "$@"
+
+        """
+      try write(["git": git], in: programs)
+      try makeExecutable("\(programs)/git")
+      let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+      try #require(unsafe setenv("PATH", "\(programs):\(path)", 1) == 0)
+      let refused = #expect(throws: Refused.self) {
+        try commitNamed("nowhere", whichTells: "whether nowhere is a commit", in: folder)
+      }
+      let said = refused?.description ?? ""
+      try #require(
+        said
+          == "whether nowhere is a commit is not known in \(folder), as git rev-parse ended with "
+          + "\(End.exited(1).whatHappened): \(error)\n\(mendOfWhatNoOriginPromised)", "\(said)")
     }
-    #expect(refused?.description.hasPrefix("there is no commit nowhere in ") == true)
   }
 }
 
@@ -647,6 +673,10 @@ func aCommitThatMayBeThereIsNotSaidToBeNone(state: String) throws {
       #expect(try commitNamed("nowhere", whichTells: "it", in: folder) == nil)
       #expect(
         try commitNamed(String(repeating: "f", count: 40), whichTells: "it", in: folder) == nil)
+      let refused = #expect(throws: NoPlanToReview.self) {
+        try PlanToReview("nowhere", in: folder, of: "app")
+      }
+      #expect(refused?.description.hasPrefix("there is no commit nowhere in ") == true)
       return
     default: break
     }
