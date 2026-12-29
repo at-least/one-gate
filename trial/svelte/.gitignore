@@ -1,0 +1,8 @@
+node_modules
+work
+results
+dist
+.shadow
+large
+largeR
+__pycache__

@@ -1,0 +1,7 @@
+{
+  "root": true,
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "css": { "parser": { "tailwindDirectives": true } },
+  "html": { "formatter": { "enabled": true, "indentScriptAndStyle": true }, "experimentalFullSupportEnabled": true },
+  "linter": { "enabled": false }
+}
