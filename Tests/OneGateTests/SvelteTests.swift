@@ -582,6 +582,114 @@ private let declarationOfEveryComponent = "declare module '*.svelte'"
   }
 }
 
+/// tsc takes the contentMappers of one that is extended, but where the tsconfig.json has its own.
+@Test func theContentMappersOfATsconfigThatIsExtendedAreAskedToo() throws {
+  let other = #""contentMappers": [{ "package": "./mapper" }]"#
+  func extending(_ more: String = "") -> String { "{ \"extends\": \"./base.json\"\(more) }\n" }
+  #expect(try refusal(with: ["base.json": tsconfig(), "tsconfig.json": extending()]) == nil)
+  #expect(
+    try refusal(with: [
+      "base.json": tsconfig(other), "tsconfig.json": extending(", \(mapper)"),
+    ]) == nil)
+  let refused = try #require(
+    try refusal(with: ["base.json": tsconfig(other), "tsconfig.json": extending()]))
+  #expect(
+    refused.contains(
+      "base.json: contentMappers names ./mapper, and tsconfig.json extends it, and tsc runs"),
+    "\(refused)")
+  #expect(refused.contains("\n  \(contentMappersOfComponents)"), "\(refused)")
+}
+
+/// The components beside it would else pass, though no program holds them.
+@Test func anIncludeThatFindsNoFileIsRefusedAndNotTakenForNone() throws {
+  let written = tsconfig(include: #""src/**/*.ts""#)
+  for files in [
+    ["tsconfig.json": written],
+    ["base.json": written, "tsconfig.json": "{ \"extends\": \"./base\" }\n"],
+  ] {
+    let refused = try #require(try refusal(with: files))
+    #expect(
+      refused.hasPrefix(#"tsconfig.json: no file is found by its include, ["src/**/*.ts"]"#),
+      "\(refused)")
+    #expect(!refused.contains("one-gate-"), "a path of the run's folder\n\(refused)")
+  }
+}
+
+/// tsc takes `${configDir}` for the folder of the tsconfig.json it is given, which is one of OneGate's.
+@Test func whatATsconfigWritesByItsOwnFolderIsFound() throws {
+  let base = try edited(
+    tsconfig(include: #""${configDir}/src", "more""#), #""target""#,
+    #""paths": { "$lib/*": ["${configDir}/src/lib/*", "./more/*"] }, "target""#)
+  var files = [".gitignore": "node_modules/\n", "shared/base.json": base]
+  for (name, text) in repositoryOfSvelte where name != ".gitignore" { files["web/\(name)"] = text }
+  files.merge([
+    "web/tsconfig.json": "{ \"extends\": \"../shared/base.json\" }\n",
+    "web/src/lib/a.ts": "export const a: number = 1;\n",
+    "shared/more/b.ts": "export const b: number = 1;\n",
+    "web/src/both.ts": """
+    import { a } from "$lib/a.ts";
+    import { b } from "$lib/b.ts";
+
+    export const both: string = a + b;
+
+    """,
+  ]) { $1 }
+  let refused = try #require(try refusal(of: files))
+  #expect(
+    refused == """
+      web/src/both.ts(4,14): error TS2322: Type 'number' is not assignable to type 'string'.
+      tsc and svelte-check report the above: mend the code
+      """)
+}
+
+@Test func whatATsconfigExtendsIsFoundByItsPathAndByItsPackage() throws {
+  try inFolder { folder in
+    let root = try whereItStands(folder)
+    func writing(_ name: String, _ more: String = "") -> String {
+      "{ // of \(name)\n \"include\": [\"\(name)\"],\(more) }"
+    }
+    try OneGateFixtures.write(
+      [
+        "base.json": writing("path"), "web/list.json": writing("list"),
+        "node_modules/whole/tsconfig.json": writing("whole"),
+        "node_modules/@a/part/strict.json": writing("part"),
+      ], in: root)
+    for (extends, include) in [
+      (#""../base.json""#, "path"), (#""../base""#, "path"), (#"["../base", "./list"]"#, "list"),
+      (#""\#(root)/base""#, "path"), (#""whole""#, "whole"), (#""@a/part/strict""#, "part"),
+      (#""@a/part/strict.json""#, "part"),
+      (#"["../base", "./tsconfig.json", "not-there"]"#, "path"),
+    ] {
+      try OneGateFixtures.write(["web/tsconfig.json": "{ \"extends\": \(extends) }"], in: root)
+      let read = try WrittenConfiguration("web/tsconfig.json", root: root)
+      #expect(read.last("include")?.value as? [String] == [include], "\(extends)")
+    }
+  }
+}
+
+/// Of one that a program generates, or that is frozen, no fault is told, but what a script beside it takes of it is.
+@Test func aTsconfigOfComponentsThatNobodyWritesByHandIsReadWithItsMapper() throws {
+  let main = """
+    import type { ComponentProps } from "svelte";
+    import type Row from "./Row.svelte";
+
+    export const label: ComponentProps<typeof Row>["label"] = 1;
+
+    """
+  let files = repositoryOfSvelte.merging(["src/main.ts": main]) { $1 }
+  let frozen = try #require(
+    try refusal(of: files, frozen: ["src/List.svelte", "src/Row.svelte"]))
+  let ignored = try #require(
+    try refusal(of: files.merging([".gitignore": "node_modules/\n*.svelte\n"]) { $1 }))
+  for refused in [frozen, ignored] {
+    #expect(
+      refused == """
+        src/main.ts(4,14): error TS2322: Type 'number' is not assignable to type 'string'.
+        tsc and svelte-check report the above: mend the code
+        """)
+  }
+}
+
 /// Each would write a file as it runs. Nothing of a repository runs but the svelte its lock names, though both tools read
 /// the components, whose faults they tell.
 @Test func noConfigurationNorMapperNorCompilerOfTheRepositoryIsRun() throws {

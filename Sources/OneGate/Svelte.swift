@@ -30,13 +30,15 @@ struct ProjectOfComponents {
   let tools: String
   /// Whether a node_modules at or above the tsconfig.json has `svelte`.
   let hasSvelte: Bool
-  /// What the repository's tsconfig.json writes itself: neither is had from one that is extended as it stands there.
+  /// The packages of the contentMappers that tsc has of the repository's tsconfig.json, one it extends asked too, nil
+  /// where none is written.
   let mappers: [String]?
+  /// What the repository's tsconfig.json writes itself, as tsc takes them from none that is extended.
   let hasReferences: Bool
 }
 
-/// Gives `work` each tsconfig.json as tsc reads it: by itself where the repository has no component. Where it has one, tsc
-/// reads a tsconfig.json of OneGate's that extends it, in a folder of this run's own, as what reads a component is looked
+/// Gives `work` each tsconfig.json as tsc reads it: by itself where the repository has no component written by hand and no
+/// tsconfig.json with contentMappers, which one of generated components alone has too. Where it has one, tsc reads a tsconfig.json of OneGate's that extends it, in a folder of this run's own, as what reads a component is looked
 /// for from the folder of the tsconfig.json: the content mapper and TypeScript are found there as OneGate's, `svelte` and
 /// every other package as the repository's, and in place of its vite.config.ts and svelte.config.js, which would be run,
 /// a configuration that sets nothing. So of a repository's packages `svelte` alone runs, with those it needs itself.
@@ -44,7 +46,12 @@ func withProjectsOfTsc(
   _ projects: [String], components: [String], repository: String,
   _ work: ([ProjectOfTsc]) throws -> Void
 ) throws {
-  if components.isEmpty {
+  let root = try whereItStands(repository)
+  // one that cannot be read is tsc's to tell where nothing else is asked of it
+  let hasMappers = projects.contains { project in
+    (try? WrittenConfiguration(project, root: root))?.last("contentMappers") != nil
+  }
+  if components.isEmpty, !hasMappers {
     try work(
       projects.map {
         ProjectOfTsc(
@@ -53,13 +60,12 @@ func withProjectsOfTsc(
     return
   }
   let written = try projects.map { project in
-    let written = try WrittenConfiguration(project, repository: repository)
-    try refuseAnotherContentMapper(written.mappers, in: project)
-    return (project: project, itself: written)
+    let written = try WrittenConfiguration(project, root: root)
+    return (
+      project: project, itself: written, mappers: try mappers(of: written, in: project, root: root)
+    )
   }
   let tools = try svelteCheckFetched()
-  // every link followed, macOS's /private too, as tsc tells a file by its path from the folder it runs in
-  let root = try whereItStands(repository)
   // the mapper looks for svelte from the tsconfig.json, and svelte-check from each component that a program holds
   let looking =
     try projects + components + files(under: ["."], endingIn: ".svelte", repository: root)
@@ -74,20 +80,22 @@ func withProjectsOfTsc(
     try work(
       written.enumerated().map { number, written in
         try projectOfComponents(
-          written.project, writing: written.itself, in: "\(scratch)/\(number)",
+          written.project, writing: written.itself, mappers: written.mappers,
+          in: "\(scratch)/\(number)",
           svelteConfiguration: svelteConfiguration,
           tools: tools, root: root)
       })
   }
 }
 
-/// The path of a folder with every link followed.
+/// The path of a folder with every link followed, macOS's /private too, as tsc tells a file by its path from the folder it
+/// runs in.
 func whereItStands(_ folder: String) throws -> String {
   try answer(["pwd", "-P"], in: folder).trimmingCharacters(in: .newlines)
 }
 
 private func projectOfComponents(
-  _ project: String, writing itself: WrittenConfiguration, in folder: String,
+  _ project: String, writing itself: WrittenConfiguration, mappers: [String]?, in folder: String,
   svelteConfiguration: String, tools: String, root: String
 ) throws -> ProjectOfTsc {
   let ofProject = folderHolding(project)
@@ -110,9 +118,10 @@ private func projectOfComponents(
   let hasSvelte = FileManager.default.fileExists(atPath: "\(svelte)/package.json")
   if hasSvelte { try link(svelte, as: "svelte", in: svelteAlone) }
   let configuration = "\(folder)/tsconfig.json"
-  var written: [String: Any] = [
-    "extends": "\(root)/\(project)", "contentMappers": [["package": contentMapper]],
-  ]
+  let folderOfProject = ofProject.isEmpty ? root : "\(root)/\(ofProject)"
+  var written = itself.whatNamesItsFolder(folderOfProject)
+  written["extends"] = "\(root)/\(project)"
+  written["contentMappers"] = [["package": contentMapper]]
   func write() throws {
     try JSONSerialization.data(withJSONObject: written).write(
       to: URL(fileURLWithPath: configuration))
@@ -120,9 +129,16 @@ private func projectOfComponents(
   try write()
   let (end, shown, _) = try attempt(
     [try PinnedTool.tsc.fetched(), "--project", configuration, "--showConfig"], in: root)
-  // one that writes neither files nor include takes what is below its own folder, which here is not the repository's
   if end != .exited(0), shown.contains("error TS18003:") {
-    written["include"] = ["\(ofProject.isEmpty ? root : "\(root)/\(ofProject)")/**/*"]
+    if let (names, file) = itself.last("include") ?? itself.last("files") {
+      let writer = pathInTheRepository(file, root: root)
+      throw Refused(
+        "\(project): no file is found by its include, \(names)\(writer == project ? "" : " in \(writer)"), so its program "
+          + "holds none: have it name a folder that holds one (\"src\" and not \"src/**/*.ts\", which takes no component)"
+      )
+    }
+    // one that writes neither takes what is below its own folder, which here is not the repository's
+    written["include"] = ["\(folderOfProject)/**/*"]
     try write()
   }
   return ProjectOfTsc(
@@ -138,7 +154,7 @@ private func projectOfComponents(
     ]),
     ofComponents: ProjectOfComponents(
       configuration: configuration, svelteConfiguration: svelteConfiguration, tools: tools,
-      hasSvelte: hasSvelte, mappers: itself.mappers, hasReferences: itself.hasReferences))
+      hasSvelte: hasSvelte, mappers: mappers, hasReferences: itself.hasReferences))
 }
 
 private let svelteTypes = "node_modules/svelte/types/index.d.ts"
@@ -220,42 +236,25 @@ private func link(_ package: String, as name: String, in packages: String) throw
   try FileManager.default.createSymbolicLink(atPath: place, withDestinationPath: package)
 }
 
-/// What a tsconfig.json writes itself of what no other one is asked for.
-private struct WrittenConfiguration {
-  /// The packages of its contentMappers, nil where it writes none.
-  let mappers: [String]?
-  let hasReferences: Bool
-
-  init(_ project: String, repository: String) throws {
-    struct Written: Decodable {
-      struct Mapper: Decodable { let package: String }
-      struct Reference: Decodable {}
-      let contentMappers: [Mapper]?
-      let references: [Reference]?
-    }
-    let decoder = JSONDecoder()
-    // tsc takes comments and a comma after the last of a list
-    decoder.allowsJSON5 = true
-    do {
-      let written = try decoder.decode(
-        Written.self, from: try bytes(ofFile: "\(repository)/\(project)"))
-      mappers = written.contentMappers?.map(\.package)
-      hasReferences = written.references != nil
-    } catch let error as DecodingError {
-      throw Refused(
-        "\(project): its contentMappers and references cannot be read (\(error)): mend it, the first of them written "
-          + "as\n  \(contentMappersOfComponents)")
-    }
-  }
-}
-
-/// A mapper is a program that tsc runs, so none but OneGate's own is taken.
-private func refuseAnotherContentMapper(_ written: [String]?, in project: String) throws {
-  guard let written, written != [contentMapper] else { return }
+/// The packages of the contentMappers that tsc has of a tsconfig.json, nil where none is written. A mapper is a program that
+/// tsc runs, so another than OneGate's own is refused.
+private func mappers(
+  of written: WrittenConfiguration, in project: String, root: String
+) throws -> [String]? {
+  guard let (value, file) = written.last("contentMappers") else { return nil }
+  let named = (value as? [[String: Any]])?.map { $0["package"] as? String ?? "one of no name" }
+  if named == [contentMapper] { return named }
+  let what = named.map { $0.isEmpty ? "no package" : $0.joined(separator: ", ") } ?? "no list"
+  let writer = pathInTheRepository(file, root: root)
   throw Refused(
-    "\(project): contentMappers names \(written.isEmpty ? "no package" : written.joined(separator: ", ")), and tsc runs what "
+    "\(writer): contentMappers names \(what)\(writer == project ? "" : ", and \(project) extends it"), and tsc runs what "
       + "it names: the one the gate takes is that of Svelte's components, which it runs at its own version:\n"
       + "  \(contentMappersOfComponents)")
+}
+
+/// A path as it stands in the repository, or as it is where it is of no file there.
+func pathInTheRepository(_ path: String, root: String) -> String {
+  path.hasPrefix("\(root)/") ? String(path.dropFirst(root.count + 1)) : path
 }
 
 /// Refuses a tsconfig.json whose program holds a component, as `listed`, its files, tells, and that does not say so to tsc
@@ -267,8 +266,7 @@ func refuseAProjectThatCannotReadItsComponents(
     let component = listed.first(where: { $0.hasSuffix(".svelte") })
   else { return }
   let root = try whereItStands(repository)
-  let held =
-    component.hasPrefix("\(root)/") ? String(component.dropFirst(root.count + 1)) : component
+  let held = pathInTheRepository(component, root: root)
   if ofComponents.mappers == nil {
     throw Refused(
       "\(project.name): its program holds the component \(held), and without contentMappers tsc and an editor find no "

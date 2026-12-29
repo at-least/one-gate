@@ -363,7 +363,7 @@ private func refuseWhatTscReports(
   repository given: String, frozen: Set<String>
 ) throws {
   // tsc and svelte-check both name a file by its path from here, and through a link each by another
-  let repository = components.isEmpty ? given : try whereItStands(given)
+  let repository = try whereItStands(given)
   let projects = try filesWrittenByHand(
     endingIn: ["tsconfig.json"], repository: repository, frozen: frozen
   )
@@ -495,7 +495,8 @@ private func refuseWhatTscReports(
     }.map(\.told)
   }
   if !reported.isEmpty {
-    let reporting = components.isEmpty ? "tsc reports" : "tsc and svelte-check report"
+    let reporting =
+      projects.contains { $0.ofComponents != nil } ? "tsc and svelte-check report" : "tsc reports"
     throw Refused("\(reported.joined(separator: "\n"))\n\(reporting) the above: mend the code")
   }
   let unreadImporting = importing.filter { !read.contains(resolved("\(repository)/\($0)")) }

@@ -1166,6 +1166,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }]
   ```
 
+  One that the `tsconfig.json` extends may write it, as tsc goes by the last that does. Where `files` and `include` find
+  no file, the `tsconfig.json` is refused, as its program holds none.
+
   While the compiler cannot read a component, tsc tells no fault of type in any other. A misspelt prop that may be left
   out is taken in a `.ts` file (`mount(Row, { props })`), as tsc and svelte-check report none there.
 
@@ -1173,16 +1176,17 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   lock names, with the packages that needs itself, as npm's registry gave them: OneGate installs both tools, the content
   mapper and their TypeScript from its own lock with no script run, and has them read a `tsconfig.json` of its own that
   extends the repository's, in a folder of the run. So where a repository has a component these are refused:
-  `contentMappers` naming another package; a `node_modules` that git holds or would add; a `package-lock.json` in which
-  `svelte`, or a package it needs, is a link, has another name, is not from `https://registry.npmjs.org/` or has no
-  `sha512`, or whose `node_modules` npm made of another one; and a `.npmrc` that says where packages come from or whom
-  npm trusts (`keysOfNpmsSources` in Sources/OneGate/SvelteOfTheRegistry.swift). A `node_modules` that npm made and git
-  ignores is taken as npm wrote it: its files are not hashed, so a change made there by hand is not seen. A
-  `svelte.config.*` and a `vite.config.*` are neither run nor read: what one sets (a preprocessor, an option of the
-  compiler) does not count here, nor does a variable of the environment that begins with `SVELTE_`. svelte's own
-  types declare every `*.svelte`, there or not, as a component of no known props: before both tools run, OneGate blanks
-  that declaration in `node_modules/svelte/types/index.d.ts`, its lines kept, and says so, and an import of a component
-  that is not there is refused.
+  `contentMappers` naming another package, in a `tsconfig.json` or one it extends; a `node_modules` that git holds or
+  would add; a `package-lock.json` in which `svelte`, or a package it needs, is a link, has another name, is not from
+  `https://registry.npmjs.org/` or has no `sha512`, or whose `node_modules` npm made of another one; and a `.npmrc`
+  that says where packages come from or whom npm trusts (`keysOfNpmsSources` in
+  Sources/OneGate/SvelteOfTheRegistry.swift). A `node_modules` that npm made and git ignores is taken as npm wrote it:
+  its files are not hashed, so a change made there by hand is not seen. A `svelte.config.*` and a `vite.config.*` are
+  neither run nor read: what one sets (a preprocessor, an option of the compiler) does not count here, nor does a
+  variable of the environment that begins with `SVELTE_`. svelte's own types declare every `*.svelte`, there or not,
+  as a component of no known props: before both tools run, OneGate blanks that declaration in
+  `node_modules/svelte/types/index.d.ts`, its lines kept, and says so, and an import of a component that is not there
+  is refused.
 
   Not held yet: what oxlint finds in a component's script and markup (a promise not awaited, an `as`), a list with no key,
   `{@html}`, a script that is no TypeScript, a `svelte-ignore` comment, a component's layout, and the compiler's warnings
