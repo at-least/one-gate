@@ -1179,8 +1179,10 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   npm trusts (`keysOfNpmsSources` in Sources/OneGate/SvelteOfTheRegistry.swift). A `node_modules` that npm made and git
   ignores is taken as npm wrote it: its files are not hashed, so a change made there by hand is not seen. A
   `svelte.config.*` and a `vite.config.*` are neither run nor read: what one sets (a preprocessor, an option of the
-  compiler) does not count here, nor does a variable of the environment that begins with `SVELTE_`. svelte-check takes
-  the declaration `*.svelte`, a component of no known props, out of the types in `node_modules/svelte`.
+  compiler) does not count here, nor does a variable of the environment that begins with `SVELTE_`. svelte's own
+  types declare every `*.svelte`, there or not, as a component of no known props: before both tools run, OneGate blanks
+  that declaration in `node_modules/svelte/types/index.d.ts`, its lines kept, and says so, and an import of a component
+  that is not there is refused.
 
   Not held yet: what oxlint finds in a component's script and markup (a promise not awaited, an `as`), a list with no key,
   `{@html}`, a script that is no TypeScript, a `svelte-ignore` comment, a component's layout, and the compiler's warnings

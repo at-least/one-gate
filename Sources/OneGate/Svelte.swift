@@ -63,7 +63,9 @@ func withProjectsOfTsc(
   // the mapper looks for svelte from the tsconfig.json, and svelte-check from each component that a program holds
   let looking =
     try projects + components + files(under: ["."], endingIn: ".svelte", repository: root)
-  try refuseASvelteOfAnotherThanTheRegistry(lookedForFrom: looking.map(folderHolding), root: root)
+  let folders = looking.map(folderHolding)
+  try refuseASvelteOfAnotherThanTheRegistry(lookedForFrom: folders, root: root)
+  try takeOutTheDeclarationOfEveryComponent(ofEachSvelteAbove: folders, root: root)
   try inFolder { folder in
     let scratch = try whereItStands(folder)
     // the one of a folder above a tsconfig.json is read in place of every other
@@ -79,7 +81,8 @@ func withProjectsOfTsc(
   }
 }
 
-private func whereItStands(_ folder: String) throws -> String {
+/// The path of a folder with every link followed.
+func whereItStands(_ folder: String) throws -> String {
   try answer(["pwd", "-P"], in: folder).trimmingCharacters(in: .newlines)
 }
 
@@ -126,6 +129,8 @@ private func projectOfComponents(
     name: project, words: ["--project", configuration, "--runExternalCode"],
     environment: environmentOfComponents([
       "NODE_PATH": svelteAlone,
+      // tsc takes the folder it runs in from this one, which may be a link's
+      "PWD": root,
       "SVELTE_CONTENT_MAPPER_TYPESCRIPT": "\(tools)/typescript",
       "SVELTE_TS_CONTENT_MAPPER_CONFIG": svelteConfiguration,
       // as svelte-check has it: a component that cannot be read is an error, and not read in part
@@ -134,6 +139,53 @@ private func projectOfComponents(
     ofComponents: ProjectOfComponents(
       configuration: configuration, svelteConfiguration: svelteConfiguration, tools: tools,
       hasSvelte: hasSvelte, mappers: itself.mappers, hasReferences: itself.hasReferences))
+}
+
+private let svelteTypes = "node_modules/svelte/types/index.d.ts"
+
+/// svelte's own types declare every `*.svelte`, there or not, as a component of no known props. svelte-check blanks that
+/// declaration in node_modules as it runs, its lines kept; tsc runs before it, and would find an import of a component
+/// that is not there right at the first run and wrong at the next. So it is blanked before both, in the same way.
+private func takeOutTheDeclarationOfEveryComponent(
+  ofEachSvelteAbove folders: [String], root: String
+) throws {
+  let above = folders.reduce(into: Set([""])) { above, folder in
+    var folder = folder
+    while !folder.isEmpty, above.insert(folder).inserted { folder = folderHolding(folder) }
+  }
+  for folder in above.sorted() {
+    let file = folder.isEmpty ? svelteTypes : "\(folder)/\(svelteTypes)"
+    let place = "\(root)/\(file)"
+    guard let text = try textIfThere(ofFile: place) else { continue }
+    let blanked = text.replacing(/declare module (['"])\*\.svelte\1 \{[\s\S]*?\n\}/) { found in
+      String(found.output.0.map { $0.isNewline ? $0 : " " })
+    }
+    if blanked.contains(/declare\s+module\s*['"]\*\.svelte['"]/) {
+      throw Refused(
+        "\(file) declares every *.svelte, there or not, in other words than those one-gate takes out, so an import of a "
+          + "component that is not there would pass: run npm ci, and where it is npm's own file, take the svelte of "
+          + "another version")
+    }
+    if blanked == text { continue }
+    let new = "\(folderHolding(place))/\(beginningOfANewFile)\(UUID().uuidString)"
+    do {
+      let mode = try attributesIfThere(at: place)?[.posixPermissions]
+      try makeFile(new, holding: Data(blanked.utf8))
+      try FileManager.default.setAttributes(
+        mode.map { [.posixPermissions: $0] } ?? [:], ofItemAtPath: new)
+      if unsafe rename(new, place) != 0 { throw Refused(systemsWords()) }
+    } catch {
+      // one that was never made is not there to remove
+      try? FileManager.default.removeItem(atPath: new)
+      throw Refused(
+        "\(file) cannot be written: \(systemsWords(of: error)): it declares every *.svelte, there or not, and one-gate "
+          + "takes that out, as svelte-check does: let this user write in its folder")
+    }
+    say(
+      .passed(
+        "gate: took the declaration of every *.svelte out of \(file), as svelte-check does, so that an import of a "
+          + "component that is not there is refused"))
+  }
 }
 
 /// This process's own with `ours`, and no other variable of Svelte's tools: one names a folder that the mapper reads what

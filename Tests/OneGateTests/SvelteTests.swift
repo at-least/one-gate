@@ -94,10 +94,12 @@ let repositoryOfSvelte = [
   "src/List.svelte": list,
 ]
 
-private func refusal(of files: [String: String]) throws -> String? {
+private func refusal(of files: [String: String], frozen: [String] = []) throws -> String? {
   try inRepository(files) { folder in
     do {
-      try refuseWhatIsNotTheStandard(repository: folder)
+      let sums = try frozen.map { ($0, try sha256(of: "\(folder)/\($0)")) }
+      try refuseWhatIsNotTheStandard(
+        repository: folder, frozen: Dictionary(uniqueKeysWithValues: sums))
       return nil
     } catch let refused as Refused {
       return refused.description
@@ -105,8 +107,8 @@ private func refusal(of files: [String: String]) throws -> String? {
   }
 }
 
-private func refusal(with changed: [String: String]) throws -> String? {
-  try refusal(of: repositoryOfSvelte.merging(changed) { $1 })
+private func refusal(with changed: [String: String], frozen: [String] = []) throws -> String? {
+  try refusal(of: repositoryOfSvelte.merging(changed) { $1 }, frozen: frozen)
 }
 
 /// `text` with one edit of it, which has to be of something it holds once.
@@ -241,6 +243,277 @@ private func edited(_ text: String, _ old: String, _ new: String) throws -> Stri
     ]))
   #expect(refused.contains("src/main.ts"), "\(refused)")
   #expect(refused.contains("Cannot find module './Rwo.svelte'"), "\(refused)")
+}
+
+/// A one-gate.json, for a run of the program itself.
+private func description(_ more: String = "") -> String {
+  """
+  {
+    "systems": ["linux", "macOS"],\(more)
+    "parts": [
+      { "part": "a", "steps": [{ "step": "b", "run": ["true"], "reads": ["package.json"], "fix": "mend it" }] }
+    ]
+  }
+
+  """
+}
+
+private let declarationOfEveryComponent = "declare module '*.svelte'"
+
+/// The first program holds no component, so svelte-check, which takes svelte's declaration of every one out of
+/// node_modules, runs after tsc has read it.
+@Test func anImportOfAComponentThatIsNotThereIsRefusedAtTheFirstRun() throws {
+  var files = repositoryOfSvelte.filter { !$0.key.hasPrefix("src/") }
+  files["tsconfig.json"] = nil
+  files["one-gate.json"] = description()
+  for (folder, name, text) in [
+    ("a", "a.ts", "import \"./DoesNotExist.svelte\";\n"), ("b", "Row.svelte", row),
+  ] {
+    files["\(folder)/tsconfig.json"] = tsconfig(include: "\"\(name)\"")
+    files["\(folder)/\(name)"] = text
+  }
+  try inRepository(files) { folder in
+    let runs = try (1...2).map { _ in try oneGate("standard", in: folder) }
+    for run in runs {
+      #expect(run.end != .exited(0), "\(run.log)")
+      #expect(run.log.contains("a/a.ts(1,8): error TS2882: "), "\(run.log)")
+    }
+    let said = "took the declaration of every *.svelte out of node_modules/svelte/types/index.d.ts"
+    #expect(runs.map { $0.log.contains(said) } == [true, false], "\(runs.map(\.log))")
+  }
+}
+
+@Test func aDeclarationOfEveryComponentThatCannotBeTakenOutIsRefusedWithItsFile() throws {
+  try inRepository(repositoryOfSvelte) { folder in
+    try refuseWhatIsNotTheStandard(repository: folder)
+    let types = "node_modules/svelte/types/index.d.ts"
+    let blanked = try bytes(ofFile: "\(folder)/\(types)")
+    #expect(blanked.range(of: Data(declarationOfEveryComponent.utf8)) == nil)
+    func refusal() -> String {
+      let refused = #expect(throws: Refused.self) {
+        try refuseWhatIsNotTheStandard(repository: folder)
+      }
+      return refused?.description ?? ""
+    }
+    // as svelte's own, but on one line
+    try OneGateFixtures.write([types: "\(declarationOfEveryComponent) {}\n"], in: folder)
+    let otherwise = refusal()
+    #expect(otherwise.contains("\(types) declares every *.svelte"), "\(otherwise)")
+    try OneGateFixtures.write([types: "\(declarationOfEveryComponent) {\n}\n"], in: folder)
+    let holding = "\(folder)/node_modules/svelte/types"
+    let held = try names(inFolder: holding)
+    let files = FileManager.default
+    try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: holding)
+    defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: holding) }
+    let closed = refusal()
+    #expect(closed.contains("\(types) cannot be written: Permission denied"), "\(closed)")
+    #expect(try Set(names(inFolder: holding)) == Set(held))
+  }
+}
+
+/// svelte-check tells none of what tsc finds there.
+@Test func aFaultOfAComponentThatSvelteCheckLeavesOutIsToldAsTscHasIt() throws {
+  let refused = try #require(
+    try refusal(with: [
+      "src/Coffee.svelte": """
+      <script lang="coffee">
+        let a: number = 1;
+      </script>
+
+      <p>{a}</p>
+
+      """
+    ]))
+  #expect(
+    refused.hasPrefix(
+      "src/Coffee.svelte(2,10): error TS8010: Type annotations can only be used in TypeScript files.\n"
+    ), "\(refused)")
+}
+
+/// What svelte2tsx writes of each of these is no fault to tsc, so none of its findings is left out.
+@Test func whatSvelte5HasForAComponentPasses() throws {
+  let said = try refusal(with: [
+    "src/Many.svelte": """
+    <script module lang="ts">
+      export const shared = $state({ open: false });
+      export function toggle(): void {
+        shared.open = !shared.open;
+      }
+    </script>
+
+    <script lang="ts" generics="T extends string">
+      import type { Snippet } from "svelte";
+      import { flip } from "svelte/animate";
+      import type { Attachment } from "svelte/attachments";
+      import type { HTMLAttributes } from "svelte/elements";
+      import { writable } from "svelte/store";
+      import { fade } from "svelte/transition";
+      import Row from "./Row.svelte";
+
+      interface Props extends HTMLAttributes<HTMLDivElement> {
+        items: readonly T[];
+        value?: T | undefined;
+        line: Snippet<[T]>;
+      }
+
+      let { items, value = $bindable(), line, ...rest }: Props = $props();
+      const id = $props.id();
+      const count = writable(0);
+      let element = $state<HTMLDivElement>();
+      let checked = $state(false);
+      let width = $state(0);
+      let tag = $state("p");
+      const Chosen = $derived(checked ? Row : undefined);
+      const total = $derived.by(() => items.length + width);
+      const watch: Attachment = (attached) => {
+        attached.setAttribute("data-seen", "");
+      };
+
+      $effect(() => {
+        element?.focus();
+        $count = total;
+      });
+
+      function first(): void {
+        value = items[0];
+      }
+    </script>
+
+    <svelte:options runes={true} />
+    <svelte:window onresize={first} />
+    <svelte:document onvisibilitychange={toggle} />
+    <svelte:head><title>{$count}</title></svelte:head>
+
+    {#snippet bold(text: string)}
+      <b>{text}</b>
+    {/snippet}
+
+    <svelte:boundary>
+      <div
+        bind:this={element}
+        bind:clientWidth={width}
+        {@attach watch}
+        style:color="red"
+        class={["a", { b: checked }]}
+        {...rest}
+      >
+        <input type="checkbox" bind:checked {id} aria-label="Shown" />
+        <input bind:value={() => tag, (next) => (tag = next)} aria-label="Tag" />
+        {#each items as item (item)}
+          <i animate:flip transition:fade={{ duration: 3 }}>{@render bold(item)}{@render line(item)}</i>
+        {:else}
+          <p>None</p>
+        {/each}
+        <svelte:element this={tag}>x</svelte:element>
+        {#if Chosen}
+          <Chosen title="a" position={1} onsave={toggle} />
+        {/if}
+        {#await Promise.resolve(1) then one}{one}{:catch error}{String(error)}{/await}
+        {#key value}<button type="button" onclick={first}>First</button>{/key}
+      </div>
+      {#snippet failed(error, reset)}
+        <button type="button" onclick={reset}>{String(error)}</button>
+      {/snippet}
+    </svelte:boundary>
+
+    """,
+    "src/Plain.svelte": """
+    <script>
+      let { name, onsave } = $props();
+      let draft = $state("");
+      function save(event) {
+        onsave(draft, event);
+      }
+    </script>
+
+    <label>{name} <input bind:value={draft} /></label>
+    <button type="button" onclick={save}>Save</button>
+
+    """,
+  ])
+  #expect(said == nil, "\(said ?? "")")
+}
+
+/// A folder is npm's by its whole name, and a path may hold a parenthesis, as one of SvelteKit's groups does.
+@Test func aFindingIsOfTheFileThatItsWholePathNames() throws {
+  let faulty = try edited(row, "onsave(draft);", "onsave(1);")
+  let wrong = "export const a: number = \"a\";\n"
+  let refused = try #require(
+    try refusal(
+      with: [
+        "src/fake_node_modules/App.svelte": faulty, "src/fake_node_modules/a.ts": wrong,
+        "src/(app)/Row.svelte": faulty, "src/(app)/a.ts": wrong,
+        "src/(app)/Old.svelte": faulty, "src/(app)/old.ts": wrong,
+      ], frozen: ["src/(app)/Old.svelte", "src/(app)/old.ts"]))
+  for told in [
+    "src/fake_node_modules/App.svelte:15: ", "src/fake_node_modules/a.ts(1,14): ",
+    "src/(app)/Row.svelte:15: ", "src/(app)/a.ts(1,14): ",
+  ] {
+    #expect(refused.contains("\(told)"), "\(refused)")
+  }
+  #expect(refused.split(separator: "\n").count == 5, "each once, and what to do\n\(refused)")
+}
+
+@Test func whatTscPrintsIsReadIntoTheFileOfEachFinding() {
+  let read = findingsOfTsc(printed: [
+    "src/(app)/a.ts(4,14): error TS2322: Type '(1,2): ' is wrong.", "  and why",
+    "src/A.svelte(1,2): error svelte: Says why", "https://svelte.dev/e/a_rule",
+    "error TS2688: Cannot find 'a'.", "  and why",
+  ])
+  #expect(read.map(\.file) == ["src/(app)/a.ts", "src/A.svelte", nil])
+  #expect(read.map { $0.told.split(separator: "\n").count } == [2, 2, 2])
+}
+
+/// svelte-check counts the tsconfig.json that it tells such a fault of among the files.
+@Test func aFaultThatIsOfNoFileOfTheProgramIsToldOnceAtTheTsconfig() throws {
+  let refused = try #require(
+    try refusal(with: [
+      "tsconfig.json": try edited(tsconfig(), #"["svelte"]"#, #"["svelte", "not-there"]"#)
+    ]))
+  #expect(
+    refused.hasPrefix(
+      "tsconfig.json: error TS2688: Cannot find type definition file for 'not-there'.\n"),
+    "\(refused)")
+  #expect(refused.ranges(of: "TS2688").count == 1, "\(refused)")
+  #expect(refused.contains("\ntsconfig.json: svelte-check did not run, "), "\(refused)")
+  #expect(!refused.contains("one-gate-"), "a path of the run's folder\n\(refused)")
+}
+
+/// As macOS's temporary folder is one. tsc takes the folder it runs in from PWD where that names it, the link's too.
+@Test func aRepositoryReachedThroughALinkIsToldAsByItsOwnPath() throws {
+  let faulty = try edited(row, "onsave(draft);", "onsave(1);")
+  let changed = [
+    "tsconfig.json": try edited(tsconfig(), "\"target\"", "\"allowJs\": true, \"target\""),
+    "src/Row.svelte": faulty, "src/Old.svelte": faulty,
+    "src/a.ts": "export const a: number = \"a\";\n",
+    "src/old.ts": "export const old: number = \"a\";\n",
+  ]
+  try inRepository(repositoryOfSvelte.merging(changed) { $1 }) { folder in
+    let link = "\(folder)/../link"
+    try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: folder)
+    let sums = try ["src/Old.svelte", "src/old.ts"].map {
+      "\"\($0)\": \"\(try sha256(of: "\(folder)/\($0)"))\""
+    }
+    try OneGateFixtures.write(
+      ["one-gate.json": description("\n  \"frozen\": { \(sums.joined(separator: ", ")) },")],
+      in: folder)
+    func log() throws -> String {
+      try oneGate("standard", in: link, environment: ["PWD": link]).log
+    }
+    let faults = try log()
+    #expect(faults.contains("src/Row.svelte:15: "), "\(faults)")
+    #expect(faults.ranges(of: "src/a.ts").count == 1, "\(faults)")
+    #expect(!faults.contains("../"), "\(faults)")
+    #expect(!faults.lowercased().contains("src/old"), "\(faults)")
+    // what JavaScript imports is asked of tsc by itself, once nothing else is wrong
+    try OneGateFixtures.write(
+      [
+        "src/Row.svelte": row, "src/a.ts": "export const a = 1;\n",
+        "src/b.js": "import { b } from \"nope\";\n\nb();\n",
+      ], in: folder)
+    let untyped = try log()
+    #expect(untyped.contains("src/b.js(1,19): error TS2307: "), "\(untyped)")
+  }
 }
 
 @Test func aCommentThatTurnsACheckOffInAComponentIsRefused() throws {

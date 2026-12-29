@@ -360,8 +360,10 @@ private struct BiomeReport: Decodable {
 /// component; a TypeScript file or a component in none's program is refused, as nothing would check it.
 private func refuseWhatTscReports(
   _ typed: [String], javaScriptThatImports importing: [String], components: [String],
-  repository: String, frozen: Set<String>
+  repository given: String, frozen: Set<String>
 ) throws {
+  // tsc and svelte-check both name a file by its path from here, and through a link each by another
+  let repository = components.isEmpty ? given : try whereItStands(given)
   let projects = try filesWrittenByHand(
     endingIn: ["tsconfig.json"], repository: repository, frozen: frozen
   )
@@ -423,6 +425,7 @@ private func refuseWhatTscReports(
   func resolved(_ path: String) -> String {
     URL(fileURLWithPath: path).resolvingSymlinksInPath().path
   }
+  func isToMend(_ file: String) -> Bool { !isOfAPackage(file) && !frozen.contains(file) }
   // tsc reads what a tsconfig.json includes, whatever the standard leaves
   let scripts = try files(under: ["."], endingIn: "", repository: repository).filter { file in
     (typeScript + javaScript + [".json", ".svelte"]).contains { file.hasSuffix($0) }
@@ -448,30 +451,46 @@ private func refuseWhatTscReports(
     }
     try refuseAProjectThatCannotReadItsComponents(
       project, listed: listed, repository: repository)
-    var ofComponents: [FindingOfSvelteCheck] = []
-    if let itself = project.ofComponents, listed.contains(where: { $0.hasSuffix(".svelte") }) {
-      ofComponents = try findingsOfSvelteCheck(
-        in: itself, name: project.name, files: listed.count, environment: project.environment,
-        repository: repository)
+    let findings =
+      end == .exited(0) ? [] : findingsOfTsc(printed: lines.filter { !$0.hasPrefix("/") })
+    if end != .exited(0), findings.isEmpty {
+      reported.append(
+        "tsc --project \(project.name) ended with \(end.whatHappened)\(errors.isEmpty ? "" : ": \(errors)")"
+      )
     }
-    if end != .exited(0) {
-      let findings = tscFindings(in: lines.filter { !$0.hasPrefix("/") })
-      if findings.isEmpty {
-        reported.append(
-          "tsc --project \(project.name) ended with \(end.whatHappened)\(errors.isEmpty ? "" : ": \(errors)")"
-        )
+    // svelte-check tells such a one of the tsconfig.json it was given, and counts that among the files
+    let ofNoFileRead = findings.filter { finding in
+      !(finding.file.map { read.contains(resolved("\(repository)/\($0)")) } ?? false)
+    }
+    var ofComponents: [FindingOfSvelteCheck] = []
+    var isLeftOut = false
+    if let itself = project.ofComponents, listed.contains(where: { $0.hasSuffix(".svelte") }) {
+      isLeftOut = !ofNoFileRead.isEmpty
+      if !isLeftOut {
+        ofComponents = try findingsOfSvelteCheck(
+          in: itself, name: project.name, files: listed.count, environment: project.environment,
+          repository: repository)
       }
-      // a package's own fault is not the repository's to mend; a file two programs hold is reported by both
-      reported += findings.filter {
-        !$0.contains(/^[^(]*node_modules\//) && !reported.contains($0)
-          && !frozen.contains(String($0.prefix { $0 != "(" }))
-          // svelte-check tells it, whose last line is the page of the compiler's rule
-          && !$0.contains(/^[^(]*\.svelte\(/) && !$0.hasPrefix("https://svelte.dev/")
-      }
+    }
+    // a package's own fault is not the repository's to mend; a file two programs hold is reported by both
+    let told = findings.filter { finding in
+      guard let file = finding.file else { return true }
+      // svelte-check tells those of a component in its words, but none of one whose script is in CoffeeScript
+      return isToMend(file)
+        && !(file.hasSuffix(".svelte") && ofComponents.contains { $0.file == file })
+    }.map { finding in
+      finding.file == nil && project.ofComponents != nil
+        ? "\(project.name): \(finding.told)" : finding.told
+    }
+    reported += told.filter { !reported.contains($0) }
+    if isLeftOut {
+      reported.append(
+        "\(project.name): svelte-check did not run, as a fault above is of no file of the program: what it finds is "
+          + "told once that is mended")
     }
     // it asks tsc of the whole program again
     reported += ofComponents.filter { finding in
-      !finding.file.contains("node_modules/") && !frozen.contains(finding.file)
+      isToMend(finding.file)
         && !reported.contains { $0.hasPrefix(finding.asTscBegins) || $0 == finding.told }
     }.map(\.told)
   }
@@ -548,15 +567,29 @@ func importsAModule(_ text: String) -> Bool {
     /(?m)^\s*import\b\s*["'{*\w]|\bfrom\s+["'][^"']+["'];?$|\bimport\(|\brequire\(/)
 }
 
-/// Each finding with the lines that go on with it, which are indented.
-private func tscFindings(in lines: [String]) -> [String] {
+/// What tsc found, as it prints it, with the lines that go on with it.
+struct FindingOfTsc: Equatable {
+  /// Nil for one that is of no file, as of a package that `types` names.
+  let file: String?
+  var told: String
+}
+
+/// Each finding begins with its place, `src/(app)/a.ts(4,14): `, or where it has none with `error TS`. A line that begins
+/// otherwise goes on with the one before it.
+func findingsOfTsc(printed lines: [String]) -> [FindingOfTsc] {
   lines.reduce(into: []) { findings, line in
-    if line.hasPrefix(" "), let last = findings.popLast() {
-      findings.append("\(last)\n\(line)")
+    let place = line.hasPrefix(" ") ? nil : line.firstMatch(of: /^(.+?)\(\d+,\d+\):[ ]/)
+    if place == nil, !line.hasPrefix("error TS"), var last = findings.popLast() {
+      last.told += "\n\(line)"
+      findings.append(last)
     } else {
-      findings.append(line)
+      findings.append(FindingOfTsc(file: place.map { String($0.1) }, told: line))
     }
   }
+}
+
+private func isOfAPackage(_ file: String) -> Bool {
+  file.split(separator: "/").contains("node_modules")
 }
 
 /// A tsconfig.json as `tsc --showConfig` resolves it, what it extends read.
