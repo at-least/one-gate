@@ -84,7 +84,8 @@ private let list = """
 
   """
 
-private let project = [
+/// A repository of two components that meets the standard, but for its one-gate.json.
+let repositoryOfSvelte = [
   ".gitignore": "node_modules/\n",
   "package.json": #"{ "type": "module", "devDependencies": { "svelte": "5.63.0" } }"# + "\n",
   "package-lock.json": lockOfSvelte,
@@ -105,7 +106,7 @@ private func refusal(of files: [String: String]) throws -> String? {
 }
 
 private func refusal(with changed: [String: String]) throws -> String? {
-  try refusal(of: project.merging(changed) { $1 })
+  try refusal(of: repositoryOfSvelte.merging(changed) { $1 })
 }
 
 /// `text` with one edit of it, which has to be of something it holds once.
@@ -251,7 +252,7 @@ private func edited(_ text: String, _ old: String, _ new: String) throws -> Stri
 }
 
 @Test func componentsOfWhichNoLockNamesSvelteAreRefusedWithWhatToRun() throws {
-  let without = project.filter { !$0.key.hasPrefix("package") }
+  let without = repositoryOfSvelte.filter { !$0.key.hasPrefix("package") }
   // one of another folder is not theirs
   for files in [without, without.merging(["other/package-lock.json": lockOfSvelte]) { $1 }] {
     let refused = try #require(try refusal(of: files))
@@ -286,7 +287,7 @@ private func edited(_ text: String, _ old: String, _ new: String) throws -> Stri
 @Test func componentsOfAFolderBelowTheRootAreReadWithNoIncludeWritten() throws {
   let include = "\"include\": [\"src\"],\n  "
   var files: [String: String] = [".gitignore": "node_modules/\n"]
-  for (name, text) in project where name != ".gitignore" { files["web/\(name)"] = text }
+  for (name, text) in repositoryOfSvelte where name != ".gitignore" { files["web/\(name)"] = text }
   files["web/tsconfig.json"] = try edited(tsconfig(), include, "")
   let said = try refusal(of: files)
   #expect(said == nil, "\(said ?? "")")
@@ -308,36 +309,73 @@ private func edited(_ text: String, _ old: String, _ new: String) throws -> Stri
   }
 }
 
-/// Each would write a file as it runs. Nothing of a repository runs but the svelte its lock names.
+/// Each would write a file as it runs. Nothing of a repository runs but the svelte its lock names, though both tools read
+/// the components, whose faults they tell.
 @Test func noConfigurationNorMapperNorCompilerOfTheRepositoryIsRun() throws {
-  try inRepository(project) { folder in
-    let ran = "\(folder)/../ran"
-    let trap =
-      "require(\"node:fs\").appendFileSync(\(String(reflecting: ran)), __filename + \"\\n\");\n"
-    let trapOfAModule =
-      "import { appendFileSync } from \"node:fs\";\nappendFileSync(\(String(reflecting: ran)), import.meta.url);\nexport default {};\n"
+  try inRepository(repositoryOfSvelte) { folder in
     // what the lock names is installed first, as a node_modules that is there is not replaced
     try refuseWhatIsNotTheStandard(repository: folder)
-    let mapper = "node_modules/@sveltejs/ts-content-mapper"
-    try write(
-      [
-        "svelte.config.js": trapOfAModule, "src/svelte.config.js": trapOfAModule,
-        "vite.config.js": trapOfAModule,
-        "node_modules/vite/package.json":
-          #"{ "name": "vite", "version": "8.0.0", "main": "a.js" }"#,
-        "node_modules/vite/a.js": trap,
-        "node_modules/typescript/package.json":
-          #"{ "name": "typescript", "version": "7.1.2", "main": "a.js", "bin": { "tsc": "a.js" } }"#,
-        "node_modules/typescript/a.js": trap,
-        "\(mapper)/package.json":
-          #"{ "name": "@sveltejs/ts-content-mapper", "version": "0.2.2", "typescript": { "contentMapper": { "exec": ["node", "a.js"], "extensions": [".svelte"] } } }"#,
-        "\(mapper)/a.js": trap,
-      ], in: folder)
-    do { try refuseWhatIsNotTheStandard(repository: folder) } catch let refused as Refused {
-      // of the traps' own layout and rules
-      #expect(!refused.description.contains("svelte-check"), "\(refused)")
-      #expect(!refused.description.contains("contentMappers"), "\(refused)")
+    let ran = "\(folder)/../ran"
+    let append = "appendFileSync(\(String(reflecting: ran)), \"ran\\n\");\n"
+    let ofRequire = "require(\"node:fs\").\(append)"
+    let ofImport = "import { appendFileSync } from \"node:fs\";\n\(append)export default {};\n"
+    var traps: [String: String] = [:]
+    for (name, endings) in [
+      ("svelte.config", ["js", "cjs", "mjs", "ts", "mts"]),
+      ("vite.config", ["js", "mjs", "ts", "cjs", "mts", "cts"]),
+    ] {
+      for ending in endings {
+        for folder in ["", "src/"] {
+          traps["\(folder)\(name).\(ending)"] = ending.hasPrefix("c") ? ofRequire : ofImport
+        }
+      }
     }
+    let mapper = "@sveltejs/ts-content-mapper"
+    let packages: [(name: String, version: String, more: String)] = [
+      ("vite", "8.0.0", ""),
+      ("typescript", "7.1.2", #", "bin": { "tsc": "a.cjs" }"#),
+      ("@typescript/native", "7.1.2", ""), ("tsrs", "7.1.2", ""),
+      ("svelte-preprocess", "6.0.3", ""),
+      ("prettier", "3.8.0", ""), ("prettier-plugin-svelte", "3.4.0", ""),
+      (
+        mapper, "0.2.2",
+        #", "typescript": { "contentMapper": { "exec": ["node", "a.cjs"], "extensions": [".svelte"] } }"#
+      ),
+    ]
+    for package in packages {
+      let place = "node_modules/\(package.name)"
+      // an alias of TypeScript has TypeScript's own name
+      let name = package.name == "@typescript/native" ? "typescript" : package.name
+      traps["\(place)/package.json"] =
+        #"{ "name": "\#(name)", "version": "\#(package.version)", "main": "a.cjs"\#(package.more) }"#
+      traps["\(place)/a.cjs"] = ofRequire
+    }
+    try OneGateFixtures.write(traps, in: folder)
+    let programs = traps.keys.filter { !$0.hasSuffix(".json") }
+    let loading =
+      "for (const file of process.argv.slice(1)) await import(`${process.cwd()}/${file}`);"
+    _ = try answer(["node", "--input-type=module", "--eval", loading] + programs, in: folder)
+    #expect(said(in: ran).split(separator: "\n").count == programs.count)
+    try FileManager.default.removeItem(atPath: ran)
+
+    try OneGateFixtures.write(
+      [
+        "src/Faulty.svelte": try edited(row, "onsave(draft);", "onsave(1);"),
+        "src/Styled.svelte": try edited(row, "<style>", "<style lang=\"scss\">"),
+        "src/main.ts": """
+        import type { ComponentProps } from "svelte";
+        import type Row from "./Row.svelte";
+
+        export const label: ComponentProps<typeof Row>["label"] = 1;
+
+        """,
+      ], in: folder)
+    let refused = #expect(throws: Refused.self) {
+      try refuseWhatIsNotTheStandard(repository: folder)
+    }
+    let said = refused?.description ?? ""
+    #expect(said.contains("src/Faulty.svelte:15: Argument of type 'number'"), "\(said)")
+    #expect(said.contains("src/main.ts(4,14): error TS2322: "), "\(said)")
     #expect(!FileManager.default.fileExists(atPath: ran))
   }
 }

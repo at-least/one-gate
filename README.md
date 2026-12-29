@@ -1170,12 +1170,17 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   out is taken in a `.ts` file (`mount(Row, { props })`), as tsc and svelte-check report none there.
 
   tsc and svelte-check run programs as they read a component, and of a repository's code none runs but the `svelte` its
-  lock names, with the packages that needs itself: OneGate installs both tools, the content mapper and their TypeScript
-  from its own lock with no script run, and has them read a `tsconfig.json` of its own that extends the repository's, in
-  a folder of the run. So `contentMappers` naming another package is refused where a repository has a component, and a
+  lock names, with the packages that needs itself, as npm's registry gave them: OneGate installs both tools, the content
+  mapper and their TypeScript from its own lock with no script run, and has them read a `tsconfig.json` of its own that
+  extends the repository's, in a folder of the run. So where a repository has a component these are refused:
+  `contentMappers` naming another package; a `node_modules` that git holds or would add; a `package-lock.json` in which
+  `svelte`, or a package it needs, is a link, has another name, is not from `https://registry.npmjs.org/` or has no
+  `sha512`, or whose `node_modules` npm made of another one; and a `.npmrc` that says where packages come from or whom
+  npm trusts (`keysOfNpmsSources` in Sources/OneGate/SvelteOfTheRegistry.swift). A `node_modules` that npm made and git
+  ignores is taken as npm wrote it: its files are not hashed, so a change made there by hand is not seen. A
   `svelte.config.*` and a `vite.config.*` are neither run nor read: what one sets (a preprocessor, an option of the
-  compiler) does not count here. svelte-check takes the declaration `*.svelte`, a component of no known props, out of
-  the types in `node_modules/svelte`.
+  compiler) does not count here, nor does a variable of the environment that begins with `SVELTE_`. svelte-check takes
+  the declaration `*.svelte`, a component of no known props, out of the types in `node_modules/svelte`.
 
   Not held yet: what oxlint finds in a component's script and markup (a promise not awaited, an `as`), a list with no key,
   `{@html}`, a script that is no TypeScript, a `svelte-ignore` comment, a component's layout, and the compiler's warnings
@@ -1210,10 +1215,12 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   The tools are OneGate's, each at one version and checked by its sum, fetched once to `~/.cache/one-gate/tools`, so a
   repository keeps none of them among its packages. Stylelint and svelte-check run on node, so a repository that holds
   CSS or a Svelte component needs node and npm on the PATH. tsc, svelte-check and oxlint read the packages' types: where
-  a `package-lock.json` stands above a file checked and no `node_modules` beside it, the gate runs `npm ci
-  --ignore-scripts` there and says so, in a checkout of a tree that met the standard elsewhere too, as a step may run
-  what it installs; where that install fails or a signal ends it, the gate deletes what it had made. A `node_modules`
-  that is there is never replaced: one that is not what the lock names is refused, and `npm ci` is the writer's to run.
+  a `package-lock.json` stands above a file checked and no `node_modules` beside it, the gate runs `npm ci` there with
+  the words of `npmInstall` in Sources/OneGate/PinnedTool.swift, by which no package's script runs, nor a git that a
+  `.npmrc` names, and each package is asked of the place its lock names; it says so, in a checkout of a tree that met
+  the standard elsewhere too, as a step may run what it installs; where that install fails or a signal ends it, the gate
+  deletes what it had made. A `node_modules` that is there is never replaced: one that is not what the lock names is
+  refused, and `npm ci` is the writer's to run.
 - Python (`.py`, `.pyi`, `.pyw`, and any file whose first line names python or `uv run`) that ruff reports by the
   configuration OneGate holds (`Sources/OneGate/Python.swift`): every stable rule but those listed there with why,
   checked for the Python `pythonVersion` in Sources/OneGate/Python.swift names, Debian's; that is not laid out as `ruff

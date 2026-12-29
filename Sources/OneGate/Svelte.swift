@@ -60,6 +60,10 @@ func withProjectsOfTsc(
   let tools = try svelteCheckFetched()
   // every link followed, macOS's /private too, as tsc tells a file by its path from the folder it runs in
   let root = try whereItStands(repository)
+  // the mapper looks for svelte from the tsconfig.json, and svelte-check from each component that a program holds
+  let looking =
+    try projects + components + files(under: ["."], endingIn: ".svelte", repository: root)
+  try refuseASvelteOfAnotherThanTheRegistry(lookedForFrom: looking.map(folderHolding), root: root)
   try inFolder { folder in
     let scratch = try whereItStands(folder)
     // the one of a folder above a tsconfig.json is read in place of every other
@@ -120,14 +124,26 @@ private func projectOfComponents(
   }
   return ProjectOfTsc(
     name: project, words: ["--project", configuration, "--runExternalCode"],
-    environment: .ofThisProcess(adding: [
+    environment: environmentOfComponents([
       "NODE_PATH": svelteAlone,
       "SVELTE_CONTENT_MAPPER_TYPESCRIPT": "\(tools)/typescript",
       "SVELTE_TS_CONTENT_MAPPER_CONFIG": svelteConfiguration,
+      // as svelte-check has it: a component that cannot be read is an error, and not read in part
+      "SVELTE_TS_CONTENT_MAPPER_EMIT_ON_TEMPLATE_ERROR": "false",
     ]),
     ofComponents: ProjectOfComponents(
       configuration: configuration, svelteConfiguration: svelteConfiguration, tools: tools,
       hasSvelte: hasSvelte, mappers: itself.mappers, hasReferences: itself.hasReferences))
+}
+
+/// This process's own with `ours`, and no other variable of Svelte's tools: one names a folder that the mapper reads what
+/// it takes a component for from.
+private func environmentOfComponents(_ ours: [String: String]) -> ProgramEnvironment {
+  .ofThisProcess(
+    adding: ours,
+    leavingOut: environmentOfTheGate.keys.filter {
+      $0.hasPrefix("SVELTE_") && ours[$0] == nil
+    }.sorted())
 }
 
 /// Links each package of a node_modules, if there is one, into `packages`, but one that has a package of its name already.

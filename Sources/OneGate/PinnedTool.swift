@@ -206,8 +206,14 @@ private func installedFromALock(
   }
 }
 
-/// npm's install of what the lock names and nothing else, no package's script run.
-let npmInstall = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+/// npm's install of what the lock names and nothing else, no package's script run. The last three go before what a .npmrc
+/// of the repository says: a package comes from the place that the lock names and from no registry named in its stead, one
+/// that npm's cache holds is asked for again, as npm takes it by its digest alone, which the lock may give to a package of
+/// another name, and the git that npm runs is the machine's.
+let npmInstall = [
+  "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--replace-registry-host=never",
+  "--prefer-online", "--git=git",
+]
 
 /// The file `program` of `home/unpacked`, which `unpack` fills once, in a folder beside it that takes that name when
 /// whole, so a run ended on the way leaves none half filled.
