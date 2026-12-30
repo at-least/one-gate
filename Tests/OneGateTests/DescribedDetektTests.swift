@@ -8,10 +8,12 @@ import Testing
 /// A run of detekt with no detekt and no Java: OneGate's jar is in the run's own home, and `java` a script that reports
 /// the plant, each `println` it is given and each `Missing` it cannot resolve, as detekt would. Where `oneGatesJarKept`
 /// is false the jar is not there and `curl` a script that fails, as the step fetches the jar as detekt's program starts.
+/// `body` is given the repository's folder, the home the child is given, and the run.
 private func withDetektInPlace(
   detektKeys: String = "", under: [String] = [], environment: [String: String] = [:],
   oneGatesJarKept: Bool = true,
-  _ body: (_ folder: String, _ detekt: () throws -> (end: End, log: String)) throws ->
+  _ body: (_ folder: String, _ home: String, _ detekt: () throws -> (end: End, log: String)) throws
+    ->
     Void
 ) throws {
   let java = """
@@ -55,7 +57,9 @@ private func withDetektInPlace(
     "one-gate.json":
       "{\"systems\": [\"linux\", \"macOS\"], \"parts\": [{\"part\": \"p\", \"steps\": [\(entry)]}]}",
   ]) { folder in
-    let home = "\(folder)/../home"
+    // the child's home beside the repository, named as the child is given it, with no `..` in it: each system reads it as
+    // its own, where macOS's `/var` is a link to `/private/var`
+    let home = "\(folderHolding(folder))/home"
     var files = ["bin/java": java, ".cache/one-gate/jars/00/a.jar": ""]
     if oneGatesJarKept {
       files[".cache/one-gate/jars/detekt-cli-\(Jar.detektVersion)-all.jar"] = ""
@@ -66,7 +70,7 @@ private func withDetektInPlace(
     try makeExecutable("\(home)/bin/java")
     if !oneGatesJarKept { try makeExecutable("\(home)/bin/curl") }
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-    try body(folder) {
+    try body(folder, home) {
       try attemptInOneLog(
         under + [try besideTheTests("one-gate"), "test", "p"], in: folder,
         environment: .ofThisProcess(
@@ -78,7 +82,7 @@ private func withDetektInPlace(
 }
 
 @Test func eachSourceSetIsReadByDetektAndThePlantIsFound() throws {
-  try withDetektInPlace { folder, detekt in
+  try withDetektInPlace { folder, _, detekt in
     let passed = try detekt()
     #expect(passed.end == .exited(0), "\(passed.log)")
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/sdk/main/DetektPlant.kt"))
@@ -106,14 +110,12 @@ private func withDetektInPlace(
 /// words are made: a fetch that fails is refused before detekt runs, naming the jar and where to put it, and the plant
 /// is removed though no program read it.
 @Test func theJarIsFetchedAsDetektsProgramStartsWhereItIsNotKept() throws {
-  try withDetektInPlace(oneGatesJarKept: false) { folder, detekt in
-    // the child's home is the run's with `..` folded, as NSHomeDirectory() reads CFFIXED_USER_HOME
-    let jars = "\((folder as NSString).deletingLastPathComponent)/home/.cache/one-gate/jars"
+  try withDetektInPlace(oneGatesJarKept: false) { folder, home, detekt in
     let refused = try detekt()
     #expect(refused.end == .exited(1), "\(refused.log)")
     #expect(
       refused.log.contains(
-        "\(Jar.detekt.url) was not fetched into \(jars): the first run needs the "
+        "\(Jar.detekt.url) was not fetched into \(home)/\(jarsFolderInHome): the first run needs the "
           + "network, or put the file there"), "\(refused.log)")
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/sdk/main/DetektPlant.kt"))
   }
@@ -125,7 +127,7 @@ private func withDetektInPlace(
 func aSourceDetektCannotResolveIsRefusedWithTheCompilersLinesAndTheCommandToType(file: String)
   throws
 {
-  try withDetektInPlace { folder, detekt in
+  try withDetektInPlace { folder, _, detekt in
     try write([file: "val a = Missing()\n"], in: folder)
     let refused = try detekt()
     #expect(refused.end == .exited(1))
@@ -159,7 +161,7 @@ func aSourceDetektCannotResolveIsRefusedWithTheCompilersLinesAndTheCommandToType
 }
 
 @Test func aJvmTargetTheBuildMovedFromIsRefusedWithBothPlaces() throws {
-  try withDetektInPlace { folder, detekt in
+  try withDetektInPlace { folder, _, detekt in
     try write(
       ["sdk/build.gradle": "implementation 'a:a:1'\njvmTarget = JvmTarget.JVM_21\n"], in: folder)
     let refused = try detekt()
@@ -177,7 +179,8 @@ func aSourceDetektCannotResolveIsRefusedWithTheCompilersLinesAndTheCommandToType
 @Test func theAndroidPlatformsJarIsTakenFromAndroidHomeIntoTheClasspath() throws {
   let platform =
     #", "android-platform": {"name": "android-37.0", "file": "sdk/build.gradle", "holds": "a:a:1"}"#
-  try withDetektInPlace(detektKeys: platform, under: ["env", "-u", "ANDROID_HOME"]) { _, detekt in
+  try withDetektInPlace(detektKeys: platform, under: ["env", "-u", "ANDROID_HOME"]) {
+    _, _, detekt in
     let unset = try detekt()
     #expect(unset.end == .exited(1), "\(unset.log)")
     #expect(
@@ -185,7 +188,7 @@ func aSourceDetektCannotResolveIsRefusedWithTheCompilersLinesAndTheCommandToType
   }
   try inFolder { sdk in
     try withDetektInPlace(detektKeys: platform, environment: ["ANDROID_HOME": sdk]) {
-      folder, detekt in
+      folder, _, detekt in
       let jar = "\(sdk)/platforms/android-37.0/android.jar"
       let missing = try detekt()
       #expect(missing.end == .exited(1), "\(missing.log)")
