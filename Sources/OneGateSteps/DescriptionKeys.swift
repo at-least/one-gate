@@ -53,7 +53,6 @@ package enum DescriptionKey: String, CaseIterable, Sendable {
   case inFolder = "in"
   case environment
   case stopsAfter = "stops-after"
-  case stopsAfterEachTest = "stops-after-each-test"
   case stopsWhenSilent = "stops-when-silent"
   case onlyOn = "only-on"
   case onlyInAll = "only-in-all"
@@ -120,7 +119,7 @@ package enum DescriptionKey: String, CaseIterable, Sendable {
     case .check: [.check]
     case .step, .onlyInAll, .readsItsSources, .alwaysRuns, .ships, .needs: [.step]
     case .run, .swiftTest, .refuseLines, .xcodebuildTest, .gradleTest, .nodeTest, .detekt,
-      .gradleDetekt, .inFolder, .environment, .stopsAfter, .stopsAfterEachTest, .stopsWhenSilent,
+      .gradleDetekt, .inFolder, .environment, .stopsAfter, .stopsWhenSilent,
       .simulator, .under,
       .mustFail, .prints,
       .leavesUnchanged, .says, .fix, .printsItsFix, .reads:
@@ -172,7 +171,6 @@ package enum DescriptionKey: String, CaseIterable, Sendable {
     case .inFolder: #""in": "server""#
     case .environment: #""environment": { "TZ": "UTC" }"#
     case .stopsAfter: #""stops-after": 600"#
-    case .stopsAfterEachTest: #""stops-after-each-test": 120"#
     case .stopsWhenSilent: #""stops-when-silent": 600"#
     case .onlyOn: #""only-on": "linux""#
     case .onlyInAll: #""only-in-all": true"#

@@ -181,7 +181,7 @@ Keys of a check and a step, beside its kind:
 | `only-on`, `only-in-all`, `reads`, `ships` | as `on:`, `onlyInAll:`, `reads:` and `ships:` say today; `reads`, `only-in-all` and `ships` are a step's alone |
 | `needs` | earlier steps of the part: where one failed this one is not run, and where one was skipped it is run first, as its files may be gone. A step runs whenever one it needs does, so its `reads` hold theirs, or it is refused |
 | `tested-by` | the earlier entry that tests the project's own program this one runs; required where the words start `swift run`, whose package is then among the step's `reads`, and a program under `.build` is refused with the `swift run` to write. A step that runs in `one-gate test --all` alone tests only another such step's |
-| `stops-when-silent` | the seconds without a line of output after which the program is ended as hung |
+| `stops-when-silent` | the seconds without a line of output after which the program is ended as hung; of a `swift-test`, which must write it, the seconds in which no test began or ended in Swift Testing's event stream |
 | `simulator` | the device, made for the step and deleted after it: on a Mac alone, and with its `{udid}` in the words or a variable |
 | `under` | a program of the project that is given the words, adds what it has to (a variable, a setting, a server or database beside them) and runs them |
 | `why` | the reason for the entry, or for what it reads; printed when it fails |

@@ -19,7 +19,7 @@ private let build =
 private func refusal(_ keys: String, checks: String = build) -> String? {
   let checks = checks.isEmpty ? "" : "\"checks\": [\(checks)], "
   let text =
-    "{\"systems\": [\"linux\", \"macOS\"], \"parts\": [{\"part\": \"p\", \(checks)\"steps\": [{\"step\": \"unit\", \(keys), \"stops-after-each-test\": 60}]}]}"
+    "{\"systems\": [\"linux\", \"macOS\"], \"parts\": [{\"part\": \"p\", \(checks)\"steps\": [{\"step\": \"unit\", \(keys), \"stops-when-silent\": 60}]}]}"
   do {
     _ = try description(reading: Data(text.utf8), files: files)
     return nil
@@ -57,10 +57,6 @@ private let reads = #""reads": ["server"]"#
   (
     #""swift-test": {"package": "server", "one-at-a-time": true, "tests-per-core": 4}, "reads": ["server"]"#,
     "has both \"one-at-a-time\" and \"tests-per-core\""
-  ),
-  (
-    #""swift-test": {"package": "server"}, "stops-when-silent": 60, "reads": ["server"]"#,
-    "has \"stops-when-silent\", which goes with \"run\", \"xcodebuild-test\", \"gradle-test\", \"node-test\" alone: delete it"
   ),
   (
     #""swift-test": {"package": "server"}, "in": "server", "reads": ["server"]"#,
@@ -214,8 +210,8 @@ private func twoSteps() throws -> Description {
       """
       {"systems": ["linux", "macOS"], "parts": [{"part": "p",
         "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}], "steps": [
-        {"step": "a", "swift-test": {"package": ".", "targets": ["ATests"]}, "stops-after-each-test": 60, "always-runs": true},
-        {"step": "c", "only-on": "macOS", "always-runs": true, "stops-after-each-test": 60,
+        {"step": "a", "swift-test": {"package": ".", "targets": ["ATests"]}, "stops-when-silent": 60, "always-runs": true},
+        {"step": "c", "only-on": "macOS", "always-runs": true, "stops-when-silent": 60,
           "swift-test": {"package": ".", "targets": ["CTests"], "suites": ["Mac"]}}
       ]}]}
       """.utf8), files: ["Package.swift"])
@@ -322,7 +318,7 @@ private func manifest(_ name: String, _ rest: String) -> String {
     // reads copied from another entry; a check has no key that reads them from the manifest
     for (kind, last) in [("step", ", or \"reads-its-sources\": true"), ("check", "")] {
       let tests =
-        "{\"\(kind)\": \"b\", \"swift-test\": {\"package\": \"server\", \"targets\": [\"BTests\"]}, \"stops-after-each-test\": 60, "
+        "{\"\(kind)\": \"b\", \"swift-test\": {\"package\": \"server\", \"targets\": [\"BTests\"]}, \"stops-when-silent\": 60, "
         + "\"reads\": [\"server/Package.swift\", \"server/Sources\", \"server/Tests/a-tests\"]}"
       let build =
         #"{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "fix": "f"}"#
@@ -385,10 +381,10 @@ private func manifest(_ name: String, _ rest: String) -> String {
     {"systems": ["linux", "macOS"], "parts": [{"part": "p",
       "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "mend the errors"}],
       "steps": [
-        {"step": "a", "swift-test": {"package": ".", "targets": ["ATests"]}, "stops-after-each-test": 60, "reads-its-sources": true},
+        {"step": "a", "swift-test": {"package": ".", "targets": ["ATests"]}, "stops-when-silent": 60, "reads-its-sources": true},
         {"step": "b", "swift-test": {"package": ".", "targets": ["BTests"], "suites": ["One"], "one-at-a-time": true},
-          "stops-after-each-test": 60, "reads": ["Package.swift", "Sources", "Tests/BTests"]},
-        {"step": "c", "only-on": "\(other.described)", "swift-test": {"package": ".", "targets": ["CTests"]}, "stops-after-each-test": 60, "reads-its-sources": true}
+          "stops-when-silent": 60, "reads": ["Package.swift", "Sources", "Tests/BTests"]},
+        {"step": "c", "only-on": "\(other.described)", "swift-test": {"package": ".", "targets": ["CTests"]}, "stops-when-silent": 60, "reads-its-sources": true}
       ]}]}
 
     """
@@ -456,7 +452,7 @@ private func manifest(_ name: String, _ rest: String) -> String {
     let asACheck = gate.replacing(
       "\"fix\": \"mend the errors\"}],",
       with:
-        "\"fix\": \"mend the errors\"}, {\"check\": \"b-too\", \"swift-test\": {\"package\": \".\", \"targets\": [\"BTests\"]}, \"stops-after-each-test\": 60}],"
+        "\"fix\": \"mend the errors\"}, {\"check\": \"b-too\", \"swift-test\": {\"package\": \".\", \"targets\": [\"BTests\"]}, \"stops-when-silent\": 60}],"
     )
     try write([descriptionFile: asACheck], in: folder)
     let tested = try byHand(RunByHand.check, "p/b-too")

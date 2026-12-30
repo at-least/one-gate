@@ -619,7 +619,7 @@ func aProgramRunByTheFolderThatSwiftPrintsIsOfTheBuildThatTheLineOrItsPartMakes(
     refusal(file(checks: #"{"check": "build", "run": ["a"], "needs": ["server"], "fix": "b"}"#))
       == "one-gate.json:2: the check server/build has the key \"needs\", which is a key of a step alone: delete it, or write "
       + "one that a check takes: check, run, swift-test, xcodebuild-test, gradle-test, node-test, detekt, gradle-detekt, "
-      + "refuse-lines, in, environment, stops-after, stops-after-each-test, stops-when-silent, only-on, reads, tested-by, "
+      + "refuse-lines, in, environment, stops-after, stops-when-silent, only-on, reads, tested-by, "
       + "simulator, under, must-fail, prints, leaves-unchanged, says, why, fix, prints-its-fix")
   #expect(
     refusal(
@@ -631,75 +631,73 @@ func aProgramRunByTheFolderThatSwiftPrintsIsOfTheBuildThatTheLineOrItsPartMakes(
   )
 }
 
-/// A `swift-test` is held to the bound of one test: it writes it, with a value under that of its own `"stops-after"`, which is
-/// the library's where none is written, and no other kind takes it, as no other runner tells OneGate of each test while the
-/// step runs.
-@Test func aSwiftTestIsHeldToTheBoundOfOneTest() throws {
+/// A `swift-test` is held to the silence of its tests: it writes `"stops-when-silent"`, with a value under that of its own
+/// `"stops-after"`, which is the library's where none is written; the key is one any kind takes, and of the others it is
+/// not required.
+@Test func aSwiftTestIsHeldToTheSilenceOfItsTests() throws {
   let build =
     #"{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "fix": "f"}"#
   let tests = #""swift-test": {"package": "server"}, "reads": ["server"]"#
-  let key = "\"stops-after-each-test\""
+  let key = "\"stops-when-silent\""
   let line = "one-gate.json:3: "
   #expect(
     refusal(file(checks: build, steps: "{\"step\": \"unit\", \(tests)}"))
       == line
-      + "the step server/unit runs swift test with no bound of one test: add \(key): 120, which ends the step once a "
-      + "test runs longer than that (to begin from 120; one-gate times names the tests that took longest, where one needs more)"
-  )
-  #expect(
-    refusal(
-      file(steps: #"{"step": "unit", "run": ["a"], "stops-after-each-test": 60, "fix": "b"}"#)
-    )?.contains(
-      "the step server/unit has \"stops-after-each-test\", which goes with \"swift-test\" alone: delete it"
-    )
-      == true)
-  #expect(
-    refusal(
-      file(
-        checks: build,
-        steps:
-          #"{"step": "unit", "swift-test": {"package": "server"}, "stops-after": 120, "stops-after-each-test": 120, "reads": ["server"]}"#
-      )
-    )
-      == line
-      + "\"stops-after-each-test\" of the step server/unit is 120, which is not less than the 120 s its "
-      + "\"stops-after\" gives the whole step: write one under that, as \"stops-after-each-test\": 120"
+      + "the step server/unit runs swift test with no \(key): write \(key): 120, which ends the step once no test began or "
+      + "ended for that long in its event stream, above the longest time in which one test of it runs alone (one-gate times "
+      + "names the slowest)"
   )
   #expect(
     refusal(
       file(
         checks: build,
         steps:
-          #"{"step": "unit", "swift-test": {"package": "server"}, "stops-after-each-test": 3600, "reads": ["server"]}"#
+          #"{"step": "unit", "swift-test": {"package": "server"}, "stops-after": 120, "stops-when-silent": 120, "reads": ["server"]}"#
       )
     )
       == line
-      + "\"stops-after-each-test\" of the step server/unit is 3600, which is not less than the 3600 s its "
-      + "\"stops-after\" gives the whole step, the library's own where none is written: write one under that, as "
-      + "\"stops-after-each-test\": 120")
+      + "\(key) of the step server/unit is 120, which is not less than the 120 s its "
+      + "\"stops-after\" gives the whole step: write one under that, as \(key): 60"
+  )
   #expect(
     refusal(
       file(
         checks: build,
         steps:
-          #"{"step": "unit", "swift-test": {"package": "server"}, "stops-after-each-test": 1.5, "reads": ["server"]}"#
+          #"{"step": "unit", "swift-test": {"package": "server"}, "stops-when-silent": 3600, "reads": ["server"]}"#
+      )
+    )
+      == line
+      + "\(key) of the step server/unit is 3600, which is not less than the 3600 s its "
+      + "\"stops-after\" gives the whole step, the library's own where none is written: write one under that, as \(key): 1800"
+  )
+  #expect(
+    refusal(
+      file(
+        checks: build,
+        steps:
+          #"{"step": "unit", "swift-test": {"package": "server"}, "stops-when-silent": 1.5, "reads": ["server"]}"#
       )
     )?.contains(
-      "\"stops-after-each-test\" of the step server/unit is the number 1.5, and takes a whole number of seconds over 0: "
+      "\(key) of the step server/unit is the number 1.5, and takes a whole number of seconds over 0: "
     ) == true)
   let made = try read(
     file(
       checks: build,
       steps:
-        #"{"step": "unit", "swift-test": {"package": "server"}, "stops-after": 7200, "stops-after-each-test": 3600, "reads": ["server"]}"#
+        #"{"step": "unit", "swift-test": {"package": "server"}, "stops-after": 7200, "stops-when-silent": 3600, "reads": ["server"]}"#
     ))
   let unit = try #require(made.parts.first?.steps.first)
   #expect(unit.stopsAfter == 7200)
-  #expect(unit.stopsAfterEachTest == 3600)
+  #expect(unit.stopsWhenSilent == 3600)
   #expect(
     unit.does
-      == #"{"reads":["server"],"step":"unit","stops-after":7200,"stops-after-each-test":3600,"swift-test":{"package":"server"}}"#
+      == #"{"reads":["server"],"step":"unit","stops-after":7200,"stops-when-silent":3600,"swift-test":{"package":"server"}}"#
   )
+  // of another kind the key is not required, and a step with it is read
+  let ofARun = try read(
+    file(steps: #"{"step": "a", "run": ["true"], "always-runs": true, "fix": "f"}"#))
+  #expect(ofARun.parts.first?.steps.first?.stopsWhenSilent == nil)
 }
 
 private struct Wrong: Sendable, CustomTestStringConvertible {

@@ -605,8 +605,8 @@ private func warningsInXcodesRecord(ofTests nodes: [String]) throws -> [Warnings
     {"systems": ["linux", "macOS"], "parts": [{"part": "p",
       "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "mend the errors", "reads": ["Package.swift", "Tests"]}],
       "steps": [
-        {"step": "a", "swift-test": {"package": ".", "targets": ["ATests"]}, "stops-after-each-test": 60, "reads-its-sources": true},
-        {"step": "b", "swift-test": {"package": ".", "targets": ["BTests"]}, "stops-after-each-test": 60, "reads-its-sources": true},
+        {"step": "a", "swift-test": {"package": ".", "targets": ["ATests"]}, "stops-when-silent": 60, "reads-its-sources": true},
+        {"step": "b", "swift-test": {"package": ".", "targets": ["BTests"]}, "stops-when-silent": 60, "reads-its-sources": true},
         {"step": "own", "run": ["swift", "test", "--skip-build"], "fix": "mend it", "reads": ["Package.swift", "Tests"]}
       ]}]}
 

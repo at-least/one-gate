@@ -30,8 +30,7 @@ package struct DescribedEntry: Equatable, Sendable {
   var folder: String?
   var environment: [String: String] = [:]
   var stopsAfter: Int?
-  /// The bound of one test of a `swift-test`, which is required of it (`DescriptionReader.refuseTheBoundOfEachTest`).
-  var stopsAfterEachTest: Int?
+  /// A `swift-test`'s is required of it, as the silence of its tests (`DescriptionReader.refuseTheSilenceOfSwiftTests`).
   var stopsWhenSilent: Int?
   package var onlyOn: GateSystem?
   var simulator: String?
@@ -230,7 +229,6 @@ struct DescriptionReader {
     entry.folder = text(.inFolder, of: fields)
     entry.environment = textsByName(.environment, of: fields) ?? [:]
     entry.stopsAfter = seconds(.stopsAfter, of: fields)
-    entry.stopsAfterEachTest = seconds(.stopsAfterEachTest, of: fields)
     entry.stopsWhenSilent = seconds(.stopsWhenSilent, of: fields)
     entry.onlyOn = onlyOn(fields, systems: systems)
     entry.simulator = text(.simulator, of: fields)
@@ -433,31 +431,32 @@ struct DescriptionReader {
     refuseTestsNoCheckBuilds(entry, fields, in: part)
     refuseAKindOfAnotherSystem(entry, fields, in: part, systems: systems)
     refuseWhatIsNotRead(by: entry, fields)
-    refuseTheBoundOfEachTest(entry, fields)
+    refuseTheSilenceOfSwiftTests(entry, fields)
   }
 
-  /// A `swift-test` ends its program once one test has run longer than `"stops-after-each-test"`, which is the one way a test
-  /// that hangs costs its step that alone: so each writes it, with a value under that of the step's own `"stops-after"`,
-  /// which is the library's `programTimeBound` where the entry gives none. No other kind's runner tells OneGate of each test
-  /// as it begins and ends while the step runs, so with another the key is refused as one that does not go with its kind.
-  mutating func refuseTheBoundOfEachTest(_ entry: DescribedEntry, _ fields: Fields) {
+  /// A `swift-test` is held to the silence of its tests, as `swift test` prints what they print in blocks: it writes
+  /// `"stops-when-silent"`, which ends the step once no test began or ended for that long in the run's event stream, above the
+  /// longest time in which one sound test of it runs alone, and with a value under that of the step's own `"stops-after"`,
+  /// which is the library's `programTimeBound` where the entry gives none, as past that the step is ended anyway. Every other
+  /// kind may write the key too, of what its program printed; it is not required there.
+  mutating func refuseTheSilenceOfSwiftTests(_ entry: DescribedEntry, _ fields: Fields) {
     guard entry.swiftTest != nil else { return }
-    let key = DescriptionKey.stopsAfterEachTest
-    guard let each = entry.stopsAfterEachTest else {
+    let key = DescriptionKey.stopsWhenSilent
+    guard let silence = entry.stopsWhenSilent else {
       refuse(
         fields.line,
-        "\(fields.what) runs swift test with no bound of one test: add \(key.example), which ends the step once a test "
-          + "runs longer than that (to begin from 120; one-gate times names the tests that took longest, where one needs more)"
-      )
+        "\(fields.what) runs swift test with no \"\(key.rawValue)\": write \"\(key.rawValue)\": 120, which ends the step once no "
+          + "test began or ended for that long in its event stream, above the longest time in which one test of it runs alone "
+          + "(one-gate times names the slowest)")
       return
     }
     let whole = entry.stopsAfter ?? Int(programTimeBound / .seconds(1))
-    guard each >= whole else { return }
+    guard silence >= whole else { return }
     refuse(
       fields.line(of: key),
-      "\"\(key.rawValue)\" of \(fields.what) is \(each), which is not less than the \(whole) s its \"\(DescriptionKey.stopsAfter.rawValue)\" "
+      "\"\(key.rawValue)\" of \(fields.what) is \(silence), which is not less than the \(whole) s its \"\(DescriptionKey.stopsAfter.rawValue)\" "
         + "gives the whole step\(entry.stopsAfter == nil ? ", the library's own where none is written" : ""): write one under that, "
-        + "as \(key.example)")
+        + "as \"\(key.rawValue)\": \(whole / 2)")
   }
 
   /// What an entry writes again is a file kept with the rest, and one of its `"reads"`, as an edit of it by hand is

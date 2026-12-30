@@ -8,6 +8,10 @@ private let epoch = SuspendingClock().systemEpoch
 
 private func at(_ seconds: Double) -> SuspendingClock.Instant { epoch + .seconds(seconds) }
 
+private func onTheBounds(_ seconds: Double) -> ContinuousClock.Instant {
+  ContinuousClock.now + .seconds(seconds)
+}
+
 private let flies = "KiteTests.flies()/Kites.swift:3:4"
 private let cases = "KiteTests.cases(n:)/Kites.swift:7:2"
 
@@ -27,106 +31,134 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
   return Data((text + "}}").utf8)
 }
 
-/// A test is told over the bound from when it began, by the instant its record carries, and never once it ended.
-@Test func aTestIsToldOverTheBoundFromWhenItBeganAndNeverOnceItEnded() throws {
+/// A test is under way from its `testStarted` until it ends, is skipped or is cancelled, and is told by its name and place.
+@Test func aTestIsUnderWayFromWhenItBeganUntilItEnded() {
   var underWay = TestsUnderWay()
-  underWay.read(event("testStarted", of: flies, at: 10))
-  #expect(underWay.oldest(at: at(69))?.ran == .seconds(59))
-  #expect(underWay.oldest(at: at(70))?.ran == .seconds(60))
-  let told = try #require(underWay.oldest(at: at(71)))
-  #expect(told.id == flies)
-  #expect(told.test.place == "Kites.swift:3:4")
-  #expect(told.ran == .seconds(61))
-  #expect(TestsUnderWay.name(of: told.id) == "KiteTests.flies()")
+  underWay.read([event("testStarted", of: flies, at: 10)])
+  #expect(underWay.underWay().map(\.name) == ["KiteTests.flies()"])
+  #expect(underWay.underWay().map { $0.place ?? "" } == ["Kites.swift:3:4"])
   for kind in ["testEnded", "testSkipped", "testCancelled"] {
     var underWay = TestsUnderWay()
-    underWay.read(event("testStarted", of: flies, at: 10))
-    underWay.read(event(kind, of: flies, at: 70.5))
-    #expect(underWay.oldest(at: at(71)) == nil, "\(kind)")
-    #expect(underWay.tests.isEmpty, "\(kind)")
+    underWay.read([event("testStarted", of: flies, at: 10)])
+    underWay.read([event(kind, of: flies, at: 70.5)])
+    #expect(underWay.underWay().isEmpty, "\(kind)")
   }
 }
 
-/// A parameterized test is measured by each of its cases from when the case began, and by itself from when it began and
-/// from the end of its last case under way.
-@Test func aParameterizedTestIsMeasuredByEachCaseAndByItselfWhereNoCaseRuns() {
+/// The silence is counted from the first record of a test on, and from then by when a test or a case of one began or ended:
+/// a look at which nothing came makes it grow by the time since the look before, and one at which something came ends it.
+@Test func theSilenceIsCountedFromTheFirstRecordOfATestOn() {
   var underWay = TestsUnderWay()
-  underWay.read(event("testStarted", of: cases, at: 0))
-  #expect(underWay.oldest(at: at(1))?.ran == .seconds(1))
-  underWay.read(event("testCaseStarted", of: cases, at: 1))
-  underWay.read(event("testCaseStarted", of: cases, at: 2))
-  #expect(underWay.oldest(at: at(3))?.ran == .seconds(2))
-  #expect(underWay.oldest(at: at(3))?.test.cases == [at(1), at(2)])
-  underWay.read(event("testCaseEnded", of: cases, at: 3.5))
-  #expect(underWay.oldest(at: at(4))?.ran == .seconds(2))
-  #expect(underWay.oldest(at: at(4))?.test.cases == [at(2)])
-  underWay.read(event("testCaseCancelled", of: cases, at: 5))
-  #expect(
-    underWay.oldest(at: at(6))?.test
-      == TestsUnderWay.Test(place: "Kites.swift:7:2", itself: at(5), casesBegun: 2, casesEnded: 2))
-  // an end with no case under way ends nothing
-  underWay.read(event("testCaseEnded", of: cases, at: 6.5))
-  #expect(underWay.oldest(at: at(7))?.ran == .seconds(2))
+  // before the first record of a test, however long the build takes, nothing is counted
+  #expect(underWay.silentFor(at: onTheBounds(0)) == nil)
+  #expect(underWay.silentFor(at: onTheBounds(500)) == nil)
+  underWay.read([event("runStarted")])
+  #expect(underWay.silentFor(at: onTheBounds(600)) == nil)
+  underWay.read([event("testStarted", of: flies, at: 0)])
+  let began = onTheBounds(0)
+  #expect(underWay.silentFor(at: began) == .zero)
+  #expect(underWay.silentFor(at: began + .seconds(30)) == .seconds(30))
+  #expect(underWay.silentFor(at: began + .seconds(61.5)) == .seconds(61.5))
+  underWay.read([event("testCaseStarted", of: cases, at: 1)])
+  let ofTheCase = began + .seconds(62)
+  #expect(underWay.silentFor(at: ofTheCase) == .zero)
+  #expect(underWay.silentFor(at: ofTheCase + .seconds(3)) == .seconds(3))
+  underWay.read([event("testCaseEnded", of: cases, at: 2)])
+  #expect(underWay.silentFor(at: ofTheCase + .seconds(4)) == .zero)
+  underWay.read([event("testCaseCancelled", of: cases, at: 3)])
+  #expect(underWay.silentFor(at: ofTheCase + .seconds(5)) == .zero)
+  underWay.read([event("testSkipped", of: flies, at: 4)])
+  #expect(underWay.silentFor(at: ofTheCase + .seconds(6)) == .zero)
+  // a record of another kind is no activity of the tests
+  underWay.read([event("issueRecorded", of: flies, at: 6)])
+  underWay.read([event("valueAttached", of: flies, at: 6)])
+  #expect(underWay.silentFor(at: ofTheCase + .seconds(7)) == .seconds(1))
 }
 
-/// A case's end names no case: each ends the oldest under way, so of those kept the first began no later than any that is
-/// really under way, and no test is told to have run longer than one did.
-@Test func aCaseThatEndedBeforeOneBegunBeforeItEndsTheOldestKept() {
+/// From a run's end nothing is counted until a test of the next product begins, as the start of each further product is no
+/// silence of the tests: it is bounded by `"stops-after"` alone.
+@Test func fromARunsEndNothingIsCountedUntilATestOfTheNextProductBegins() {
   var underWay = TestsUnderWay()
-  underWay.read(event("testStarted", of: cases, at: 0))
-  underWay.read(event("testCaseStarted", of: cases, at: 1))
-  underWay.read(event("testCaseStarted", of: cases, at: 2))
-  // the one begun at 2 ended first, which the stream does not say
-  underWay.read(event("testCaseEnded", of: cases, at: 2.5))
-  #expect(underWay.oldest(at: at(3))?.test.cases == [at(2)])
-  #expect(underWay.oldest(at: at(3))?.ran == .seconds(1))
+  underWay.read([event("testStarted", of: flies, at: 0)])
+  underWay.read([event("testEnded", of: flies, at: 1)])
+  let began = onTheBounds(0)
+  #expect(underWay.silentFor(at: began) == .zero)
+  underWay.read([event("runEnded", at: 2)])
+  #expect(underWay.silentFor(at: began + .seconds(5)) == nil)
+  #expect(underWay.silentFor(at: began + .seconds(500)) == nil)
+  underWay.read([event("runStarted", at: 502)])
+  #expect(underWay.silentFor(at: began + .seconds(501)) == nil)
+  underWay.read([event("testStarted", of: cases, at: 503)])
+  #expect(underWay.silentFor(at: began + .seconds(502)) == .zero)
+  #expect(underWay.silentFor(at: began + .seconds(503)) == .seconds(1))
+  // the end of the last test and the run's end in one look count nothing
+  underWay.read([event("testEnded", of: cases, at: 504), event("runEnded", at: 504.5)])
+  #expect(underWay.silentFor(at: began + .seconds(505)) == nil)
 }
 
-/// A suite is not measured, and a case of a test that never began is not kept.
-@Test func aSuiteIsNotMeasured() {
+/// The records of a look are taken in the order of their instants, not of their files: those of several streams come by
+/// their names, which is no order in time. A product whose last test ended and that then hangs inside the runner, its file
+/// read before another's that ended earlier, would have the counting ended for good by that other's `runEnded` were the
+/// files' order kept; in time that end came first, and the silence of the first is counted from its test's end. Where
+/// products interleave, so that one ends while a test of another is under way, the run's end ends nothing: that test is
+/// counted from.
+@Test func theRecordsOfALookAreTakenInTheOrderOfTheirInstants() {
   var underWay = TestsUnderWay()
-  underWay.read(event("testStarted", of: "KiteTests.Kites", at: 0))
-  underWay.read(event("testEnded", of: "KiteTests.Kites", at: 1))
-  underWay.read(event("testCaseStarted", of: cases, at: 1))
-  #expect(underWay.tests.isEmpty)
-  #expect(underWay.oldest(at: at(100)) == nil)
+  underWay.read([
+    // the file of the product that hangs after its test, read first by its name
+    event("runStarted", at: 0.31), event("testStarted", of: cases, at: 0.32),
+    event("testEnded", of: cases, at: 0.33),
+    // the file of the product that ended earlier, read after it
+    event("runStarted", at: 0.11), event("testStarted", of: flies, at: 0.12),
+    event("testEnded", of: flies, at: 0.13), event("runEnded", at: 0.14),
+  ])
+  let now = onTheBounds(0)
+  #expect(underWay.silentFor(at: now) == .zero)
+  #expect(underWay.silentFor(at: now + .seconds(9)) == .seconds(9))
+  // one that ends while a test of another product is under way ends nothing
+  var interleaved = TestsUnderWay()
+  interleaved.read([
+    event("runStarted", at: 0.21), event("testStarted", of: "T.hangs()/T.swift:1:2", at: 0.22),
+    event("runStarted", at: 0.31), event("testStarted", of: cases, at: 0.32),
+    event("testEnded", of: cases, at: 0.33), event("runEnded", at: 0.34),
+  ])
+  #expect(interleaved.underWay().map(\.name) == ["T.hangs()"])
+  #expect(interleaved.silentFor(at: now) == .zero)
+  #expect(interleaved.silentFor(at: now + .seconds(9)) == .seconds(9))
 }
 
-/// What is kept is the tests under way alone: it grows with those that run at once and ends as each ends, whatever many ran.
-@Test func whatIsKeptIsBoundedByHowManyTestsRunAtOnce() {
+/// Those under way are told the one that began first first, and of two that began together the one whose ID is first; what is
+/// kept is the tests under way alone, so it grows with those that run at once and ends as each ends, whatever many ran.
+@Test func thoseUnderWayAreToldInTheOrderTheyBegan() {
   var underWay = TestsUnderWay()
+  underWay.read([event("testStarted", of: "T.b()/T.swift:2:2", at: 1)])
+  underWay.read([event("testStarted", of: "T.a()/T.swift:1:2", at: 1)])
+  underWay.read([event("testStarted", of: flies, at: 0.5)])
+  #expect(underWay.underWay().map(\.name) == ["KiteTests.flies()", "T.a()", "T.b()"])
   let many = 10_000
-  for n in 0..<many { underWay.read(event("testStarted", of: "T.t\(n)()/T.swift:\(n):2", at: 0)) }
-  #expect(underWay.tests.count == many)
-  for n in 0..<many { underWay.read(event("testEnded", of: "T.t\(n)()/T.swift:\(n):2", at: 1)) }
-  #expect(underWay.tests.isEmpty)
-  #expect(underWay.oldest(at: at(1_000)) == nil)
+  for n in 0..<many { underWay.read([event("testStarted", of: "T.t\(n)()/T.swift:\(n):2", at: 2)]) }
+  #expect(underWay.tests.count == many + 3)
+  for n in 0..<many { underWay.read([event("testEnded", of: "T.t\(n)()/T.swift:\(n):2", at: 3)]) }
+  #expect(underWay.tests.count == 3)
+  #expect(underWay.underWay().count == 3)
 }
 
 /// A record of another kind is passed over unread; one that tells of a test and is not of the event's form is counted, from
 /// which the step is ended.
 @Test func aRecordThatTellsOfATestAndIsNotReadIsCounted() {
   var underWay = TestsUnderWay()
-  underWay.read(
+  underWay.read([
     Data(
       #"{"kind":"test","payload":{"id":"KiteTests.a()/Kites.swift:1:2","kind":"function","name":"a()"},"version":"6.3.0"}"#
-        .utf8))
-  underWay.read(event("issueRecorded", of: flies, at: 0))
-  underWay.read(event("valueAttached", of: flies, at: 0))
+        .utf8)
+  ])
+  underWay.read([event("issueRecorded", of: flies, at: 0)])
+  underWay.read([event("valueAttached", of: flies, at: 0)])
   #expect(underWay.notRead == 0)
   #expect(underWay.tests.isEmpty)
-  underWay.read(Data(#"{"kind":"event","payload":{"kind":"testStarted""#.utf8))
+  underWay.read([Data(#"{"kind":"event","payload":{"kind":"testStarted""#.utf8)])
   #expect(underWay.notRead == 1)
   #expect(underWay.tests.isEmpty)
-}
-
-/// An event with no instant of its own is read at the moment it is read.
-@Test func anEventWithNoInstantIsReadAtTheMomentItIsRead() throws {
-  let record = try JSONDecoder().decode(EventRecord.self, from: event("testStarted", of: flies))
-    .payload
-  var underWay = TestsUnderWay()
-  underWay.take(record, readAt: at(12))
-  #expect(underWay.oldest(at: at(15))?.ran == .seconds(3))
 }
 
 /// The stream is read as it grows, a whole record at a time, and a record too long to be held is passed over and counted.
@@ -174,48 +206,58 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
   }
 }
 
-/// What is said names the test as the runner writes it, with its place, how long it ran and the bound, the others that ran
-/// then, and last what to do.
-@Test func whatIsSaidOfATestOverItsBound() throws {
+/// What is said tells how long nothing came and the bound, then the tests under way with their places: one alone as the one
+/// that hangs, several as those among which it is, none as the runner's own hang; and last what to do.
+@Test func whatIsSaidOfTestsThatFellSilent() {
+  let bound = Duration.seconds(60)
+  let silent =
+    "for 61.5 s no test began or ended in its event stream, past the 60 s that \"stops-when-silent\" gives"
   var underWay = TestsUnderWay()
-  underWay.read(event("testStarted", of: "KiteTests.hangs()/Kites.swift:5:2", at: 0))
-  underWay.read(event("testStarted", of: cases, at: 1))
-  underWay.read(event("testCaseStarted", of: cases, at: 3))
-  underWay.read(event("testCaseStarted", of: cases, at: 3.5))
-  underWay.read(event("testCaseEnded", of: cases, at: 4))
-  let oldest = try #require(underWay.oldest(at: at(61.5)))
-  #expect(oldest.id == "KiteTests.hangs()/Kites.swift:5:2")
-  let over = TestOverItsBound(oldest: oldest, underWay: underWay, bound: .seconds(60), at: at(61.5))
-  #expect(over.said == "the test KiteTests.hangs() (Kites.swift:5:2) ran for 61.5 s")
+  underWay.read([event("testStarted", of: "KiteTests.hangs()/Kites.swift:5:2", at: 0)])
+  underWay.read([event("testStarted", of: cases, at: 1)])
+  let several = TestsSilent(
+    underWay: underWay.underWay(), silentFor: .seconds(61.5), bound: bound)
   #expect(
-    over.saidOfTheOthers
-      == "the other tests that ran then: KiteTests.cases(n:) (Kites.swift:7:2), run for 58 s in 1 of its cases"
-  )
+    several.said
+      == silent
+      + ", with 2 tests under way, among which the one that hangs is: KiteTests.hangs() (Kites.swift:5:2), "
+      + "KiteTests.cases(n:) (Kites.swift:7:2)")
   #expect(
-    saidOfATestOverItsBound(over).hasSuffix(
-      """
-      the other tests that ran then: KiteTests.cases(n:) (Kites.swift:7:2), run for 58 s in 1 of its cases
-      mend what KiteTests.hangs() waits for, or, where the test needs that long, raise "stops-after-each-test" in one-gate.json; do not run it again as it is
-      """
-    ))
-  // alone, and as a case
+    saidOfSilentTests(several)
+      == "mend what one of them waits for, or, where a sound test runs alone for longer than that, raise "
+      + "\"stops-when-silent\" in one-gate.json; do not run it again as it is")
+  // alone
   var alone = TestsUnderWay()
-  alone.read(event("testStarted", of: cases, at: 0))
-  alone.read(event("testCaseStarted", of: cases, at: 0))
-  let ofACase = TestOverItsBound(
-    oldest: try #require(alone.oldest(at: at(61))), underWay: alone, bound: .seconds(60), at: at(61)
-  )
+  alone.read([event("testStarted", of: "KiteTests.hangs()/Kites.swift:5:2", at: 0)])
+  let one = TestsSilent(underWay: alone.underWay(), silentFor: .seconds(2.5), bound: .seconds(2))
   #expect(
-    ofACase.said
-      == "a case of the test KiteTests.cases(n:) (Kites.swift:7:2), 1 of them begun and not ended, ran for 61 s at least"
-  )
-  #expect(ofACase.saidOfTheOthers == "no other test ran then")
+    one.said
+      == "for 2.5 s no test began or ended in its event stream, past the 2 s that \"stops-when-silent\" gives, "
+      + "with one test under way, which hangs: KiteTests.hangs() (Kites.swift:5:2)")
+  #expect(
+    saidOfSilentTests(one)
+      == "mend what KiteTests.hangs() waits for, or, where the test needs that long, raise \"stops-when-silent\" in "
+      + "one-gate.json; do not run it again as it is")
+  // none
+  let none = TestsSilent(underWay: [], silentFor: .seconds(120), bound: bound)
+  #expect(
+    none.said
+      == "for 120 s no test began or ended in its event stream, past the 60 s that \"stops-when-silent\" gives, "
+      + "with no test under way: what hangs is swift test or Swift Testing itself, not a test")
+  #expect(
+    saidOfSilentTests(none)
+      == "mend what swift test waits for, or, where its test products start slower than that, raise \"stops-when-silent\" "
+      + "in one-gate.json; do not run it again as it is")
   // no more than twenty are named
   var many = TestsUnderWay()
-  many.read(event("testStarted", of: flies, at: 0))
-  for n in 0..<25 { many.read(event("testStarted", of: "T.t\(n)()/T.swift:\(n):2", at: 0)) }
-  let twentyFive = TestOverItsBound(
-    oldest: try #require(many.oldest(at: at(61))), underWay: many, bound: .seconds(60), at: at(61))
-  #expect(twentyFive.saidOfTheOthers.hasSuffix("; and 5 more"))
-  #expect(twentyFive.saidOfTheOthers.components(separatedBy: "run for").count == 21)
+  many.read([event("testStarted", of: flies, at: 0)])
+  for n in 0..<25 { many.read([event("testStarted", of: "T.t\(n)()/T.swift:\(n):2", at: 0)]) }
+  let twentySix = TestsSilent(underWay: many.underWay(), silentFor: .seconds(61), bound: bound)
+  #expect(
+    twentySix.said.hasPrefix(
+      silent.replacing("61.5", with: "61")
+        + ", with 26 tests under way, among which the one that hangs is: "))
+  #expect(twentySix.said.hasSuffix("; and 6 more"))
+  #expect(twentySix.said.components(separatedBy: "Kites.swift:").count == 2)
+  #expect(twentySix.said.components(separatedBy: "T.swift:").count == 20)
 }

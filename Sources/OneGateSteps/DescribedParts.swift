@@ -375,19 +375,19 @@ private final class DescribedRun {
       text.replacing("{folder}", with: folder).replacing("{udid}", with: udid ?? "")
     }
 
-    /// Runs `words` under the entry's own program, with its variables and its bounds; `eachTest` where it runs Swift Testing's
-    /// tests, which is a `swift-test`'s bound of one test.
+    /// Runs `words` under the entry's own program, with its variables and its bounds; `silentTests` where it runs Swift Testing's
+    /// tests, whose `"stops-when-silent"` is that of its tests and not of what it printed.
     func attemptInOneLog(
       _ words: [String], in place: String, fix: String,
-      asItHangs: EndOfOneThatHangs? = nil, eachTest: BoundOfEachTest? = nil
+      asItHangs: EndOfOneThatHangs? = nil, silentTests: SilentTests? = nil
     ) throws -> (end: End, log: String) {
       try OneGateSteps.attemptInOneLog(
         entry.under.map(filled) + words, in: place,
         environment: entry.environment.mapValues(filled),
         stoppingAfter: entry.stopsAfter.map(Duration.seconds) ?? programTimeBound,
-        orSilentFor: entry.stopsWhenSilent,
+        orSilentFor: silentTests == nil ? entry.stopsWhenSilent : nil,
         fix: entry.fix.isEmpty ? fix : entry.fix, asItHangs: asItHangs, telling: turn,
-        eachTest: eachTest, clock: clock)
+        silentTests: silentTests, clock: clock)
     }
 
     /// `refused` with what the entry says to do.
@@ -441,10 +441,11 @@ private final class DescribedRun {
           + "list prints")
     }
     // refused as the description is read; said here too, where an entry was made otherwise
-    guard let boundOfEachTest = entry.stopsAfterEachTest else {
+    guard let silence = entry.stopsWhenSilent else {
       throw Refused(
-        "\(entry.name) runs swift test with no \"\(DescriptionKey.stopsAfterEachTest.rawValue)\": write it, as "
-          + DescriptionKey.stopsAfterEachTest.example)
+        "\(entry.name) runs swift test with no \"\(DescriptionKey.stopsWhenSilent.rawValue)\": write "
+          + "\"\(DescriptionKey.stopsWhenSilent.rawValue)\": 120, which ends the step once no test began or ended for that long"
+      )
     }
     let (end, output) = try running.attemptInOneLog(
       try tests.words(cores: cores, picked: chosen.count == whole.count ? nil : chosen)
@@ -453,7 +454,7 @@ private final class DescribedRun {
       asItHangs: { program, output in
         try endOfHungSwiftTests(program, printingTo: output, root: root)
       },
-      eachTest: BoundOfEachTest(events: events, stopsAfter: .seconds(boundOfEachTest)))
+      silentTests: SilentTests(events: events, silentFor: .seconds(silence)))
     // before how they ended, as a run that failed recorded some too
     let warnings = saidOfWarnings(in: output)
     for said in warnings.isEmpty ? ["its output holds no warning of its tests"] : warnings {
@@ -996,15 +997,15 @@ func lastLine(of file: FileHandle) throws -> String {
 /// test that makes a bound run out at a moment of its own.
 package typealias ClockOfBounds = @Sendable () -> ContinuousClock.Instant
 
-/// The bound of one test of a `swift-test` and the file Swift Testing's event stream is written to, from which each test's
-/// beginning and end are read as the run goes on (`TestsUnderWay`). No other kind's runner tells OneGate of each test while
-/// the step runs.
-package struct BoundOfEachTest: Sendable {
+/// What ends a `swift-test` whose tests fell silent: no test, or case of one, began or ended in Swift Testing's event stream
+/// at `events` for `silentFor`, counted from the first record of a test on (`TestsUnderWay`). No other kind's runner tells
+/// OneGate of each test while the step runs.
+package struct SilentTests: Sendable {
   package let events: String
-  package let stopsAfter: Duration
+  package let silentFor: Duration
 
-  package init(events: String, stopsAfter: Duration) {
-    (self.events, self.stopsAfter) = (events, stopsAfter)
+  package init(events: String, silentFor: Duration) {
+    (self.events, self.silentFor) = (events, silentFor)
   }
 }
 
@@ -1013,19 +1014,18 @@ package struct BoundOfEachTest: Sendable {
 /// of its tests given to the run's timer, and with `silence` ended too once it printed nothing for that many seconds, its first line
 /// waited for as any other. One past a bound is ended by `asItHangs`, whose words are shown with the refusal, and let
 /// go of where that is nil. With `telling`, the file of a lock, those that wait for it are told how long the program has
-/// printed nothing. With `eachTest`, a test of the run begun longer than its bound ago that did not end ends the program
-/// as `asItHangs` does, and the step is refused with that test (`TestOverItsBound`); the program is then given the
+/// printed nothing. With `silentTests`, a `swift test` in whose event stream no test began or ended for that long is ended
+/// as `asItHangs` does, and the step is refused with the tests under way (`TestsSilent`); the program is then given the
 /// temporary folder `tmp` of this call's own, unless `environment` names a `TMPDIR`, which is the folder where SwiftPM
-/// keeps the stream of each test product's process meanwhile (`EventStreamsOfARunFollowed`). The bounds of the step and of
-/// its silence go by `clock`, that of a test by the clock of the instants its records carry; but where none of `silence`,
-/// `asItHangs`, `eachTest` and `telling` is given: ProcessRunner waits then, by the system's.
+/// keeps the stream of each test product's process meanwhile (`EventStreamsOfARunFollowed`). Both bounds go by `clock`; but
+/// where none of `silence`, `asItHangs`, `silentTests` and `telling` is given: ProcessRunner waits then, by the system's.
 func attemptInOneLog(
   _ words: [String], in folder: String, environment: [String: String],
   stoppingAfter bound: Duration,
   orSilentFor silence: Int?, fix: String, asItHangs: EndOfOneThatHangs?, telling: String? = nil,
-  eachTest: BoundOfEachTest? = nil, clock: ClockOfBounds = { .now }
+  silentTests: SilentTests? = nil, clock: ClockOfBounds = { .now }
 ) throws -> (end: End, log: String) {
-  if silence == nil, asItHangs == nil, telling == nil, eachTest == nil {
+  if silence == nil, asItHangs == nil, telling == nil, silentTests == nil {
     let (end, log) = try attemptInOneLog(
       words, in: folder, environment: .ofThisProcess(adding: environment), outputUpTo: .max,
       stoppingAfter: bound)
@@ -1047,7 +1047,7 @@ func attemptInOneLog(
     var toTheLine = telling.map { SilenceToldToThoseThatWait(under: $0, at: clock()) }
     defer { toTheLine?.end() }
     var environment = environment
-    if eachTest != nil {
+    if silentTests != nil {
       // where SwiftPM keeps the stream of each test product's process: a folder of this call's own, that none else writes in,
       // unless the entry names one
       let temporary = environment["TMPDIR"] ?? "\(scratch)/tmp"
@@ -1057,10 +1057,12 @@ func attemptInOneLog(
       }
       environment["TMPDIR"] = temporary
     }
-    var streams = eachTest.map {
+    var streams = silentTests.map {
       EventStreamsOfARunFollowed(given: $0.events, temporary: environment["TMPDIR"])
     }
     var underWay = TestsUnderWay()
+    // a bound of silence is looked for at least four times within it, and at most once a second
+    let silenceBound = silence.map(Duration.seconds) ?? silentTests?.silentFor
     var program = try Running(
       words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(file),
       errors: .file(file))
@@ -1071,9 +1073,7 @@ func attemptInOneLog(
     var silenceSoFar = SilenceOfAProgram(at: clock())
     var size = UInt64(0)
     while true {
-      switch try program.wait(
-        upTo: silence.map { min(.seconds(1), .seconds($0) / 4) } ?? .seconds(1))
-      {
+      switch try program.wait(upTo: silenceBound.map { min(.seconds(1), $0 / 4) } ?? .seconds(1)) {
       case .ended(let end):
         let text = try trimmedText(of: output)
         RunTimer.current?.tests(in: text)
@@ -1091,9 +1091,9 @@ func attemptInOneLog(
       }
       toTheLine?.look(at: now, printed: printed != size)
       size = printed
-      // by the instants the records carry, which are the suspending clock's, and by that clock now
-      if let eachTest {
-        for record in try streams?.look() ?? [] { underWay.read(record) }
+      // by the clock of the bounds, as the records are read at each look
+      if let silentTests {
+        underWay.read(try streams?.look() ?? [])
         if underWay.notRead > 0 {
           let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
           let end = End.stoppedByThisProcess(stop)
@@ -1105,18 +1105,16 @@ func attemptInOneLog(
             end: end)
         }
         // taken as the decision is made, before the program is asked for its stacks and ended
-        if let over = underWay.oldest(at: .now), over.ran > eachTest.stopsAfter {
-          let over = TestOverItsBound(
-            oldest: over, underWay: underWay, bound: eachTest.stopsAfter, at: .now)
+        if let silentFor = underWay.silentFor(at: now), silentFor > silentTests.silentFor {
+          let silent = TestsSilent(
+            underWay: underWay.underWay(), silentFor: silentFor, bound: silentTests.silentFor)
           let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
           let end = End.stoppedByThisProcess(stop)
           throw Refused(
             failure(
               text, why: why(text) + seen,
-              said:
-                "swift test ended with \(end.whatHappened), as \(over.said), past the \(eachTest.stopsAfter.inSeconds) that "
-                + "\"\(DescriptionKey.stopsAfterEachTest.rawValue)\" gives one test\n"
-                + saidOfATestOverItsBound(over)),
+              said: "swift test ended with \(end.whatHappened), as \(silent.said)\n"
+                + saidOfSilentTests(silent)),
             end: end)
         }
       }

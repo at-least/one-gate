@@ -1,85 +1,87 @@
 import Foundation
 
 /// The tests of a run of Swift Testing that began and did not end, as its event stream tells of them while the run goes on,
-/// each with when what runs in it began by the clock of the stream's own instants. It holds `"stops-after-each-test"`: a
-/// test that began longer than that ago and did not end ends the step (`attemptInOneLog` in DescribedParts.swift). A test is
-/// measured by the instant its records carry and not by the moment they were read, so a stream that comes late tells the
-/// same; one that is read only once the run is over ends nothing, as that run is over.
-///
-/// A test's own time runs from its `testStarted`. A parameterized test is measured by each of its cases from the case's
-/// `testCaseStarted`, and by the test itself from its `testStarted` until its first case begins and whenever none of its
-/// cases is under way: so a case is never measured before it began, which is what the runner counts too (a test whose task
-/// waits for its turn is told by the runner to have run all that time). A case's end names no case, so each end ends the
-/// oldest case under way; of the cases under way the oldest began no later than the first kept, so no test is told over the
-/// bound that did not run that long. A suite is not measured. What is kept is the tests under way, one entry for each, and
-/// each goes as it ends: it is bounded by how many run at once and not by how many there are. The whole stream is read
-/// once the run ended, by `EventStreamOfARun`.
+/// and how long none began or ended: by it a `swift-test` is held to its `"stops-when-silent"`, as `swift test` prints what
+/// its tests print in blocks, so its output says whether anything happens only late (`attemptInOneLog` in DescribedParts.swift).
+/// The silence is counted from the first record of a test on: the build before it and the start of each further test product are
+/// no silence of the tests, the latter told by the `runEnded` of the product before, where no test is under way, and both are
+/// bounded by `"stops-after"` alone. What is kept is the tests under way, one entry for each and gone as it ends, so it is
+/// bounded by how many tests the run has and not by how long the run is. No time is told of a test, as its task is made, and
+/// so begun, long before its body runs where it waits for its turn. The whole stream is read once the run ended, by
+/// `EventStreamOfARun`.
 struct TestsUnderWay: Equatable {
   /// A test function begun and not ended.
   struct Test: Equatable {
     /// `File.swift:8:4`, as the test's ID ends; nil where it ends in no place.
     let place: String?
-    /// When the test began what it runs of its own: at its `testStarted`, and again where its last case under way ended.
-    /// It is not asked while a case is under way, as the test is measured by that case then.
-    var itself: SuspendingClock.Instant
-    /// Its cases that began and did not end, the oldest first.
-    var cases: [SuspendingClock.Instant] = []
-    /// How many of its cases began and ended in all.
-    var casesBegun = 0
-    var casesEnded = 0
-
-    /// When what runs in the test began.
-    var began: SuspendingClock.Instant { cases.first ?? itself }
+    /// When its `testStarted` came by the clock of its own instant, for the order of those under way alone and told nowhere.
+    let began: SuspendingClock.Instant
   }
 
   /// The tests begun and not ended, by the ID the stream writes for them.
   private(set) var tests: [String: Test] = [:]
   /// The records that tell of a test and were not read, as they are longer than is held or not of the event's form. From the
-  /// first of them it is not known whether a test ended, so the step is ended rather than told of a test over the bound.
+  /// first of them it is not known whether a test ended, so the step is ended rather than held to the silence of its tests.
   private(set) var notRead = 0
+  /// When a test or a case of one last began or ended, by the clock of the bounds: nil before the first did, and from a run's
+  /// end until a test of the next product begins.
+  private var lastActive: ContinuousClock.Instant?
+  /// Whether a test or a case of one began or ended since `lastActive` was set.
+  private var active = false
 
-  /// Reads one record of the stream, a line of JSON. A record of a kind nothing is taken from is passed over unread.
-  mutating func read(_ record: Data) {
-    let kinds = EventStreamOfARun.kindsNamed(in: record)
-    guard !kinds.isEmpty, kinds.isSubset(of: Self.kindsRead) else { return }
-    guard let event = try? JSONDecoder().decode(EventRecord.self, from: record).payload else {
-      notRead += 1
-      return
+  /// Reads the records of a look, a line of JSON each, in the order of the instants they carry: those of several streams come
+  /// by their files, which is no order in time, and a run's end is to end the counting where it came, before or after the next
+  /// product's first test. A record of a kind nothing is taken from is passed over unread.
+  mutating func read(_ records: [Data]) {
+    let events: [(at: Double, event: EventRecord.Payload)] = records.compactMap { record in
+      let kinds = EventStreamOfARun.kindsNamed(in: record)
+      guard !kinds.isEmpty, kinds.isSubset(of: Self.kindsRead) else { return nil }
+      guard let event = try? JSONDecoder().decode(EventRecord.self, from: record).payload else {
+        notRead += 1
+        return nil
+      }
+      return (event.instant?.absolute ?? .greatestFiniteMagnitude, event)
     }
-    take(event, readAt: .now)
+    for (_, event) in events.sorted(by: { $0.at < $1.at }) { take(event) }
   }
 
-  /// Of the payloads that say of a test that it began or ended, with the kinds of the records themselves.
+  /// Of the payloads that say of a test or a case that it began or ended, with a run's end, and the kinds of the records
+  /// themselves.
   private static let kindsRead: Set<String> = [
-    "event", "testStarted", "testEnded", "testSkipped", "testCancelled", "testCaseStarted",
-    "testCaseEnded",
-    "testCaseCancelled",
+    "event", "runEnded", "testStarted", "testEnded", "testSkipped", "testCancelled",
+    "testCaseStarted", "testCaseEnded", "testCaseCancelled",
   ]
 
-  /// Takes one event. `readAt` is now by the suspending clock, for an event that carries no instant of its own.
-  mutating func take(_ event: EventRecord.Payload, readAt: SuspendingClock.Instant) {
-    let at = event.instant?.onTheSuspendingClock ?? readAt
+  /// Takes one event.
+  mutating func take(_ event: EventRecord.Payload) {
     switch event.kind {
     case "testStarted" where event.isOfAFunction:
       guard let id = event.testID else { return }
-      tests[id] = Test(place: Self.place(of: id), itself: at)
+      active = true
+      tests[id] = Test(
+        place: Self.place(of: id), began: event.instant?.onTheSuspendingClock ?? .now)
     case "testEnded", "testSkipped", "testCancelled":
+      active = true
       guard let id = event.testID, event.isOfAFunction else { return }
       tests[id] = nil
-    case "testCaseStarted":
-      guard let id = event.testID, tests[id] != nil else { return }
-      tests[id]?.cases.append(at)
-      tests[id]?.casesBegun += 1
-    case "testCaseEnded", "testCaseCancelled":
-      guard let id = event.testID, var test = tests[id], !test.cases.isEmpty else { return }
-      test.cases.removeFirst()
-      test.casesEnded += 1
-      // the test goes on by itself from the end of its last case under way
-      if test.cases.isEmpty { test.itself = at }
-      tests[id] = test
+    case "testCaseStarted", "testCaseEnded", "testCaseCancelled":
+      active = true
+    case "runEnded" where tests.isEmpty:
+      // the start of each further product is no silence of the tests: from a run's end nothing is counted until a test
+      // begins. Where a test of another product is under way, the products interleave, and that one is counted from
+      (active, lastActive) = (false, nil)
     default:
       return
     }
+  }
+
+  /// How long at `now` nothing began or ended since the look before; nil where it is not counted: before the first record of
+  /// a test, and from a run's end until a test of the next product begins. The time is that of the clock of the bounds at the
+  /// looks, so it is shorter than what really went by by less than one look.
+  mutating func silentFor(at now: ContinuousClock.Instant) -> Duration? {
+    if active { lastActive = now }
+    active = false
+    return lastActive.map { now - $0 }
   }
 
   /// `File.swift:8:4` of `Target.Suite/name()/File.swift:8:4`, nil where the ID has no place.
@@ -90,19 +92,13 @@ struct TestsUnderWay: Equatable {
   /// `Target.Suite/name()` of `Target.Suite/name()/File.swift:8:4`.
   static func name(of id: String) -> String { id.replacing(placeInAnID, with: "") }
 
-  /// The test under way that began first, with how long it has run at `now`; of two that began together, the one whose ID is first.
-  func oldest(at now: SuspendingClock.Instant) -> (id: String, test: Test, ran: Duration)? {
-    tests.map { (id: $0.key, test: $0.value, ran: $0.value.began.duration(to: now)) }
-      .max { $0.ran != $1.ran ? $0.ran < $1.ran : $0.id > $1.id }
-  }
-
-  /// Those under way at `now` but `one`, the one that began first first.
-  func others(than one: String, at now: SuspendingClock.Instant) -> [(
-    id: String, test: Test, ran: Duration
-  )] {
-    tests.filter { $0.key != one }
-      .map { (id: $0.key, test: $0.value, ran: $0.value.began.duration(to: now)) }
-      .sorted { $0.ran != $1.ran ? $0.ran > $1.ran : $0.id < $1.id }
+  /// Those under way, the one that began first first; of two that began together, the one whose ID is first.
+  func underWay() -> [(name: String, place: String?)] {
+    tests
+      .sorted {
+        $0.value.began != $1.value.began ? $0.value.began < $1.value.began : $0.key < $1.key
+      }
+      .map { (Self.name(of: $0.key), $0.value.place) }
   }
 }
 
@@ -200,81 +196,78 @@ struct EventStreamsOfARunFollowed {
   }
 }
 
-/// How many tests under way are named beside the one over the bound; the rest are counted.
-private let mostOthersNamed = 20
+/// How many tests under way are named; the rest are counted.
+private let mostNamed = 20
 
-/// What ends a `swift test` as one of its tests ran past `"stops-after-each-test"`: the test, with its place and how long it
-/// ran, the others that ran at that moment, what may still run, and last what to do.
-struct TestOverItsBound {
-  let name: String
-  let place: String?
-  /// Nil of a test measured by itself; some where a case of it is, with how many of its cases began and did not end.
-  let inACase: Int?
-  let ran: Duration
+/// What ends a `swift-test` whose tests fell silent: how long nothing began or ended and the bound, the tests under way then,
+/// among which the one that hangs is, and last what to do.
+struct TestsSilent {
+  let underWay: [(name: String, place: String?)]
+  /// How long nothing began or ended as the step was ended.
+  let silentFor: Duration
   let bound: Duration
-  let others: [(name: String, place: String?, ran: Duration, cases: Int)]
 
-  /// `oldest` is the test over the bound and `underWay` all that ran then, both of `TestsUnderWay`.
-  init(
-    oldest: (id: String, test: TestsUnderWay.Test, ran: Duration), underWay: TestsUnderWay,
-    bound: Duration, at now: SuspendingClock.Instant
-  ) {
-    name = TestsUnderWay.name(of: oldest.id)
-    place = oldest.test.place
-    inACase = oldest.test.cases.isEmpty ? nil : oldest.test.cases.count
-    ran = oldest.ran
+  /// `underWay` of `TestsUnderWay` as the step is ended.
+  init(underWay: [(name: String, place: String?)], silentFor: Duration, bound: Duration) {
+    self.underWay = underWay
+    self.silentFor = silentFor
     self.bound = bound
-    others = underWay.others(than: oldest.id, at: now).map {
-      (TestsUnderWay.name(of: $0.id), $0.test.place, $0.ran, $0.test.cases.count)
-    }
   }
 
-  /// The test and how long it ran: by itself, or as a case, which is told to have run that long at least as a case's end
-  /// names no case.
+  /// The first `mostNamed` named, each with its place, and the rest counted.
+  private var named: String {
+    let names = underWay.prefix(mostNamed).map { "\($0.name)\($0.place.map { " (\($0))" } ?? "")" }
+    let more = underWay.count - mostNamed
+    return names.joined(separator: ", ") + (more > 0 ? "; and \(more) more" : "")
+  }
+
+  /// What happened, after `swift test ended with …, as`: how long nothing came, the bound, and the tests under way, one alone
+  /// named as the one that hangs.
   var said: String {
-    let at = place.map { " (\($0))" } ?? ""
-    if let inACase {
+    let silent =
+      "for \(Self.said(silentFor)) no test began or ended in its event stream, past the \(Self.said(bound)) that "
+      + "\"\(DescriptionKey.stopsWhenSilent.rawValue)\" gives"
+    switch underWay.count {
+    case 0:
       return
-        "a case of the test \(name)\(at), \(inACase) of them begun and not ended, ran for \(Self.said(ran)) at least"
+        "\(silent), with no test under way: what hangs is swift test or Swift Testing itself, not a test"
+    case 1:
+      return "\(silent), with one test under way, which hangs: \(named)"
+    default:
+      return
+        "\(silent), with \(underWay.count) tests under way, among which the one that hangs is: \(named)"
     }
-    return "the test \(name)\(at) ran for \(Self.said(ran))"
   }
 
-  /// The others that ran then, the one that began first first, the first `mostOthersNamed` named and the rest counted.
-  var saidOfTheOthers: String {
-    func said(_ other: (name: String, place: String?, ran: Duration, cases: Int)) -> String {
-      "\(other.name)\(other.place.map { " (\($0))" } ?? ""), run for \(Self.said(other.ran))"
-        + (other.cases > 0 ? " in \(other.cases) of its cases" : "")
-    }
-    let named = others.prefix(mostOthersNamed).map(said).joined(separator: "; ")
-    let more = others.count - mostOthersNamed
-    return others.isEmpty
-      ? "no other test ran then"
-      : "the other tests that ran then: \(named)\(more > 0 ? "; and \(more) more" : "")"
-  }
-
-  /// How long a test ran, as a test's time is told to a tenth of a second and no finer: "2.5 s", "61 s".
-  static func said(_ ran: Duration) -> String {
-    let tenths = ((ran / .seconds(1)) * 10).rounded() / 10
+  /// How long, as a test's time is told to a tenth of a second and no finer: "2.5 s", "61 s".
+  static func said(_ time: Duration) -> String {
+    let tenths = ((time / .seconds(1)) * 10).rounded() / 10
     return tenths == tenths.rounded() ? "\(Int(tenths)) s" : "\(tenths) s"
   }
 }
 
-/// What the refusal of that end says after how the program was stopped, which says what may still run as at `"stops-after"`:
-/// the tests that ran then, and last what to do.
-func saidOfATestOverItsBound(_ over: TestOverItsBound) -> String {
-  [
-    over.saidOfTheOthers,
-    "mend what \(over.name) waits for, or, where the test needs that long, raise "
-      + "\"\(DescriptionKey.stopsAfterEachTest.rawValue)\" in \(descriptionFile); do not run it again as it is",
-  ].joined(separator: "\n")
+/// The last line of the refusal of that end: what to do.
+func saidOfSilentTests(_ silent: TestsSilent) -> String {
+  let raise = "raise \"\(DescriptionKey.stopsWhenSilent.rawValue)\" in \(descriptionFile)"
+  let again = "do not run it again as it is"
+  switch silent.underWay.count {
+  case 0:
+    return
+      "mend what swift test waits for, or, where its test products start slower than that, \(raise); \(again)"
+  case 1:
+    return
+      "mend what \(silent.underWay[0].name) waits for, or, where the test needs that long, \(raise); \(again)"
+  default:
+    return
+      "mend what one of them waits for, or, where a sound test runs alone for longer than that, \(raise); \(again)"
+  }
 }
 
 /// Why a step is ended where a record of the stream that tells of a test could not be read as the run went on.
 func saidOfARecordOfTheStreamNotRead(_ count: Int) -> String {
   "\(count) records of Swift Testing's event stream that tell of a test were not read as the run went on: longer than "
     + "\(EventStreamOfARun.mostBytesOfARecord) bytes, or not of the event's form. From then whether a test ended is not known, "
-    + "so the step was ended rather than told of a test over the bound of one: where a test's name or a case's arguments are "
+    + "so the step was ended rather than held to the silence of its tests: where a test's name or a case's arguments are "
     + "that long, shorten them; where the records are of another form, Swift Testing's stream of version "
     + "\(versionOfTheEventStream) is not what it was: tell OneGate's session"
 }
