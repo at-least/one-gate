@@ -11,17 +11,26 @@ package struct Jar: Sendable {
     self.sha256 = sha256
   }
 
-  static let detekt = Jar(
+  /// The detekt OneGate runs, whose rules its configuration (`detektConfiguration`) name. `detekt(reading:…)` names
+  /// it where it is kept, and it is fetched as detekt's program starts (writeStandardFiles(namedIn:)), so that a test
+  /// that reads the words fetches nothing.
+  package static let detekt = Jar(
     url:
       "https://github.com/detekt/detekt/releases/download/v\(detektVersion)/detekt-cli-\(detektVersion)-all.jar",
     sha256: "ccd64e300167dea08270c51b67d5aee0cf1d5f89b1be9f03da8a9dfd4f7dcc4c")
 
-  /// The detekt OneGate runs, whose rules its configuration (`detektConfiguration`) names.
-  static let detektVersion = "2.0.0-alpha.8"
+  package static let detektVersion = "2.0.0-alpha.8"
+
+  /// The last part of the jar's URL, under which it is kept.
+  package var name: String { url.split(separator: "/").last.map(String.init) ?? "" }
+
+  /// Where the jar is kept in `folder` once fetched, under the last part of its URL: the words of a program that runs it
+  /// name this before it is there.
+  package func kept(in folder: String) -> String { "\(folder)/\(name)" }
 
   /// A file kept there was checked when it was kept.
   package func fetched(into folder: String) throws -> String {
-    let kept = "\(folder)/\(url.split(separator: "/").last ?? "")"
+    let kept = kept(in: folder)
     if FileManager.default.fileExists(atPath: kept) { return kept }
     try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     let part = "\(kept).\(UUID().uuidString)"

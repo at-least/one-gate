@@ -6,9 +6,11 @@ import Testing
 @testable import OneGateSteps
 
 /// A run of detekt with no detekt and no Java: OneGate's jar is in the run's own home, and `java` a script that reports
-/// the plant, each `println` it is given and each `Missing` it cannot resolve, as detekt would.
+/// the plant, each `println` it is given and each `Missing` it cannot resolve, as detekt would. Where `oneGatesJarKept`
+/// is false the jar is not there and `curl` a script that fails, as the step fetches the jar as detekt's program starts.
 private func withDetektInPlace(
   detektKeys: String = "", under: [String] = [], environment: [String: String] = [:],
+  oneGatesJarKept: Bool = true,
   _ body: (_ folder: String, _ detekt: () throws -> (end: End, log: String)) throws ->
     Void
 ) throws {
@@ -54,12 +56,15 @@ private func withDetektInPlace(
       "{\"systems\": [\"linux\", \"macOS\"], \"parts\": [{\"part\": \"p\", \"steps\": [\(entry)]}]}",
   ]) { folder in
     let home = "\(folder)/../home"
-    try write(
-      [
-        "bin/java": java, ".cache/one-gate/jars/detekt-cli-\(Jar.detektVersion)-all.jar": "",
-        ".cache/one-gate/jars/00/a.jar": "",
-      ], in: home)
+    var files = ["bin/java": java, ".cache/one-gate/jars/00/a.jar": ""]
+    if oneGatesJarKept {
+      files[".cache/one-gate/jars/detekt-cli-\(Jar.detektVersion)-all.jar"] = ""
+    } else {
+      files["bin/curl"] = "#!/bin/sh\nexit 1\n"
+    }
+    try write(files, in: home)
     try makeExecutable("\(home)/bin/java")
+    if !oneGatesJarKept { try makeExecutable("\(home)/bin/curl") }
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     try body(folder) {
       try attemptInOneLog(
@@ -94,6 +99,23 @@ private func withDetektInPlace(
     #expect(
       other.log.contains("sdk/test/B.kt:1:1 The method println"), "\(other.log)"
     )
+  }
+}
+
+/// Where OneGate's jar is not kept under the run's home, a "detekt" fetches it as detekt's program starts, not as its
+/// words are made: a fetch that fails is refused before detekt runs, naming the jar and where to put it, and the plant
+/// is removed though no program read it.
+@Test func theJarIsFetchedAsDetektsProgramStartsWhereItIsNotKept() throws {
+  try withDetektInPlace(oneGatesJarKept: false) { folder, detekt in
+    // the child's home is the run's with `..` folded, as NSHomeDirectory() reads CFFIXED_USER_HOME
+    let jars = "\((folder as NSString).deletingLastPathComponent)/home/.cache/one-gate/jars"
+    let refused = try detekt()
+    #expect(refused.end == .exited(1), "\(refused.log)")
+    #expect(
+      refused.log.contains(
+        "\(Jar.detekt.url) was not fetched into \(jars): the first run needs the "
+          + "network, or put the file there"), "\(refused.log)")
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/sdk/main/DetektPlant.kt"))
   }
 }
 

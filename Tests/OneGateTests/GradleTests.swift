@@ -52,10 +52,11 @@ import Testing
   ]
   #expect(gradleRefusal(run) == nil)
   #expect(gradleRefusal(run + ["--debug"]) == nil)
-  // detekt(reading:…)'s own words are the shape allowed
-  #expect(
-    gradleRefusal(try detekt(reading: "src", classpath: "a.jar", jdkHome: "/jdk", jvmTarget: "17"))
-      == nil)
+  // detekt(reading:…)'s own words are the shape allowed; their jar is named where it is kept and fetched as the program
+  // starts (writeStandardFiles(namedIn:)), so no test that reads the words fetches it
+  let ours = detekt(reading: "src", classpath: "a.jar", jdkHome: "/jdk", jvmTarget: "17")
+  #expect(ours[2] == Jar.detekt.kept(in: jarFolder))
+  #expect(gradleRefusal(ours) == nil)
   for words in [
     ["java", "-jar", jar, "--input", "src", "--config", "detekt.yml"],
     ["java", "-jar", jar, "--input", "src"],

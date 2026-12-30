@@ -1,9 +1,6 @@
 import Foundation
-import OneGateFixtures
+import OneGate
 import Testing
-
-@testable import OneGate
-@testable import OneGateSteps
 
 /// Each rule a detekt configuration states, by its rule set, read as both files are written: a rule set at the left
 /// edge; its `active` and `excludes` under it by two spaces, with their values on the line; each rule by two spaces, a
@@ -62,6 +59,11 @@ private struct RulesStated {
 /// `unzip -p`, a package of every machine that runs these tests (one-gate.Dockerfile's and dotfiles' packages.txt).
 /// OneGate's configuration states each rule under its rule set, `active: true` or `active: false` with its reason on
 /// that line, and names none that detekt has not: whoever raises detekt's version decides on each new rule here.
+///
+/// It stands in the target of the step `acceptance`, whose tests run detekt's program and fetch the jar already, and
+/// not in `unit`: a fetch of the jar, 99 MB, prints nothing from its start to its end, and a step is ended as hung where
+/// no test begins or ends for its "stops-when-silent", 60 s in `unit` and 120 s in `acceptance`, so on a slow network a
+/// sound run of `unit` could be ended by it.
 @Test func everyRuleOfThePinnedDetektIsStatedOnOrOffWithItsReason() throws {
   let jar = try Jar.detekt.fetched(into: jarFolder)
   let shipped = RulesStated(inText: try answer(["unzip", "-p", jar, "default-detekt-config.yml"]))

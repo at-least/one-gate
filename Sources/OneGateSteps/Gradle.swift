@@ -4,7 +4,7 @@ import Foundation
 /// (`--build-upon-default-config`, `--all-rules`; `allRules` in Gradle), and each rule the pinned detekt ships is stated
 /// in it, on or off with its reason, as Python's rules are in Sources/OneGate/Python.swift. The test
 /// `everyRuleOfThePinnedDetektIsStatedOnOrOffWithItsReason` reads detekt's own list of its rules and holds this to it.
-let detektConfiguration = #"""
+package let detektConfiguration = #"""
   # OneGate's detekt \#(Jar.detektVersion) configuration of every Kotlin project. detekt runs it with every rule on (--all-rules; allRules
   # in Gradle) on top of its defaults (--build-upon-default-config): each rule that detekt ships is stated below under its
   # rule set, on (`active: true`) or off, with the reason on the line of its `active: false`. No project holds one of its
@@ -628,9 +628,11 @@ private let gradleInitScript = #"""
 private var standardFolder: String { "\(NSHomeDirectory())/.cache/one-gate/\(oneGateVersion)" }
 private var detektFile: String { "\(standardFolder)/detekt.yml" }
 private var initScriptFile: String { "\(standardFolder)/one-gate.gradle" }
+/// Where OneGate's detekt is kept, which `detekt(reading:…)`'s words name.
+private var detektJar: String { Jar.detekt.kept(in: jarFolder) }
 
-/// Writes the files words name that are OneGate's, as a program is started with them: the words are made before,
-/// with nothing to fail.
+/// Writes the files words name that are OneGate's, and fetches OneGate's detekt where the words name where it is kept, as
+/// a program is started with them: the words are made before, with nothing to fail.
 func writeStandardFiles(namedIn words: [String]) throws {
   let files = [
     detektFile: detektConfiguration,
@@ -645,6 +647,7 @@ func writeStandardFiles(namedIn words: [String]) throws {
       atPath: standardFolder, withIntermediateDirectories: true)
     try Data(text.utf8).write(to: URL(fileURLWithPath: file), options: .atomic)
   }
+  if words.contains(detektJar) { _ = try Jar.detekt.fetched(into: jarFolder) }
 }
 
 /// The words that run Gradle by the project's wrapper with OneGate's init script first. `./gradlew` is the folder's
@@ -657,13 +660,13 @@ package func gradle(_ arguments: [String]) -> [String] {
 /// OneGate's configuration on top of detekt's defaults with every rule on but what it says off, every rule resolving
 /// types against `classpath`, by the JDK at `jdkHome`. `input` and `classpath` each take several paths separated by `:`,
 /// read in that order: a source set that declares what another declares (a runtime source set and main) is read as
-/// Gradle compiles them, in runs of its own.
+/// Gradle compiles them, in runs of its own. The jar is named where it is kept and fetched as the program starts
+/// (writeStandardFiles(namedIn:)), so the words are made with nothing to fail, as `gradle(_:)`'s are.
 package func detekt(reading input: String, classpath: String, jdkHome: String, jvmTarget: String)
-  throws
   -> [String]
 {
   [
-    "java", "-jar", try Jar.detekt.fetched(into: jarFolder),
+    "java", "-jar", detektJar,
     "--input", input,
     "--analysis-mode", "full", "--config",
     detektFile,

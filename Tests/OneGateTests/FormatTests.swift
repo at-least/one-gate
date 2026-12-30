@@ -55,6 +55,13 @@ private func standingIn(
     } else {
       let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
       environment["PATH"] = "\(programs):\(path)"
+      // ktfmt's stand-in is `java`, and the standard fetches OneGate's ktfmt jar where it is not kept, before it starts
+      // it: an empty file stands for the jar under the home of the run's own
+      if name == "java" {
+        try write(["\(jarsFolderInHome)/\(Jar.ktfmt.name)": ""], in: home)
+        environment["HOME"] = home
+        environment["CFFIXED_USER_HOME"] = home
+      }
     }
     let report = """
       for word; do case $word in --reporter-file=*) report=${word#*=} ;; esac; done

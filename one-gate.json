@@ -160,7 +160,7 @@
       "steps": [
         {
           "step": "unit",
-          "why": "its tests hold the README, the Makefile and the workflow GitHub runs to the code, and every file's words to its subcommands. Its git has none of the user's settings and makes up no name, so a machine shows what a container does. Its \"stops-when-silent\" is well above three times the longest silence measured, 0.8 s on twenty-four cores and 3.3 s on four: the whole gate is run each night at idle priority beside rounds that use every processor, and a false end costs a whole run where a true hang costs a minute",
+          "why": "its tests hold the README, the Makefile and the workflow GitHub runs to the code, and every file's words to its subcommands. Its git has none of the user's settings and makes up no name, so a machine shows what a container does. Its \"stops-when-silent\" is well above three times the longest silence measured, 0.8 s on twenty-four cores and 3.3 s on four: the whole gate is run each night at idle priority beside rounds that use every processor, and a false end costs a whole run where a true hang costs a minute. No test of it fetches a jar, which prints nothing from its start to its end: one that needs detekt's stands in the step \"acceptance\", whose tests fetch it already and whose bound is 120 s",
           "swift-test": { "package": ".", "targets": ["OneGateTests"] },
           "stops-when-silent": 60,
           "environment": {
@@ -189,7 +189,7 @@
         },
         {
           "step": "acceptance",
-          "why": "its tests run the program one-gate and the gate a test interrupts, which are no target's sources. Its git is as unit's, and its \"stops-when-silent\" is chosen as unit's, well above three times the longest silence measured, 9.7 s on twenty-four cores and 11.2 s on four",
+          "why": "its tests run the program one-gate and the gate a test interrupts, which are no target's sources, and fetch what a step fetches, as detekt's jar, which no test of \"unit\" may for its shorter bound of silence. Its git is as unit's, and its \"stops-when-silent\" is chosen as unit's, well above three times the longest silence measured, 9.7 s on twenty-four cores and 11.2 s on four",
           "swift-test": { "package": ".", "targets": ["OneGateAcceptance"] },
           "stops-when-silent": 120,
           "environment": {

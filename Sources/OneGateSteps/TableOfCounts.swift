@@ -74,13 +74,19 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "974ce23475a59b126f8a96fdd10f2393d4d568b301f302495f1b0840fdf25085"
+package let hashOfWhatRunsAStep = "703a6406156abaf1b265938f0a8e271d8ae3deb361c57941e43714ad8ab561c4"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "974ce234: "
+  "703a6406: "
+  + "OneGate's detekt, its version and detekt's configuration are names the targets share, which the test that holds the "
+  + "configuration to the rules the pinned detekt ships reads from the target of the step \"acceptance\", and the jar is "
+  + "named where it is kept in detekt(reading:…)'s words and fetched as detekt's program starts "
+  + "(writeStandardFiles(namedIn:)) rather than as its words are made, so that no test of the step \"unit\" fetches it: a "
+  + "step fetches the same jar before the same program starts and is refused in the same words where the fetch fails, so "
+  + "no step that passed before fails now nor runs otherwise; and since the hash before that, "
   + "detekt and a detekt task of Gradle run with every rule on but what OneGate's configuration says off with its reason, "
   + "and each rule the pinned detekt ships is stated in it, which raises the counts of \"detekt\" and \"gradle-detekt\" "
   + "alone, as no step of another kind runs detekt; and since the hash before that, "

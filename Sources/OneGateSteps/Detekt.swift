@@ -133,7 +133,7 @@ package func refuseWhatDetektReports(
 )
   throws
 {
-  let words = try detekt(
+  let words = detekt(
     reading: input, classpath: classpath, jdkHome: jdkHome, jvmTarget: jvmTarget)
   let (end, text) = try attemptDetekt(words)
   if let refusal = detektRunRefusal(end: end, text: text, linesByHand: linesByHand(words)) {
