@@ -62,6 +62,64 @@ private func runsUntil(_ files: String..., later: Int = 60, in folder: String) t
   }
 }
 
+/// A `"swift-test"` with no `"stops-when-silent"` runs in this version, as the installed 0.58.0 refuses the key on a `swift-test`:
+/// bounded by `"stops-after"` alone, it says so as it begins, with after how many seconds a test that hangs is ended, the text
+/// to write and that the next version refuses an entry without it, and passes; where it came to its `"stops-after"` it says the
+/// same once more, as the last line before its refusal. With the key nothing is said.
+@Test func aSwiftTestWithNoSilenceIsToldAsItBeginsAndOnceMoreAtItsBound() throws {
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(name: "Kite", targets: [.testTarget(name: "KiteTests")])
+    """,
+    "Tests/KiteTests/KiteTests.swift": "import Testing\n\n@Test func flies() {}\n",
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
+      "steps": [
+        {"step": "unit", "stops-when-silent": 30, "swift-test": {"package": "."}, "reads": ["Package.swift", "Tests"]},
+        {"step": "bare", "swift-test": {"package": "."}, "reads": ["Package.swift", "Tests"]},
+        {"step": "never", "stops-after": 2, "swift-test": {"package": "."},
+          "under": ["sh", "-c", "sleep 900"], "reads": ["Package.swift", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    let ran = try runs(in: folder)
+    #expect(ran.end == .exited(1), "\(ran.log)")
+    #expect(ran.log.contains("p: bare: 1 tests ran, as swift test list lists them"), "\(ran.log)")
+    #expect(ran.log.contains("ended with its stop past its bound of 2 s"), "\(ran.log)")
+    let lines = ran.log.split(separator: "\n").map(String.init)
+    let told = lines.filter { $0.contains("has no \"stops-when-silent\" written") }
+    #expect(told == [bareTold, neverTold, neverTold], "\(ran.log)")
+    // as it begins, before swift test's warnings are told, and once more after them, as the last line before the refusal
+    let warnings = try #require(
+      lines.firstIndex { $0.hasPrefix("p: never: its output") }, "\(ran.log)")
+    let ofNever = lines.indices.filter { lines[$0] == neverTold }
+    let first = try #require(ofNever.first, "\(ran.log)")
+    let last = try #require(ofNever.last, "\(ran.log)")
+    #expect(ofNever.count == 2, "\(ran.log)")
+    #expect(first < warnings, "\(ran.log)")
+    #expect(last > warnings, "\(ran.log)")
+    #expect(
+      lines.dropFirst(last + 1).first?.hasPrefix("p: never failed after") == true, "\(ran.log)")
+  }
+}
+
+/// What each step with no `"stops-when-silent"` is told: `bare`, whose `"stops-after"` is the library's, and `never`, of 2 s.
+private let bareTold =
+  "p: bare has no \"stops-when-silent\" written, so a test that hangs is ended by \"stops-after\" alone, after 3600 s, "
+  + "the library's bound where none is written: write \"stops-when-silent\": 120, which ends the step once no test began "
+  + "or ended for that long in its event stream, above the longest time in which one test of it runs alone (one-gate "
+  + "times names the slowest); the next version of OneGate refuses a \"swift-test\" without it"
+
+private let neverTold =
+  "p: never has no \"stops-when-silent\" written, so a test that hangs is ended by \"stops-after\" alone, after 2 s: write "
+  + "\"stops-when-silent\": 120, which ends the step once no test began or ended for that long in its event stream, above the "
+  + "longest time in which one test of it runs alone (one-gate times names the slowest); the next version of OneGate refuses "
+  + "a \"swift-test\" without it"
+
 /// By the native build system the tests of every target run in one process, and by the other each target's in one of its
 /// own, one after another. What a test that hangs was doing is read before it is ended, as nothing is left to ask
 /// afterwards, and one that waits suspended stands on no thread. The clock of the bounds stands still until both that never

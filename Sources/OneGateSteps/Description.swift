@@ -30,7 +30,7 @@ package struct DescribedEntry: Equatable, Sendable {
   var folder: String?
   var environment: [String: String] = [:]
   var stopsAfter: Int?
-  /// A `swift-test`'s is required of it, as the silence of its tests (`DescriptionReader.refuseTheSilenceOfSwiftTests`).
+  /// A `swift-test`'s is that of its tests, held under its `stopsAfter` where written (`DescriptionReader.refuseTheSilenceOfSwiftTests`).
   var stopsWhenSilent: Int?
   package var onlyOn: GateSystem?
   var simulator: String?
@@ -434,22 +434,17 @@ struct DescriptionReader {
     refuseTheSilenceOfSwiftTests(entry, fields)
   }
 
-  /// A `swift-test` is held to the silence of its tests, as `swift test` prints what they print in blocks: it writes
-  /// `"stops-when-silent"`, which ends the step once no test began or ended for that long in the run's event stream, above the
+  /// A `swift-test` is held to the silence of its tests where it writes `"stops-when-silent"`, as `swift test` prints what they
+  /// print in blocks: the key ends the step once no test began or ended for that long in the run's event stream, above the
   /// longest time in which one sound test of it runs alone, and with a value under that of the step's own `"stops-after"`,
-  /// which is the library's `programTimeBound` where the entry gives none, as past that the step is ended anyway. Every other
-  /// kind may write the key too, of what its program printed; it is not required there.
+  /// which is the library's `programTimeBound` where the entry gives none, as past that the step is ended anyway. The key is
+  /// not required in this version, as 0.58.0, installed, refuses it on a `swift-test`, so no description could pass from one
+  /// version to the other: a step without it runs, bounded by `"stops-after"` alone, and says what to write as it begins and
+  /// once more where it came to that bound; the next version refuses the entry without it (plans/one-gate-binary.md). Every
+  /// other kind may write the key too, of what its program printed; it is not required there.
   mutating func refuseTheSilenceOfSwiftTests(_ entry: DescribedEntry, _ fields: Fields) {
-    guard entry.swiftTest != nil else { return }
+    guard entry.swiftTest != nil, let silence = entry.stopsWhenSilent else { return }
     let key = DescriptionKey.stopsWhenSilent
-    guard let silence = entry.stopsWhenSilent else {
-      refuse(
-        fields.line,
-        "\(fields.what) runs swift test with no \"\(key.rawValue)\": write \"\(key.rawValue)\": 120, which ends the step once no "
-          + "test began or ended for that long in its event stream, above the longest time in which one test of it runs alone "
-          + "(one-gate times names the slowest)")
-      return
-    }
     let whole = entry.stopsAfter ?? Int(programTimeBound / .seconds(1))
     guard silence >= whole else { return }
     refuse(

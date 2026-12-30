@@ -440,13 +440,10 @@ private final class DescribedRun {
         "no test of \(part.name)/\(entry.name) has a name that holds \"\(filter)\": give a part of one that swift test "
           + "list prints")
     }
-    // refused as the description is read; said here too, where an entry was made otherwise
-    guard let silence = entry.stopsWhenSilent else {
-      throw Refused(
-        "\(entry.name) runs swift test with no \"\(DescriptionKey.stopsWhenSilent.rawValue)\": write "
-          + "\"\(DescriptionKey.stopsWhenSilent.rawValue)\": 120, which ends the step once no test began or ended for that long"
-      )
-    }
+    // with no "stops-when-silent" the run is bounded by "stops-after" alone and says so as it begins and once more where it came
+    // to that bound: this version takes the key as lacking (DescriptionReader.refuseTheSilenceOfSwiftTests)
+    let silence = entry.stopsWhenSilent.map { SilentTests(events: events, silentFor: .seconds($0)) }
+    if silence == nil { steps.say(saidOfNoSilence(of: entry)) }
     let (end, output) = try running.attemptInOneLog(
       try tests.words(cores: cores, picked: chosen.count == whole.count ? nil : chosen)
         + wordsOfTheEventStream(to: events),
@@ -454,12 +451,14 @@ private final class DescribedRun {
       asItHangs: { program, output in
         try endOfHungSwiftTests(program, printingTo: output, root: root)
       },
-      silentTests: SilentTests(events: events, silentFor: .seconds(silence)))
+      silentTests: silence)
     // before how they ended, as a run that failed recorded some too
     let warnings = saidOfWarnings(in: output)
     for said in warnings.isEmpty ? ["its output holds no warning of its tests"] : warnings {
       steps.say("\(entry.name): \(said)")
     }
+    // the last line before the refusal, where "stops-after" alone ended a test that hangs
+    if silence == nil, case .stoppedByThisProcess = end { steps.say(saidOfNoSilence(of: entry)) }
     let read = EventStreamOfARun(file: events, listed: chosen)
     var (skipped, source): ([SkippedTest], String) = ([], "")
     try running.withFix {
@@ -996,6 +995,20 @@ func lastLine(of file: FileHandle) throws -> String {
 /// Tells the time the bounds of a step's program, or of one that `reading` reads, are counted by: the system's, but in a
 /// test that makes a bound run out at a moment of its own.
 package typealias ClockOfBounds = @Sendable () -> ContinuousClock.Instant
+
+/// What a `swift-test` with no `"stops-when-silent"` is told, as the step begins and once more where it came to its
+/// `"stops-after"`: this version takes the key as lacking, as 0.58.0, installed, refuses it on a `swift-test`, so a test that
+/// hangs is ended by `"stops-after"` alone, the library's `programTimeBound` where none is written; the text to write is the
+/// refusal's that `refuseTheSilenceOfSwiftTests` gave before this version, which the next gives again.
+private func saidOfNoSilence(of entry: DescribedEntry) -> String {
+  let key = DescriptionKey.stopsWhenSilent.rawValue
+  let whole = entry.stopsAfter ?? Int(programTimeBound / .seconds(1))
+  return
+    "\(entry.name) has no \"\(key)\" written, so a test that hangs is ended by \"\(DescriptionKey.stopsAfter.rawValue)\" alone, after \(whole) s"
+    + "\(entry.stopsAfter == nil ? ", the library's bound where none is written" : ""): write \"\(key)\": 120, which ends the "
+    + "step once no test began or ended for that long in its event stream, above the longest time in which one test of it runs "
+    + "alone (one-gate times names the slowest); the next version of OneGate refuses a \"swift-test\" without it"
+}
 
 /// What ends a `swift-test` whose tests fell silent: no test, or case of one, began or ended in Swift Testing's event stream
 /// at `events` for `silentFor`, counted from the first record of a test on (`TestsUnderWay`). No other kind's runner tells

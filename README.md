@@ -600,10 +600,10 @@ is `true` is left out where it is not so.
     them, by `swift build --build-tests`. OneGate lists the package's tests once (the check `test-list`), and refuses a
     test target that holds no test, a target or a suite no entry names, a name that names none, and a run that did not
     run each of them. One past its `"stops-after"` is refused with the tests that started and did not end, and with the
-    functions of the repository that each thread of theirs stood in, by file and line. It writes `"stops-when-silent"`,
-    under its `"stops-after"`: the run is ended as soon as no test, or case of one, began or ended for that long in
-    Swift Testing's event stream, of all test products together, as `swift test` writes what its tests print in blocks,
-    so its output says whether anything happens only late. The silence is counted from the first record of a test on:
+    functions of the repository that each thread of theirs stood in, by file and line. It is to write the key,
+    `"stops-when-silent"`, under its `"stops-after"`: the run is ended as soon as no test, or case of one, began or ended
+    for that long in Swift Testing's event stream, of all test products together, as `swift test` writes what its tests
+    print in blocks, so its output says whether anything happens only late. The silence is counted from the first record of a test on:
     the build before it is no silence of the tests, nor is the time from a product's end, told by its `runEnded` where no
     test is under way, until the next one's first test begins; both are bounded by `"stops-after"` alone. The refusal tells how long nothing came
     and the bound, the tests under way with their places, one alone as the one that hangs and several as those among
@@ -618,7 +618,11 @@ is `true` is left out where it is not so.
     `"environment"` names a `TMPDIR`, and reads the stream of each product where SwiftPM keeps it meanwhile
     (`EventStreamsOfARunFollowed`, in that file). What is kept of the tests under way is one entry for each, gone as it
     ends. A record that tells of a test and cannot be read ends the step, as from then whether a test ended is not
-    known. The tests skipped are named with
+    known. This version takes a `"swift-test"` without the key, as 0.58.0, installed on the machines, refuses the key on
+    a `"swift-test"`, so no `one-gate.json` could pass from one version to the other: each run of such a step says, as
+    it begins and once more where it came to its `"stops-after"`, that a test that hangs is ended by `"stops-after"`
+    alone, after how many seconds, with the text to write, and that the next version refuses an entry without it.
+    The tests skipped are named with
     the reason each gave, or that it gave none, and a run that skipped every one is refused. The warnings its tests
     recorded (`Issue.record("…", severity: .warning)`), which fail nothing, are counted and told, each with its test,
     its place and its words, whether the run passed or failed, and where there was none that is said; past the bounds
@@ -1592,8 +1596,9 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 - A program runs for `"stops-after"` seconds at most, `programTimeBound` in the library ProcessRunner unless given, and
   `"stops-when-silent"` ends one that printed nothing for so long: it is ended with every process it started, and what
   it printed is kept, as one waiting for a lock another process holds or for a thread blocked for good would hold the
-  gate without end. Of a `"swift-test"`, which must write the key, silence is that of its tests: none began or ended in
-  Swift Testing's event stream for so long (above), and its value is less than its `"stops-after"`. No other runner tells
+  gate without end. Of a `"swift-test"`, which is to write the key (this version takes one without it and says so as
+  the step runs; the next refuses it), silence is that of its tests: none began or ended in Swift Testing's event stream
+  for so long (above), and its value is less than its `"stops-after"`. No other runner tells
   OneGate of each test while the step runs: an `"xcodebuild-test"` and a `"run"` are held by the silence of what they
   printed and by `"stops-after"`, as what xcodebuild prints names a test's beginning with no instant of its own, and the
   tests of Vitest, pytest and Gradle are left to the bounds their runners set one test.

@@ -44,8 +44,8 @@ package let countsOfSteps = CountsOfSteps(
         4,
         "a run whose tests fall silent is ended where no test began or ended for \"stops-when-silent\" seconds in Swift "
           + "Testing's event stream, read as the run goes on from the first record of a test on, where \"stops-after\" alone "
-          + "bounded the whole run, and an entry of that kind without the key is refused as the file is read",
-        sha256: "45ef02b9")
+          + "bounded the whole run",
+        sha256: "73108a29")
     case .xcodebuildTest:
       StepCount(
         7,
@@ -62,13 +62,19 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "fbd255c9cc1527da98ef5f4460819a62980a0bc03a2d7d77edca3268657e95ee"
+package let hashOfWhatRunsAStep = "deb0fa855f2f80b95256acbfc9dfacf12affab04c3df3ceca337425bba2e89ec"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "fbd255c9: "
+  "deb0fa85: "
+  + "an entry of the kind \"swift-test\" with no \"stops-when-silent\" is no longer refused as the file is read, as 0.58.0, "
+  + "installed, refuses the key on a \"swift-test\", so no description could pass from one version to the other: this version "
+  + "takes the key and its absence, a step with it runs as before, and one without it, which no version with the silence "
+  + "passed, runs as under 0.58.0, bounded by \"stops-after\" alone, and says what to write as it begins and once more where it "
+  + "came to that bound, so no step that passed before fails now nor runs otherwise; the next version refuses the entry "
+  + "without it, as plans/one-gate-binary.md says; and since the hash before that, "
   + "a \"swift-test\" is ended where no test, or case of one, began or ended for \"stops-when-silent\" seconds in Swift "
   + "Testing's event stream, read as the run goes on from the first record of a test on, and an entry of that kind without "
   + "the key is refused as the file is read, which raises that kind's count alone, as no other kind's step reads a stream; "

@@ -631,22 +631,20 @@ func aProgramRunByTheFolderThatSwiftPrintsIsOfTheBuildThatTheLineOrItsPartMakes(
   )
 }
 
-/// A `swift-test` is held to the silence of its tests: it writes `"stops-when-silent"`, with a value under that of its own
-/// `"stops-after"`, which is the library's where none is written; the key is one any kind takes, and of the others it is
-/// not required.
-@Test func aSwiftTestIsHeldToTheSilenceOfItsTests() throws {
+/// A `swift-test` that writes `"stops-when-silent"` is held under its own `"stops-after"`, which is the library's where none is
+/// written; this version takes the key as lacking, as the installed 0.58.0 refuses it on a `swift-test`, and the step says
+/// what to write as it runs (`aSwiftTestWithNoSilenceIsToldAsItBeginsAndOnceMoreAtItsBound`); the next version refuses the
+/// entry without it. The key is one any kind takes, and of the others it is not required.
+@Test func aSwiftTestsSilenceWhereWrittenIsHeldUnderItsStopsAfter() throws {
   let build =
     #"{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "fix": "f"}"#
   let tests = #""swift-test": {"package": "server"}, "reads": ["server"]"#
   let key = "\"stops-when-silent\""
   let line = "one-gate.json:3: "
-  #expect(
-    refusal(file(checks: build, steps: "{\"step\": \"unit\", \(tests)}"))
-      == line
-      + "the step server/unit runs swift test with no \(key): write \(key): 120, which ends the step once no test began or "
-      + "ended for that long in its event stream, above the longest time in which one test of it runs alone (one-gate times "
-      + "names the slowest)"
-  )
+  // not required in this version: the entry is read, and nothing is refused
+  let bare = try read(file(checks: build, steps: "{\"step\": \"unit\", \(tests)}"))
+  #expect(bare.parts.first?.steps.first?.stopsWhenSilent == nil)
+  #expect(refusal(file(checks: build, steps: "{\"step\": \"unit\", \(tests)}")) == nil)
   #expect(
     refusal(
       file(
