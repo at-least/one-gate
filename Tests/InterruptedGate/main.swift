@@ -44,13 +44,16 @@ func simulators(heldIn holds: String) -> SimulatorPlaces {
 }
 
 /// A clock for a step's bounds that stands still until each of `files` is there, however long the machine takes to come
-/// there. From then on it is a minute later, so that a bound of a few seconds that began before runs out at the next look
-/// and one of `programTimeBound` does not, and it goes on as the system's does or, where it `standsStillAgain`, no further.
-func clock(until files: [String], standsStillAgain: Bool = false) -> ClockOfBounds {
+/// there. From then on it is `later` seconds on, a minute where none is given, so that a bound of a few seconds that began
+/// before runs out at the next look and one of `programTimeBound` does not, and it goes on as the system's does or, where
+/// it `standsStillAgain`, no further.
+func clock(
+  until files: [String], standsStillAgain: Bool = false, later: Int = 60
+) -> ClockOfBounds {
   let start = ContinuousClock.now
   return {
     guard files.allSatisfy(FileManager.default.fileExists(atPath:)) else { return start }
-    let later = start + .seconds(60)
+    let later = start + .seconds(later)
     return standsStillAgain ? later : later + (ContinuousClock.now - start)
   }
 }
@@ -380,12 +383,16 @@ if place == "steps-on-simulators" {
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
 if place == "steps-that-hang" {
-  // every step of the folder's one-gate.json, its bounds running out once each file named after it is there and no sooner
-  let files = Array(CommandLine.arguments.dropFirst(2))
+  // every step of the folder's one-gate.json, its bounds running out once each file named after it is there and no sooner;
+  // a word later=<seconds> is how far the clock is then, a minute where none is given
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  let later =
+    words.first { $0.hasPrefix("later=") }.flatMap { Int($0.dropFirst("later=".count)) } ?? 60
+  let files = words.filter { !$0.hasPrefix("later=") }
   let repository = FileManager.default.currentDirectoryPath
   let parts = exitOnError {
     try descriptionOfTheGate(in: repository, asked: ["test"])
-      .gateParts(clock: clock(until: files))
+      .gateParts(clock: clock(until: files, later: later))
   }
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }

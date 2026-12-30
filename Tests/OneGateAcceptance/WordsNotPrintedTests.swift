@@ -139,7 +139,7 @@ private let writesOnBothStreams = """
     "one-gate.json": """
     {"systems": ["linux", "macOS"], "parts": [{"part": "p",
       "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
-      "steps": [{"step": "unit", "swift-test": {"package": "."}, "reads": ["Package.swift", "Tests"]}]}]}
+      "steps": [{"step": "unit", "swift-test": {"package": "."}, "stops-after-each-test": 60, "reads": ["Package.swift", "Tests"]}]}]}
     """,
   ]) { folder in
     let (end, said, kept) = try refusedAndKept(in: folder)
@@ -224,7 +224,7 @@ private let writesOnBothStreams = """
     "one-gate.json": """
     {"systems": ["linux", "macOS"], "parts": [{"part": "p",
       "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
-      "steps": [{"step": "unit", "swift-test": {"package": "."}, "reads": ["Package.swift", "Tests"]}]}]}
+      "steps": [{"step": "unit", "swift-test": {"package": "."}, "stops-after-each-test": 60, "reads": ["Package.swift", "Tests"]}]}]}
     """,
   ]) { folder in
     let ran = try attemptInOneLog([try besideTheTests("one-gate"), "test", "p"], in: folder)

@@ -296,8 +296,8 @@ func aNewTestInATargetOfAStepOfTheRunOfAllAloneIsToldByTheRunOfTheChangedSteps(r
   throws
 {
   let file = described(
-    #"{"step": "a", "swift-test": {"package": "server", "targets": ["ATests"]}, "reads": ["server/Tests/ATests", "server/Package.swift"]}, "#
-      + #"{"step": "b", "swift-test": {"package": "server", "targets": ["BTests"], "suites": ["B"]}, "only-in-all": true, "#
+    #"{"step": "a", "swift-test": {"package": "server", "targets": ["ATests"]}, "stops-after-each-test": 60, "reads": ["server/Tests/ATests", "server/Package.swift"]}, "#
+      + #"{"step": "b", "swift-test": {"package": "server", "targets": ["BTests"], "suites": ["B"]}, "stops-after-each-test": 60, "only-in-all": true, "#
       + "\(reads)}",
     checks:
       #"{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "reads": ["server/Tests/ATests"], "fix": "f"}"#
@@ -334,7 +334,7 @@ func aNewTestInATargetOfAStepOfTheRunOfAllAloneIsToldByTheRunOfTheChangedSteps(r
   func file(_ targets: [String]) -> String {
     described(
       targets.map {
-        "{\"step\": \"\($0)\", \"swift-test\": {\"package\": \"server\", \"targets\": [\"\($0)\"]}, \"reads\": [\"server\"]}"
+        "{\"step\": \"\($0)\", \"swift-test\": {\"package\": \"server\", \"targets\": [\"\($0)\"]}, \"stops-after-each-test\": 60, \"reads\": [\"server\"]}"
       }.joined(separator: ", "),
       checks:
         #"{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "reads": ["server"], "fix": "f"}"#
@@ -370,7 +370,7 @@ func aNewTestInATargetOfAStepOfTheRunOfAllAloneIsToldByTheRunOfTheChangedSteps(r
     """
     {"part": "\(name)", "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"\(system.words)], "in": "server",
       "reads": ["server"], "fix": "f"}],
-      "steps": [{"step": "\(target)", "swift-test": {"package": "server", "targets": ["\(target)"]\(system.key)}, "reads": ["server"]}]}
+      "steps": [{"step": "\(target)", "swift-test": {"package": "server", "targets": ["\(target)"]\(system.key)}, "stops-after-each-test": 60, "reads": ["server"]}]}
     """
   }
   func file(_ parts: String...) -> String {

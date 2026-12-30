@@ -138,7 +138,7 @@
         },
         {
           "check": "no-test-has-a-limit-of-time",
-          "why": "Swift Testing's .timeLimit counts the time that a test waits for its turn too, so a sound test fails on a small or busy machine, and it ends no call that blocks. A test that hangs is ended by the bound of its step, which names it.",
+          "why": "Swift Testing's .timeLimit ends no call that blocks, and counts the time that a test waits for its turn, as any bound does that goes by its testStarted, so a sound test fails on a small or busy machine where the bound is low. A test that hangs is ended from outside by the bound of one test of its step, stops-after-each-test, which names it and is set above the longest wait and run of a sound test.",
           "refuse-lines": { "pattern": "\\.timeLimit\\(", "among": ["Tests", "MachineTests"] },
           "fix": "delete the trait, and hold what the test means by what the call answers"
         },
@@ -162,6 +162,7 @@
           "step": "unit",
           "why": "its tests hold the README, the Makefile and the workflow GitHub runs to the code, and every file's words to its subcommands. Its git has none of the user's settings and makes up no name, so a machine shows what a container does",
           "swift-test": { "package": ".", "targets": ["OneGateTests"] },
+          "stops-after-each-test": 900,
           "environment": {
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -190,6 +191,7 @@
           "step": "acceptance",
           "why": "its tests run the program one-gate and the gate a test interrupts, which are no target's sources. Its git is as unit's",
           "swift-test": { "package": ".", "targets": ["OneGateAcceptance"] },
+          "stops-after-each-test": 1800,
           "environment": {
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -205,6 +207,7 @@
           "why": "a Mac has one simulator of its gates at work at a time: a step of its own, the last, has no other test wait for that turn",
           "only-on": "macOS",
           "swift-test": { "package": ".", "targets": ["OneGateOnASimulator"] },
+          "stops-after-each-test": 1800,
           "reads": ["Package.resolved"],
           "reads-its-sources": true
         }

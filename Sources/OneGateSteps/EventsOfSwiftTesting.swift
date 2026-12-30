@@ -10,7 +10,7 @@ import Foundation
 
 /// The lowest version that says whether an issue fails its test. It is none of the experimental ones, whose records hold a
 /// case's arguments too, so those are not told.
-private let versionOfTheEventStream = "6.3"
+let versionOfTheEventStream = "6.3"
 
 func wordsOfTheEventStream(to path: String) -> [String] {
   ["--event-stream-output-path", path, "--event-stream-version", versionOfTheEventStream]
@@ -149,7 +149,7 @@ struct EventStreamOfARun {
   /// kind before the messages, whose length nothing bounds. It is more than one where a process ended within a record and
   /// another's follows on the same line. The words of a message are none, as each quote in a string of JSON is escaped.
   /// One longer than every kind that is known, or cut before its end, is answered as the empty one, which is none of them.
-  private static func kindsNamed(in line: Data) -> Set<String> {
+  static func kindsNamed(in line: Data) -> Set<String> {
     let longest = kindsRead.union(kindsNotRead).union(kindsOfRecords).map(\.utf8.count).max() ?? 0
     var kinds: Set<String> = []
     var bytes = line[...]
@@ -245,14 +245,25 @@ private struct LineOfTheStream {
 }
 
 /// The keys read here alone, as Documentation/ABI/JSON.md of Swift Testing names them, of an event and of a test.
-private struct EventRecord: Decodable {
+struct EventRecord: Decodable {
   struct Payload: Decodable {
     let kind: String
+    /// When the event happened, by the clock of Swift Testing (`Test.Clock`), which is Swift's suspending clock.
+    let instant: Instant?
     let issue: Issue?
     let messages: [Message]?
     let testID: String?
     let id: String?
     let displayName: String?
+
+    /// Seconds since the epoch of the suspending clock, as `absolute` of the stream's `instant`.
+    struct Instant: Decodable {
+      let absolute: Double
+
+      var onTheSuspendingClock: SuspendingClock.Instant {
+        SuspendingClock().systemEpoch + .seconds(absolute)
+      }
+    }
 
     /// `KiteTests.Kites/flies()` of `KiteTests.Kites/flies()/Kites.swift:8:4`; an issue may be of no test, as one of a task
     /// that Swift Testing did not start.
@@ -302,7 +313,7 @@ private struct EventRecord: Decodable {
 }
 
 /// How the ID of a test function ends.
-private var placeInAnID: Regex<Substring> { /\/[^\/]+\.swift:[0-9]+:[0-9]+$/ }
+var placeInAnID: Regex<Substring> { /\/[^\/]+\.swift:[0-9]+:[0-9]+$/ }
 
 /// Refuses a run that was to run `listed`, by the one source that its tests are counted from: its event stream where that is
 /// whole, and else what `swift test` printed (`refuseSwiftTestsOtherThan`), of which SwiftPM may have dropped a piece. A failure

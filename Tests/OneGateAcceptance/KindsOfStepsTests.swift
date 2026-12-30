@@ -13,12 +13,14 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, lo
   return try attemptInOneLog([try besideTheTests("one-gate"), "test"] + words, in: folder)
 }
 
-/// Runs every step with bounds that run out once each of `files` is there, however long the machine takes to come there.
-private func runsUntil(_ files: String..., in folder: String) throws -> (
+/// Runs every step with bounds that run out once each of `files` is there, however long the machine takes to come there, and
+/// `later` seconds on the clock of the bounds then, a minute where none is given.
+private func runsUntil(_ files: String..., later: Int = 60, in folder: String) throws -> (
   end: End, log: String
 ) {
   try attemptInOneLog(
-    [try besideTheTests("interrupted-gate"), "steps-that-hang"] + files.map { "\(folder)/\($0)" },
+    [try besideTheTests("interrupted-gate"), "steps-that-hang", "later=\(later)"]
+      + files.map { "\(folder)/\($0)" },
     in: folder, stoppingAfter: .seconds(secondsUntilATestGivesUp))
 }
 
@@ -36,14 +38,14 @@ private func runsUntil(_ files: String..., in folder: String) throws -> (
     "one-gate.json": """
     {"systems": ["linux", "macOS"], "parts": [{"part": "p",
       "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
-      "steps": [{"step": "never", "stops-after": 1, "swift-test": {"package": "."},
+      "steps": [{"step": "never", "stops-after": 2, "stops-after-each-test": 1, "swift-test": {"package": "."},
         "under": ["sh", "-c", "sleep 900"], "reads": ["Package.swift", "Tests"]}]}]}
     """,
   ]) { folder in
     let never = try runs(in: folder)
     #expect(never.end == .exited(1), "\(never.log)")
     #expect(
-      never.log.contains("ended with its stop past its bound of 1 s"),
+      never.log.contains("ended with its stop past its bound of 2 s"),
       "\(never.log)")
     #expect(
       never.log.contains(
@@ -113,11 +115,11 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     "one-gate.json": """
     {"systems": ["linux", "macOS"], "parts": [{"part": "p",
       "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"\(words)], "fix": "f"}],
-      "steps": [{"step": "unit", "stops-after": 1, "swift-test": {"package": "."\(system)},
+      "steps": [{"step": "unit", "stops-after": 60, "stops-after-each-test": 30, "swift-test": {"package": "."\(system)},
         "under": ["sh", "between.sh"], "reads": ["Package.swift", "Sources", "Tests", "between.sh"]}]}]}
     """,
   ]) { folder in
-    let hung = try runsUntil(".build/hangs", ".build/waits", in: folder)
+    let hung = try runsUntil(".build/hangs", ".build/waits", later: 120, in: folder)
     #expect(hung.end == .exited(1), "\(hung.log)")
     #expect(
       hung.log.contains(
@@ -125,7 +127,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
           + "(Tests/KiteTests/KiteTests.swift:6)\nthe stacks of every thread as it hung: "),
       "\(hung.log)")
     #expect(
-      hung.log.contains("swift test ended with its stop past its bound of 1 s"),
+      hung.log.contains("swift test ended with its stop past its bound of 60 s"),
       "\(hung.log)")
     #expect(hung.log.contains(", or give it longer (\"stops-after\"), as each"), "\(hung.log)")
     #expect(
@@ -147,6 +149,163 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     #expect(named?.contains("hangs()") == true, "\(hung.log)")
     #expect(named?.contains("waits()") == true, "\(hung.log)")
     #expect(named?.contains("flies()") == false, "\(hung.log)")
+  }
+}
+
+/// A test that runs past `"stops-after-each-test"` ends the step as soon as it is over it, by the test's own time, so the
+/// build and swift test's start before it cost nothing of the bound. The refusal names the test as the runner writes it, with
+/// its place, how long it ran and the bound, says that no other test ran then, tells the stacks as at `"stops-after"`, and
+/// ends with what to do.
+@Test(arguments: ["", #", "build-system": "native""#])
+func aSwiftTestWhoseTestRunsPastTheBoundOfOneIsEndedAndNamesTheTest(system: String) throws {
+  let words = system.isEmpty ? "" : #", "--build-system", "native""#
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(name: "Kite", targets: [.testTarget(name: "KiteTests")])
+    """,
+    "Tests/KiteTests/KiteTests.swift": """
+    import Foundation
+    import Testing
+
+    @Test func passes() {}
+    @Test func hangs() { Thread.sleep(forTimeInterval: 90) }
+    """,
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"\(words)], "fix": "f"}],
+      "steps": [{"step": "unit", "stops-after": 600, "stops-after-each-test": 2, "swift-test": {"package": "."\(system)},
+        "reads": ["Package.swift", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    let hung = try runs(in: folder)
+    #expect(hung.end == .exited(1), "\(hung.log)")
+    #expect(hung.log.contains("swift test ended with its stop by its caller"), "\(hung.log)")
+    #expect(
+      hung.log.contains(
+        "as the test KiteTests.hangs() (KiteTests.swift:5:2) ran for "), "\(hung.log)")
+    #expect(
+      hung.log.contains(#" s, past the 2 s that "stops-after-each-test" gives one test"#),
+      "\(hung.log)")
+    #expect(hung.log.contains("\nno other test ran then\n"), "\(hung.log)")
+    #expect(hung.log.contains("as it hung, a thread stood in "), "\(hung.log)")
+    #expect(hung.log.contains("do not run it again as it is"), "\(hung.log)")
+    // no sooner than its bound, and within its bound and a small margin: the stacks of the tests' processes are taken
+    // before it is ended
+    let ran = try #require(hung.log.firstMatch(of: /ran for ([0-9.]+) s, past/)?.output.1)
+    #expect(Double(ran).map { $0 >= 2 && $0 < 20 } == true, "\(hung.log)")
+    let failed = try #require(hung.log.firstMatch(of: /unit failed after ([0-9.]+)s/)?.output.1)
+    #expect(Double(failed).map { $0 < 30 } == true, "\(hung.log)")
+  }
+}
+
+/// Two tests run at once and one is over the bound: the step is ended for that one, which is named, and the other, under way
+/// under the bound, is told as one that ran then, with how long it ran and in how many of its cases; a case is measured from
+/// when it began, so one that waits for its turn in the serialized test is told to have run since then alone.
+@Test func aSwiftTestIsEndedByTheTestOverTheBoundWhileAnotherRunsUnderIt() throws {
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(name: "Kite", targets: [.testTarget(name: "KiteTests")])
+    """,
+    "Tests/KiteTests/KiteTests.swift": """
+    import Foundation
+    import Testing
+
+    @Test func hangs() { Thread.sleep(forTimeInterval: 90) }
+    @Test(.serialized, arguments: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) func cases(n: Int) {
+      Thread.sleep(forTimeInterval: 1.2)
+    }
+    """,
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
+      "steps": [{"step": "unit", "stops-after": 600, "stops-after-each-test": 3, "swift-test": {"package": "."},
+        "reads": ["Package.swift", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    let hung = try runs(in: folder)
+    #expect(hung.end == .exited(1), "\(hung.log)")
+    #expect(
+      hung.log.contains("as the test KiteTests.hangs() (KiteTests.swift:4:2) ran for "),
+      "\(hung.log)")
+    #expect(
+      hung.log.contains(
+        "\nthe other tests that ran then: KiteTests.cases(n:) (KiteTests.swift:5:2), run for "),
+      "\(hung.log)")
+    #expect(hung.log.contains(" in 1 of its cases\n"), "\(hung.log)")
+    #expect(!hung.log.contains("no other test ran then"), "\(hung.log)")
+  }
+}
+
+/// A test that takes long, but less than the bound of one, is left alone: the step passes and says how many tests ran.
+@Test func aSlowTestUnderTheBoundOfOneIsLeftAlone() throws {
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(name: "Kite", targets: [.testTarget(name: "KiteTests")])
+    """,
+    "Tests/KiteTests/KiteTests.swift": """
+    import Foundation
+    import Testing
+
+    @Test func slow() { Thread.sleep(forTimeInterval: 2) }
+    """,
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
+      "steps": [{"step": "unit", "stops-after": 600, "stops-after-each-test": 5, "swift-test": {"package": "."},
+        "reads": ["Package.swift", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    let passed = try runs(in: folder)
+    #expect(passed.end == .exited(0), "\(passed.log)")
+    #expect(
+      passed.log.contains("unit: 1 tests ran, as swift test list lists them"), "\(passed.log)")
+  }
+}
+
+/// By the default build system SwiftPM runs the test products one after the other, each in a process of its own, and joins
+/// their event streams into the file given only once the last has ended: the stream of each is read where SwiftPM keeps it
+/// meanwhile, so a test that hangs in one of them is ended within the bound of one as well.
+@Test func aTestThatHangsInASecondTestProductIsEndedWithinTheBoundOfOne() throws {
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(
+      name: "Kite", targets: [.testTarget(name: "ATests"), .testTarget(name: "BTests")])
+    """,
+    "Tests/ATests/ATests.swift": "import Testing\n\n@Test func a() {}\n",
+    "Tests/BTests/BTests.swift": """
+    import Foundation
+    import Testing
+
+    @Test func bHangs() { Thread.sleep(forTimeInterval: 90) }
+    """,
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
+      "steps": [{"step": "unit", "stops-after": 600, "stops-after-each-test": 2, "swift-test": {"package": "."},
+        "reads": ["Package.swift", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    let hung = try runs(in: folder)
+    #expect(hung.end == .exited(1), "\(hung.log)")
+    #expect(
+      hung.log.contains("as the test BTests.bHangs() (BTests.swift:4:2) ran for "), "\(hung.log)")
+    #expect(hung.log.contains("\nno other test ran then\n"), "\(hung.log)")
   }
 }
 

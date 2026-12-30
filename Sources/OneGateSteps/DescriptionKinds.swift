@@ -55,8 +55,12 @@ private let kindsOfAnEntry: [(key: DescriptionKey, takes: Set<DescriptionKey>)] 
         .inFolder, .simulator, .mustFail, .prints, .leavesUnchanged, .says, .printsItsFix,
       ])
     ),
-    // swift test writes what its tests print in blocks, so it is silent while they run
-    (.swiftTest, ofTests.subtracting([.stopsWhenSilent]).union([.simulator])),
+    // swift test writes what its tests print in blocks, so it is silent while they run; its event stream tells of each test as
+    // it begins and ends, so the bound of one test goes with it alone
+    (
+      .swiftTest,
+      ofTests.subtracting([.stopsWhenSilent]).union([.simulator, .stopsAfterEachTest])
+    ),
     (.xcodebuildTest, ofTests.union([.simulator])),
     (.gradleTest, ofTests),
     (.nodeTest, ofTests.union([.inFolder])),

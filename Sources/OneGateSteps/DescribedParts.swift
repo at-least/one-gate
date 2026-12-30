@@ -375,10 +375,11 @@ private final class DescribedRun {
       text.replacing("{folder}", with: folder).replacing("{udid}", with: udid ?? "")
     }
 
-    /// Runs `words` under the entry's own program, with its variables and its bounds.
+    /// Runs `words` under the entry's own program, with its variables and its bounds; `eachTest` where it runs Swift Testing's
+    /// tests, which is a `swift-test`'s bound of one test.
     func attemptInOneLog(
       _ words: [String], in place: String, fix: String,
-      asItHangs: EndOfOneThatHangs? = nil
+      asItHangs: EndOfOneThatHangs? = nil, eachTest: BoundOfEachTest? = nil
     ) throws -> (end: End, log: String) {
       try OneGateSteps.attemptInOneLog(
         entry.under.map(filled) + words, in: place,
@@ -386,7 +387,7 @@ private final class DescribedRun {
         stoppingAfter: entry.stopsAfter.map(Duration.seconds) ?? programTimeBound,
         orSilentFor: entry.stopsWhenSilent,
         fix: entry.fix.isEmpty ? fix : entry.fix, asItHangs: asItHangs, telling: turn,
-        clock: clock)
+        eachTest: eachTest, clock: clock)
     }
 
     /// `refused` with what the entry says to do.
@@ -439,13 +440,20 @@ private final class DescribedRun {
         "no test of \(part.name)/\(entry.name) has a name that holds \"\(filter)\": give a part of one that swift test "
           + "list prints")
     }
+    // refused as the description is read; said here too, where an entry was made otherwise
+    guard let boundOfEachTest = entry.stopsAfterEachTest else {
+      throw Refused(
+        "\(entry.name) runs swift test with no \"\(DescriptionKey.stopsAfterEachTest.rawValue)\": write it, as "
+          + DescriptionKey.stopsAfterEachTest.example)
+    }
     let (end, output) = try running.attemptInOneLog(
       try tests.words(cores: cores, picked: chosen.count == whole.count ? nil : chosen)
         + wordsOfTheEventStream(to: events),
       in: inPackage(root, tests.package), fix: "mend the test that hangs",
       asItHangs: { program, output in
         try endOfHungSwiftTests(program, printingTo: output, root: root)
-      })
+      },
+      eachTest: BoundOfEachTest(events: events, stopsAfter: .seconds(boundOfEachTest)))
     // before how they ended, as a run that failed recorded some too
     let warnings = saidOfWarnings(in: output)
     for said in warnings.isEmpty ? ["its output holds no warning of its tests"] : warnings {
@@ -988,20 +996,36 @@ func lastLine(of file: FileHandle) throws -> String {
 /// test that makes a bound run out at a moment of its own.
 package typealias ClockOfBounds = @Sendable () -> ContinuousClock.Instant
 
+/// The bound of one test of a `swift-test` and the file Swift Testing's event stream is written to, from which each test's
+/// beginning and end are read as the run goes on (`TestsUnderWay`). No other kind's runner tells OneGate of each test while
+/// the step runs.
+package struct BoundOfEachTest: Sendable {
+  package let events: String
+  package let stopsAfter: Duration
+
+  package init(events: String, stopsAfter: Duration) {
+    (self.events, self.stopsAfter) = (events, stopsAfter)
+  }
+}
+
 /// The log of a step's program, of both its streams, as each reader of one looks through it for what the program's
 /// tests did. As the other `attemptInOneLog`, but with no bound of its length, with the times
 /// of its tests given to the run's timer, and with `silence` ended too once it printed nothing for that many seconds, its first line
 /// waited for as any other. One past a bound is ended by `asItHangs`, whose words are shown with the refusal, and let
 /// go of where that is nil. With `telling`, the file of a lock, those that wait for it are told how long the program has
-/// printed nothing. Both bounds go by `clock`, but where none of `silence`, `asItHangs` and `telling` is given:
-/// ProcessRunner waits then, by the system's.
+/// printed nothing. With `eachTest`, a test of the run begun longer than its bound ago that did not end ends the program
+/// as `asItHangs` does, and the step is refused with that test (`TestOverItsBound`); the program is then given the
+/// temporary folder `tmp` of this call's own, unless `environment` names a `TMPDIR`, which is the folder where SwiftPM
+/// keeps the stream of each test product's process meanwhile (`EventStreamsOfARunFollowed`). The bounds of the step and of
+/// its silence go by `clock`, that of a test by the clock of the instants its records carry; but where none of `silence`,
+/// `asItHangs`, `eachTest` and `telling` is given: ProcessRunner waits then, by the system's.
 func attemptInOneLog(
   _ words: [String], in folder: String, environment: [String: String],
   stoppingAfter bound: Duration,
   orSilentFor silence: Int?, fix: String, asItHangs: EndOfOneThatHangs?, telling: String? = nil,
-  clock: ClockOfBounds = { .now }
+  eachTest: BoundOfEachTest? = nil, clock: ClockOfBounds = { .now }
 ) throws -> (end: End, log: String) {
-  if silence == nil, asItHangs == nil, telling == nil {
+  if silence == nil, asItHangs == nil, telling == nil, eachTest == nil {
     let (end, log) = try attemptInOneLog(
       words, in: folder, environment: .ofThisProcess(adding: environment), outputUpTo: .max,
       stoppingAfter: bound)
@@ -1022,6 +1046,21 @@ func attemptInOneLog(
     }
     var toTheLine = telling.map { SilenceToldToThoseThatWait(under: $0, at: clock()) }
     defer { toTheLine?.end() }
+    var environment = environment
+    if eachTest != nil {
+      // where SwiftPM keeps the stream of each test product's process: a folder of this call's own, that none else writes in,
+      // unless the entry names one
+      let temporary = environment["TMPDIR"] ?? "\(scratch)/tmp"
+      if environment["TMPDIR"] == nil {
+        try FileManager.default.createDirectory(
+          atPath: temporary, withIntermediateDirectories: false)
+      }
+      environment["TMPDIR"] = temporary
+    }
+    var streams = eachTest.map {
+      EventStreamsOfARunFollowed(given: $0.events, temporary: environment["TMPDIR"])
+    }
+    var underWay = TestsUnderWay()
     var program = try Running(
       words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(file),
       errors: .file(file))
@@ -1052,6 +1091,35 @@ func attemptInOneLog(
       }
       toTheLine?.look(at: now, printed: printed != size)
       size = printed
+      // by the instants the records carry, which are the suspending clock's, and by that clock now
+      if let eachTest {
+        for record in try streams?.look() ?? [] { underWay.read(record) }
+        if underWay.notRead > 0 {
+          let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
+          let end = End.stoppedByThisProcess(stop)
+          throw Refused(
+            failure(
+              text, why: why(text) + seen,
+              said: "swift test ended with \(end.whatHappened): "
+                + saidOfARecordOfTheStreamNotRead(underWay.notRead)),
+            end: end)
+        }
+        // taken as the decision is made, before the program is asked for its stacks and ended
+        if let over = underWay.oldest(at: .now), over.ran > eachTest.stopsAfter {
+          let over = TestOverItsBound(
+            oldest: over, underWay: underWay, bound: eachTest.stopsAfter, at: .now)
+          let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
+          let end = End.stoppedByThisProcess(stop)
+          throw Refused(
+            failure(
+              text, why: why(text) + seen,
+              said:
+                "swift test ended with \(end.whatHappened), as \(over.said), past the \(eachTest.stopsAfter.inSeconds) that "
+                + "\"\(DescriptionKey.stopsAfterEachTest.rawValue)\" gives one test\n"
+                + saidOfATestOverItsBound(over)),
+            end: end)
+        }
+      }
       if silenceSoFar.ran > bound {
         let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
         return (stop.past(bound), text + seen)
