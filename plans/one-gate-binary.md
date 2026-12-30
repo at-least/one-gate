@@ -70,6 +70,26 @@ and `version` (`subcommands` in Sources/OneGate/Commands.swift has them all).
   refuses the old. Where it can take only one, as of a formatter's layout, each repository's mend is made ready on a
   branch, and the tag, the machines' `one-gate`, `released` and the mends are one sitting, with the schedules stopped
   meanwhile. Which of the two a version needs is said by its mended clones, held to the installed version.
+- The first rule to come in two versions is `"stops-when-silent"` of a `swift-test`, the silence of its tests (README.md,
+  the `"swift-test"` among the kinds). 0.58.0, installed, refuses the key on a `swift-test` ("which goes with `run`,
+  `xcodebuild-test`, `gradle-test`, `node-test` alone"), and d63f3301, which gave the key that meaning, refused its
+  absence, so no `one-gate.json` could move from one version to the other. In two steps:
+  - **Done, the first version:** a `"swift-test"` runs with the key and without. Each run of one without it says, as the
+    step begins and once more where it came to its `"stops-after"`, that no `"stops-when-silent"` is written, so a test that
+    hangs is ended by `"stops-after"` alone, after how many seconds, with the text to write, and that the next version
+    refuses an entry without it (`saidOfNoSilence` in Sources/OneGateSteps/DescribedParts.swift, held by
+    `aSwiftTestWithNoSilenceIsToldAsItBeginsAndOnceMoreAtItsBound`). The reader refuses a value not under the step's
+    `"stops-after"` as before.
+  - **Ahead, the second version:** the next version refuses a `"swift-test"` with no `"stops-when-silent"` as the file is
+    read, by the refusal as it stood in d63f3301 (`refuseTheSilenceOfSwiftTests` in Sources/OneGateSteps/Description.swift,
+    whose test was `aSwiftTestIsHeldToTheSilenceOfItsTests` there and is `aSwiftTestsSilenceWhereWrittenIsHeldUnderItsStopsAfter`
+    now): `one-gate.json:<line>: the step <part>/<step> runs swift test with no "stops-when-silent": write
+    "stops-when-silent": 120, which ends the step once no test began or ended for that long in its event stream, above the
+    longest time in which one test of it runs alone (one-gate times names the slowest)`. With it go the line said at each
+    run, the README's words on what this version takes, this bullet's first step and the row of the key above; and the
+    step's own guard, which refused at run time what the reader refused as it read, comes back with the refusal. Before
+    that version is installed each repository writes the key, which the line names; OneGate's own `one-gate.json` has it
+    since d63f3301.
 - A key that the installed version does not know is refused with that version's number, as a newer one may know it.
 - On GitHub, `gate-on-github.yml` is called at the branch `released`, which moves to a version's tag last, and builds
   `one-gate` from the tag of its own version, which is written in it. A repository's workflow then names no version, and
@@ -181,7 +201,7 @@ Keys of a check and a step, beside its kind:
 | `only-on`, `only-in-all`, `reads`, `ships` | as `on:`, `onlyInAll:`, `reads:` and `ships:` say today; `reads`, `only-in-all` and `ships` are a step's alone |
 | `needs` | earlier steps of the part: where one failed this one is not run, and where one was skipped it is run first, as its files may be gone. A step runs whenever one it needs does, so its `reads` hold theirs, or it is refused |
 | `tested-by` | the earlier entry that tests the project's own program this one runs; required where the words start `swift run`, whose package is then among the step's `reads`, and a program under `.build` is refused with the `swift run` to write. A step that runs in `one-gate test --all` alone tests only another such step's |
-| `stops-when-silent` | the seconds without a line of output after which the program is ended as hung |
+| `stops-when-silent` | the seconds without a line of output after which the program is ended as hung; of a `swift-test`, which the next version requires and this one takes as lacking, the seconds in which no test began or ended in Swift Testing's event stream |
 | `simulator` | the device, made for the step and deleted after it: on a Mac alone, and with its `{udid}` in the words or a variable |
 | `under` | a program of the project that is given the words, adds what it has to (a variable, a setting, a server or database beside them) and runs them |
 | `why` | the reason for the entry, or for what it reads; printed when it fails |

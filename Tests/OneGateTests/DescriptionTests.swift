@@ -631,6 +631,73 @@ func aProgramRunByTheFolderThatSwiftPrintsIsOfTheBuildThatTheLineOrItsPartMakes(
   )
 }
 
+/// A `swift-test` that writes `"stops-when-silent"` is held under its own `"stops-after"`, which is the library's where none is
+/// written; this version takes the key as lacking, as the installed 0.58.0 refuses it on a `swift-test`, and the step says
+/// what to write as it runs (`aSwiftTestWithNoSilenceIsToldAsItBeginsAndOnceMoreAtItsBound`); the next version refuses the
+/// entry without it. The key is one any kind takes, and of the others it is not required.
+@Test func aSwiftTestsSilenceWhereWrittenIsHeldUnderItsStopsAfter() throws {
+  let build =
+    #"{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "fix": "f"}"#
+  let tests = #""swift-test": {"package": "server"}, "reads": ["server"]"#
+  let key = "\"stops-when-silent\""
+  let line = "one-gate.json:3: "
+  // not required in this version: the entry is read, and nothing is refused
+  let bare = try read(file(checks: build, steps: "{\"step\": \"unit\", \(tests)}"))
+  #expect(bare.parts.first?.steps.first?.stopsWhenSilent == nil)
+  #expect(refusal(file(checks: build, steps: "{\"step\": \"unit\", \(tests)}")) == nil)
+  #expect(
+    refusal(
+      file(
+        checks: build,
+        steps:
+          #"{"step": "unit", "swift-test": {"package": "server"}, "stops-after": 120, "stops-when-silent": 120, "reads": ["server"]}"#
+      )
+    )
+      == line
+      + "\(key) of the step server/unit is 120, which is not less than the 120 s its "
+      + "\"stops-after\" gives the whole step: write one under that, as \(key): 60"
+  )
+  #expect(
+    refusal(
+      file(
+        checks: build,
+        steps:
+          #"{"step": "unit", "swift-test": {"package": "server"}, "stops-when-silent": 3600, "reads": ["server"]}"#
+      )
+    )
+      == line
+      + "\(key) of the step server/unit is 3600, which is not less than the 3600 s its "
+      + "\"stops-after\" gives the whole step, the library's own where none is written: write one under that, as \(key): 1800"
+  )
+  #expect(
+    refusal(
+      file(
+        checks: build,
+        steps:
+          #"{"step": "unit", "swift-test": {"package": "server"}, "stops-when-silent": 1.5, "reads": ["server"]}"#
+      )
+    )?.contains(
+      "\(key) of the step server/unit is the number 1.5, and takes a whole number of seconds over 0: "
+    ) == true)
+  let made = try read(
+    file(
+      checks: build,
+      steps:
+        #"{"step": "unit", "swift-test": {"package": "server"}, "stops-after": 7200, "stops-when-silent": 3600, "reads": ["server"]}"#
+    ))
+  let unit = try #require(made.parts.first?.steps.first)
+  #expect(unit.stopsAfter == 7200)
+  #expect(unit.stopsWhenSilent == 3600)
+  #expect(
+    unit.does
+      == #"{"reads":["server"],"step":"unit","stops-after":7200,"stops-when-silent":3600,"swift-test":{"package":"server"}}"#
+  )
+  // of another kind the key is not required, and a step with it is read
+  let ofARun = try read(
+    file(steps: #"{"step": "a", "run": ["true"], "always-runs": true, "fix": "f"}"#))
+  #expect(ofARun.parts.first?.steps.first?.stopsWhenSilent == nil)
+}
+
 private struct Wrong: Sendable, CustomTestStringConvertible {
   let text: String
   let why: String

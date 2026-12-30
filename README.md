@@ -30,6 +30,7 @@ by a change is skipped in one line, where each of its checks names in `"reads"` 
         {
           "step": "unit",
           "swift-test": { "package": "server", "targets": ["ServerTests"] },
+          "stops-when-silent": 120,
           "reads": ["server"]
         }
       ]
@@ -599,14 +600,35 @@ is `true` is left out where it is not so.
     them, by `swift build --build-tests`. OneGate lists the package's tests once (the check `test-list`), and refuses a
     test target that holds no test, a target or a suite no entry names, a name that names none, and a run that did not
     run each of them. One past its `"stops-after"` is refused with the tests that started and did not end, and with the
-    functions of the repository that each thread of theirs stood in, by file and line. The tests skipped are named with
+    functions of the repository that each thread of theirs stood in, by file and line. It is to write the key,
+    `"stops-when-silent"`, under its `"stops-after"`: the run is ended as soon as no test, or case of one, began or ended
+    for that long in Swift Testing's event stream, of all test products together, as `swift test` writes what its tests
+    print in blocks, so its output says whether anything happens only late. The silence is counted from the first record of a test on:
+    the build before it is no silence of the tests, nor is the time from a product's end, told by its `runEnded` where no
+    test is under way, until the next one's first test begins; both are bounded by `"stops-after"` alone. The refusal tells how long nothing came
+    and the bound, the tests under way with their places, one alone as the one that hangs and several as those among
+    which it is, and, last, what to do (mend what one of them waits for, or raise the key where a sound test runs alone
+    for longer, and not run it again as it is); no time is said of a test, as its task is made, and so begun, long
+    before its body runs where it waits for its turn, which is why OneGate bounds no test's time
+    (`TestsUnderWay` in Sources/OneGateSteps/TestsUnderWay.swift). A test that is blocked in a call is ended too, which
+    Swift Testing's `.timeLimit` does not do, so no rule asks for that. The value is written above the longest time in
+    which one sound test of the step runs alone, as the last of a run does; `one-gate times` names the slowest. Where
+    SwiftPM runs the test products one after the other, each in a process of its own, their streams are joined into the
+    file given only once the last ended: the step gives `swift test` the temporary folder `tmp` of its own, unless
+    `"environment"` names a `TMPDIR`, and reads the stream of each product where SwiftPM keeps it meanwhile
+    (`EventStreamsOfARunFollowed`, in that file). What is kept of the tests under way is one entry for each, gone as it
+    ends. A record that tells of a test and cannot be read ends the step, as from then whether a test ended is not
+    known. This version takes a `"swift-test"` without the key, as the version before it, installed on the machines, refuses the key on
+    a `"swift-test"`, so no `one-gate.json` could pass from one version to the other: each run of such a step says, as
+    it begins and once more where it came to its `"stops-after"`, that a test that hangs is ended by `"stops-after"`
+    alone, after how many seconds, with the text to write, and that the next version refuses an entry without it.
+    The tests skipped are named with
     the reason each gave, or that it gave none, and a run that skipped every one is refused. The warnings its tests
     recorded (`Issue.record("…", severity: .warning)`), which fail nothing, are counted and told, each with its test,
     its place and its words, whether the run passed or failed, and where there was none that is said; past the bounds
     that Sources/OneGateSteps/WarningsOfTests.swift names, it is said how many are left out and which file holds the
     whole output. A `"run"` whose program prints such warnings, as one that starts `swift test`, tells them too, and
-    nothing where there is none; a step that a recorded pass skips tells none again. A `"swift-test"` takes no
-    `"stops-when-silent"`, as `swift test` writes what its tests print in blocks, and is silent while they run.
+    nothing where there is none; a step that a recorded pass skips tells none again.
     `swift test` may lose what the tests' process wrote (Sources/OneGateSteps/EventsOfSwiftTesting.swift says how), so
     the run writes Swift Testing's event stream too, in the run's temporary folder, where `"under"` is to let it
     write. Which tests ran, which were skipped and why, and whether one failed is read there. Where that stream is not
@@ -1636,7 +1658,12 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 - A program runs for `"stops-after"` seconds at most, `programTimeBound` in the library ProcessRunner unless given, and
   `"stops-when-silent"` ends one that printed nothing for so long: it is ended with every process it started, and what
   it printed is kept, as one waiting for a lock another process holds or for a thread blocked for good would hold the
-  gate without end.
+  gate without end. Of a `"swift-test"`, which is to write the key (this version takes one without it and says so as
+  the step runs; the next refuses it), silence is that of its tests: none began or ended in Swift Testing's event stream
+  for so long (above), and its value is less than its `"stops-after"`. No other runner tells
+  OneGate of each test while the step runs: an `"xcodebuild-test"` and a `"run"` are held by the silence of what they
+  printed and by `"stops-after"`, as what xcodebuild prints names a test's beginning with no instant of its own, and the
+  tests of Vitest, pytest and Gradle are left to the bounds their runners set one test.
 - A program that failed is told by the lines that say why, which `why` in Sources/OneGateSteps/Programs.swift picks, then how
   it ended and the entry's `"fix"`. All it printed is kept in a file of `~/.cache/one-gate/failures` for as long as
   `failuresKeptDays` in Sources/OneGateSteps/Failures.swift says, named in the refusal's first line, so a failure is read
@@ -1744,9 +1771,11 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
 ### Gradle and detekt
 
 `one-gate gradle`, a `"gradle-test"` and a `"gradle-detekt"` start the project's wrapper with OneGate's init script.
-Once every project's own build file has run, it sets every detekt task to OneGate's configuration on top of detekt's
-default rules, with no baseline, no exclusion, no finding let pass (`ignoreFailures`, `failOnSeverity`) and no rule set
-turned off, and every Kotlin compilation to warnings as errors with the extra warnings, none suppressed
+Once every project's own build file has run, it sets every detekt task to OneGate's configuration, on top of detekt's
+defaults and with every rule on but what that configuration says off, each with its reason (`allRules`; a test reads
+the rules the pinned detekt ships from its jar and holds the configuration to them, so a new version of detekt decides
+on each new rule), with no baseline, no exclusion, no finding let pass (`ignoreFailures`, `failOnSeverity`) and no rule
+set turned off, and every Kotlin compilation to warnings as errors with the extra warnings, none suppressed
 (`suppressWarnings`, `-nowarn`, `-Xsuppress-warning`, `-Xsuppress-version-warnings`). Each value is then held: a project
 that sets one later fails its build, naming the property. It also fails a build that holds a library module (an Android
 library, or a Kotlin JVM module without the application plugin) without `explicitApi()`. A project writes none of them.
@@ -1796,10 +1825,10 @@ on Linux, as a whole run copies it into its container and Swift 6.4's default bu
 Foundation there):
 
 ```sh
-git clone --quiet --depth 1 --branch v0.58.0 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.58.0
-swift build --package-path ~/.cache/one-gate/source-0.58.0 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.59.0 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.59.0
+swift build --package-path ~/.cache/one-gate/source-0.59.0 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/one-gate/source-0.58.0/.build/release/one-gate ~/.local/bin/one-gate
+install ~/.cache/one-gate/source-0.59.0/.build/release/one-gate ~/.local/bin/one-gate
 ```
 
 Whatever starts `one-gate` has to find it: your shell, a git hook, a timer. Where `command -v one-gate` prints nothing in

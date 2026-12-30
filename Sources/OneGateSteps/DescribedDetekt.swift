@@ -98,8 +98,8 @@ package struct DescribedDetekt: Equatable, Sendable {
         reading: set.map { "\(root)/\($0)" }.joined(separator: ":"), classpath: classpath,
         jdkHome: jdk, jvmTarget: jvmTarget.version)
     }
-    func words(_ input: String) throws -> [String] {
-      try detekt(reading: input, classpath: classpath, jdkHome: jdk, jvmTarget: jvmTarget.version)
+    func words(_ input: String) -> [String] {
+      detekt(reading: input, classpath: classpath, jdkHome: jdk, jvmTarget: jvmTarget.version)
     }
     let copy = "\(folder)/detekt-\(UUID().uuidString)"
     do {

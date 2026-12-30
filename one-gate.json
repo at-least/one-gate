@@ -138,7 +138,7 @@
         },
         {
           "check": "no-test-has-a-limit-of-time",
-          "why": "Swift Testing's .timeLimit counts the time that a test waits for its turn too, so a sound test fails on a small or busy machine, and it ends no call that blocks. A test that hangs is ended by the bound of its step, which names it.",
+          "why": "Swift Testing's .timeLimit ends no call that blocks, and counts the time that a test waits for its turn, as any bound does that goes by its testStarted, so a sound test fails on a small or busy machine where the bound is low. A test that hangs is ended from outside by the silence of its step's tests, stops-when-silent: no test began or ended for that long, so the step is ended and names those under way. It is set above the longest time in which one sound test runs alone.",
           "refuse-lines": { "pattern": "\\.timeLimit\\(", "among": ["Tests", "MachineTests"] },
           "fix": "delete the trait, and hold what the test means by what the call answers"
         },
@@ -160,8 +160,9 @@
       "steps": [
         {
           "step": "unit",
-          "why": "its tests hold the README, the Makefile and the workflow GitHub runs to the code, and every file's words to its subcommands. Its git has none of the user's settings and makes up no name, so a machine shows what a container does",
+          "why": "its tests hold the README, the Makefile and the workflow GitHub runs to the code, and every file's words to its subcommands. Its git has none of the user's settings and makes up no name, so a machine shows what a container does. Its \"stops-when-silent\" is well above three times the longest silence measured, 0.8 s on twenty-four cores and 3.3 s on four: the whole gate is run each night at idle priority beside rounds that use every processor, and a false end costs a whole run where a true hang costs a minute. No test of it fetches a jar, which prints nothing from its start to its end: one that needs detekt's stands in the step \"acceptance\", whose tests fetch it already and whose bound is 120 s",
           "swift-test": { "package": ".", "targets": ["OneGateTests"] },
+          "stops-when-silent": 60,
           "environment": {
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -188,8 +189,9 @@
         },
         {
           "step": "acceptance",
-          "why": "its tests run the program one-gate and the gate a test interrupts, which are no target's sources. Its git is as unit's",
+          "why": "its tests run the program one-gate and the gate a test interrupts, which are no target's sources, and fetch what a step fetches, as detekt's jar, which no test of \"unit\" may for its shorter bound of silence. Its git is as unit's, and its \"stops-when-silent\" is chosen as unit's, well above three times the longest silence measured, 9.7 s on twenty-four cores and 11.2 s on four",
           "swift-test": { "package": ".", "targets": ["OneGateAcceptance"] },
+          "stops-when-silent": 120,
           "environment": {
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -205,6 +207,7 @@
           "why": "a Mac has one simulator of its gates at work at a time: a step of its own, the last, has no other test wait for that turn",
           "only-on": "macOS",
           "swift-test": { "package": ".", "targets": ["OneGateOnASimulator"] },
+          "stops-when-silent": 1800,
           "reads": ["Package.resolved"],
           "reads-its-sources": true
         }

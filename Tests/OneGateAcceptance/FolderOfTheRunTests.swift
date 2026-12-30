@@ -602,12 +602,83 @@ func whetherAProgramMayListAFolderIsAnsweredWhereItCanBeAsked() throws {
   /// The user's own temporary folder, whatever run these tests are in, as macOS guards what is one folder below it alone.
   private func usersTemporaryFolder() throws -> String {
     // getconf goes by no variable that a run sets
-    URL(fileURLWithPath: try answer(["getconf", "DARWIN_USER_TEMP_DIR"])).path
+    let asked = try answeredInTime(["getconf", "DARWIN_USER_TEMP_DIR"])
+    guard asked.end == .exited(0) else {
+      throw Refused("getconf ended with \(asked.end.whatHappened): \(asked.log)")
+    }
+    return URL(fileURLWithPath: asked.log).path
+  }
+
+  /// Runs `work` with a new folder on the user's own temporary folder, which goes after it with all in it.
+  private func inAFolderOfTheUsers<Made>(_ work: (String) throws -> Made) throws -> Made {
+    let folder = "\(try usersTemporaryFolder())/one-gate-asks-\(UUID().uuidString)"
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: false)
+    let made = Result { try work(folder) }
+    do {
+      try FileManager.default.removeItem(atPath: folder)
+    } catch {
+      guard case .failure(let its) = made else { throw error }
+      throw Refused("\(its), and \(folder) is not removed: \(error)")
+    }
+    return try made.get()
+  }
+
+  /// The words that start `program`, one of these tests', with `words`, so that it answers for itself, and by that has none
+  /// of the rights of what started the tests. Each program is a copy in `folder`, with its signature: macOS asks on the
+  /// screen before it starts such a program from a removable volume, on which a checkout and its build may lie, and holds
+  /// it until someone answers. Start them there, with `environmentAwayFromTheCheckout`.
+  private func answeringForItself(
+    _ program: String, _ words: [String], copiedInto folder: String
+  ) throws -> [String] {
+    func copied(_ name: String) throws -> String {
+      let copy = "\(folder)/\(name)"
+      if !isThere(copy) {
+        try FileManager.default.copyItem(atPath: try besideTheTests(name), toPath: copy)
+      }
+      return copy
+    }
+    let gate = try copied("interrupted-gate")
+    return [gate, "answers-for-itself", try copied(program)] + words
+  }
+
+  /// The environment of a program that answers for itself: `given`, the user's names, which Xcode's git is started, and a
+  /// home and git's settings that name no file of the checkout, on whose volume the tests' own may lie.
+  private func environmentAwayFromTheCheckout(
+    home folder: String, _ given: [String: String] = [:]
+  ) -> ProgramEnvironment {
+    let kept = ProcessInfo.processInfo.environment.filter { name, _ in
+      ["USER", "LOGNAME", "DEVELOPER_DIR"].contains(name)
+    }
+    let set = [
+      "HOME": folder, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "GIT_CONFIG_GLOBAL": "/dev/null",
+      "GIT_CONFIG_NOSYSTEM": "1",
+    ]
+    return .only(kept.merging(set) { $1 }.merging(given) { $1 })
+  }
+
+  /// A program of a checkout on a removable volume that answers for itself is started by macOS only once someone answers on
+  /// the screen, so no word or variable it is started with may lead back there.
+  @Test func aProgramThatAnswersForItselfIsStartedWithNothingOfTheCheckout() throws {
+    let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().path
+    let build = URL(fileURLWithPath: try besideTheTests("interrupted-gate"))
+      .deletingLastPathComponent().path
+    try inAFolderOfTheUsers { folder in
+      let words = try answeringForItself("one-gate", [], copiedInto: folder)
+      #expect(words == ["\(folder)/interrupted-gate", "answers-for-itself", "\(folder)/one-gate"])
+      guard case .only(let variables) = environmentAwayFromTheCheckout(home: folder) else {
+        Issue.record("the program is given this process's variables")
+        return
+      }
+      #expect(
+        !variables.values.contains { $0.contains(checkout) || $0.contains(build) }, "\(variables)")
+      #expect(variables["HOME"] == folder)
+    }
   }
 
   /// Whether macOS lets these tests list the user's own `TemporaryItems`, as it does a program with Full Disk Access.
-  private func mayListWhatMacOSGuards() -> Bool {
-    guard let folder = try? usersTemporaryFolder() else { return false }
+  private func mayListWhatMacOSGuards() throws -> Bool {
+    let folder = try usersTemporaryFolder()
     let its = unsafe open("\(folder)/TemporaryItems", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
     guard its >= 0 else { return errno == ENOENT }
     close(its)
@@ -617,15 +688,20 @@ func whetherAProgramMayListAFolderIsAnsweredWhereItCanBeAsked() throws {
   /// Whether macOS refuses a program that answers for itself to list a `TemporaryItems` one folder below the user's temporary
   /// folder, asked of one that is made there and deleted after. Where that cannot be asked it throws, which fails the test.
   private func aProgramIsRefusedWhatMacOSGuards() throws -> Bool {
-    let folder = "\(try usersTemporaryFolder())/one-gate-asks-\(UUID().uuidString)"
-    let guarded = "\(folder)/TemporaryItems"
-    try FileManager.default.createDirectory(atPath: guarded, withIntermediateDirectories: true)
-    let program = try besideTheTests("interrupted-gate")
-    let said = Result {
-      try answer([program, "answers-for-itself", program, "lists-a-folder", guarded])
+    try inAFolderOfTheUsers { folder in
+      let guarded = "\(folder)/TemporaryItems"
+      try FileManager.default.createDirectory(atPath: guarded, withIntermediateDirectories: false)
+      let asked = try answeredInTime(
+        try answeringForItself(
+          "interrupted-gate", ["lists-a-folder", guarded], copiedInto: folder),
+        in: folder, environment: environmentAwayFromTheCheckout(home: folder))
+      guard asked.end == .exited(0), ["listed", "refused"].contains(asked.log) else {
+        throw Refused(
+          "whether macOS refuses \(guarded) was not told, as the program ended with \(asked.end.whatHappened): \(asked.log)"
+        )
+      }
+      return asked.log == "refused"
     }
-    try FileManager.default.removeItem(atPath: folder)
-    return try said.get() == "refused"
   }
 
   /// macOS lets no program without Full Disk Access list or remove a `TemporaryItems` one folder below the user's temporary
@@ -634,7 +710,7 @@ func whetherAProgramMayListAFolderIsAnsweredWhereItCanBeAsked() throws {
   /// any time here. One case after the other, as a run of the one would tell of what the other's killed run left.
   @Test(
     .enabled(
-      if: mayListWhatMacOSGuards(),
+      if: try mayListWhatMacOSGuards(),
       "macOS lets these tests remove no TemporaryItems, so what they made would stay: run them from a program with Full Disk Access"
     ),
     .enabled(
@@ -645,16 +721,22 @@ func whetherAProgramMayListAFolderIsAnsweredWhereItCanBeAsked() throws {
     let step = describedStep(
       "makes",
       "mkdir $TMPDIR/TemporaryItems && echo a >$TMPDIR/made && echo ${TMPDIR%/} >../its; \(ends)")
-    try inRepository(["src/a": "1", "one-gate.json": describedGate(step)]) { repository in
+    // the repository too, as the programs that answer for themselves stand in it
+    try inAFolderOfTheUsers { folder in
+      let repository = "\(folder)/repository"
+      try write(["src/a": "1", "one-gate.json": describedGate(step)], in: repository)
+      try git(["init", "--quiet", "--initial-branch=main"], in: repository)
+      try commit("first", in: repository)
       let machine = ["TMPDIR": try usersTemporaryFolder()]
       func withoutTheRight(_ part: String) throws -> (end: End, log: String) {
-        try attemptInOneLog(
-          [
-            try besideTheTests("interrupted-gate"), "answers-for-itself",
-            try besideTheTests("one-gate"), "test", part,
-          ], in: repository, environment: .ofThisProcess(adding: machine))
+        try answeredInTime(
+          try answeringForItself("one-gate", ["test", part], copiedInto: folder), in: repository,
+          environment: environmentAwayFromTheCheckout(home: folder, machine),
+          stoppingAfter: .seconds(120))
       }
       let run = try withoutTheRight("src")
+      // a program that macOS did not start made nothing, and what it said is in the log
+      try #require(isThere("\(folder)/its"), "\(run.end.whatHappened): \(run.log)")
       let its = try said("its", beside: repository)
       try #require(its.contains("/T/og-"), "\(its): \(run.log)")
       let told = "\(its)/TemporaryItems: Operation not permitted, as macOS lets only a program with"

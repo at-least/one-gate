@@ -41,11 +41,11 @@ package let countsOfSteps = CountsOfSteps(
         sha256: "f58e7c41")
     case .swiftTest:
       StepCount(
-        3,
-        "a line of its run's event stream that is not one whole record of a kind that is known is unread, where a short one "
-          + "that is no JSON, one cut before its kind ends and a torn one with another behind it were passed over: such a "
-          + "stream is not whole, so the run is judged by what swift test printed, of which SwiftPM may have dropped a piece",
-        sha256: "0b580d24")
+        4,
+        "a run whose tests fall silent is ended where no test began or ended for \"stops-when-silent\" seconds in Swift "
+          + "Testing's event stream, read as the run goes on from the first record of a test on, where \"stops-after\" alone "
+          + "bounded the whole run",
+        sha256: "73108a29")
     case .xcodebuildTest:
       StepCount(
         7,
@@ -55,20 +55,51 @@ package let countsOfSteps = CountsOfSteps(
         sha256: "a146f925")
     case .gradleTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
-    case .detekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
-    case .gradleDetekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .detekt:
+      StepCount(
+        2,
+        "detekt runs with every rule on but what OneGate's configuration says off with its reason (--all-rules), and each "
+          + "rule the pinned detekt ships is stated there, so a step that passed before may fail now by a rule that was off "
+          + "by detekt's default",
+        sha256: "c479c96b")
+    case .gradleDetekt:
+      StepCount(
+        2,
+        "a detekt task runs with every rule on but what OneGate's configuration says off with its reason (allRules held "
+          + "true), and each rule the pinned detekt ships is stated there, so a step that passed before may fail now by a "
+          + "rule that was off by detekt's default",
+        sha256: "de67cc0b")
     case .refuseLines: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     }
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "dfe9617bb74f72a4df7dc1466dab927015b5e18c831e54ddaac7a73ea14b18b6"
+package let hashOfWhatRunsAStep = "703a6406156abaf1b265938f0a8e271d8ae3deb361c57941e43714ad8ab561c4"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "dfe9617b: "
+  "703a6406: "
+  + "OneGate's detekt, its version and detekt's configuration are names the targets share, which the test that holds the "
+  + "configuration to the rules the pinned detekt ships reads from the target of the step \"acceptance\", and the jar is "
+  + "named where it is kept in detekt(reading:…)'s words and fetched as detekt's program starts "
+  + "(writeStandardFiles(namedIn:)) rather than as its words are made, so that no test of the step \"unit\" fetches it: a "
+  + "step fetches the same jar before the same program starts and is refused in the same words where the fetch fails, so "
+  + "no step that passed before fails now nor runs otherwise; and since the hash before that, "
+  + "detekt and a detekt task of Gradle run with every rule on but what OneGate's configuration says off with its reason, "
+  + "and each rule the pinned detekt ships is stated in it, which raises the counts of \"detekt\" and \"gradle-detekt\" "
+  + "alone, as no step of another kind runs detekt; and since the hash before that, "
+  + "an entry of the kind \"swift-test\" with no \"stops-when-silent\" is no longer refused as the file is read, as 0.58.0, "
+  + "installed, refuses the key on a \"swift-test\", so no description could pass from one version to the other: this version "
+  + "takes the key and its absence, a step with it runs as before, and one without it, which no version with the silence "
+  + "passed, runs as under 0.58.0, bounded by \"stops-after\" alone, and says what to write as it begins and once more where it "
+  + "came to that bound, so no step that passed before fails now nor runs otherwise; the next version refuses the entry "
+  + "without it, as plans/one-gate-binary.md says; and since the hash before that, "
+  + "a \"swift-test\" is ended where no test, or case of one, began or ended for \"stops-when-silent\" seconds in Swift "
+  + "Testing's event stream, read as the run goes on from the first record of a test on, and an entry of that kind without "
+  + "the key is refused as the file is read, which raises that kind's count alone, as no other kind's step reads a stream; "
+  + "and since the hash before that, "
   + "the descriptors that a removal of a folder holds are closed by the end of what holds them, where a line closed "
   + "each, at the same places, so the same is removed and left; and since the hash before that, "
   + "a comment tells which check holds that no array is made where a file is opened, so nothing is judged otherwise; "

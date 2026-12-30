@@ -1,10 +1,37 @@
 import Foundation
-import OneGate
+package import OneGate
 
 /// How long a test lets what it starts or waits for go on before it gives up, where nothing but the clock could tell that
 /// it hangs: ten minutes, which no machine is busy enough to need. What a test holds to be ended would else go on for
 /// longer (`sleep 900`), so that its own end is never taken for the one that is held.
 public let secondsUntilATestGivesUp = 600
+
+/// How long the program that a condition of a test starts is given: seconds, as such a program answers in under one, and
+/// until it has, the test and all that waits for the whole run of the tests stand still.
+public let secondsForAConditionOfATest = 30
+
+/// How the program that a test waits for ended, and what it printed, where macOS may hold it, or what it asks for, until
+/// someone answers a question on the screen. One that gave no answer in `bound` fails the test.
+package func answeredInTime(
+  _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
+  stoppingAfter bound: Duration = .seconds(secondsForAConditionOfATest)
+) throws -> (end: End, log: String) {
+  let asked = try attemptInOneLog(
+    words, in: folder, environment: environment, stoppingAfter: bound)
+  guard case .stoppedByThisProcess(let stop) = asked.end, stop.after != nil else { return asked }
+  #if os(macOS)
+    let why =
+      "macOS may ask on this Mac's screen for a permission, and goes on only once someone answers there: answer it, or "
+      + "where nothing is asked, look into why it hangs (log show --last 5m --predicate 'subsystem == \"com.apple.TCC\"' "
+      + "tells what was asked)"
+  #else
+    let why = "look into why it hangs, by running it by hand"
+  #endif
+  let printed = asked.log.isEmpty ? "it printed nothing" : "it printed:\n\(asked.log)"
+  throw Refused(
+    "\(words.joined(separator: " ")), which a test waits for, gave no answer: \(asked.end.whatHappened); \(why); \(printed)"
+  )
+}
 
 /// A class of this test image, by which Foundation finds its bundle.
 private final class Marker {}
