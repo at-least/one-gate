@@ -186,8 +186,9 @@ private func memoryHeld(
   }
 }
 
-/// Of each commit its id is held, and of what it adds nothing: 40 MB more in one, or 9000 commits more, cost less than a
-/// quarter of 40 MB.
+/// Of each commit its id is held, and of what it adds nothing: 24 MB more in one, or 9000 commits more, cost less than
+/// 10 MB. The 25 MB is far past that bound, and no more than the debug build of the tests reads in seconds, where a
+/// release build takes a fraction of one.
 @Test func theMemoryOfALookAtManyCommitsFollowsNeitherTheirNumberNorTheirSize() throws {
   func held(by count: Int, megabytes: Int) throws -> Int {
     try memoryHeld(
@@ -195,14 +196,15 @@ private func memoryHeld(
       told: "key: data.txt:\(megabytes * 1024 + 1): a GitHub token")
   }
   let few = try held(by: 1000, megabytes: 1)
-  let long = try held(by: 1000, megabytes: 41)
+  let long = try held(by: 1000, megabytes: 25)
   let many = try held(by: 10_000, megabytes: 1)
   #expect(long - few < 10_000_000, "\(few) bytes, then \(long)")
   #expect(many - few < 10_000_000, "\(few) bytes, then \(many)")
 }
 
-/// The look for names holds no more of a line than that for keys: of one of 41 MB, at whose end a name stands, no more
-/// than of one of 1 MB.
+/// The look for names holds no more of a line than that for keys: of one of 25 MB, at whose end a name stands, no more
+/// than of one of 1 MB. The bound is 10 MB, which 25 passes with room; the look is one pass over the bytes, which a release
+/// build makes in half a second and the debug build of the tests in some seconds, where 41 MB took minutes alone on a Mac.
 @Test func theMemoryOfTheLookForNamesDoesNotFollowALine() throws {
   func held(megabytes: Int) throws -> Int {
     let block = String(
@@ -211,7 +213,7 @@ private func memoryHeld(
       by: 1, endingIn: LastText(block: block, times: megabytes, end: " kite\n", names: true),
       status: 65, told: "name: data.txt:1: kite")
   }
-  let (short, long) = (try held(megabytes: 1), try held(megabytes: 41))
+  let (short, long) = (try held(megabytes: 1), try held(megabytes: 25))
   #expect(long - short < 10_000_000, "\(short) bytes, then \(long)")
 }
 

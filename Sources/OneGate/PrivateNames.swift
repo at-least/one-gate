@@ -899,39 +899,210 @@ func isOfARunOfWords(_ character: Character) -> Bool { isOfAWord(character) || c
 /// for its K, of three bytes, is `kite` in small letters, and no letter is written in more for one of a byte.
 private let mostBytesForOneOfAName = 3
 
+/// Whether a byte of ASCII is of a word as `isOfAWord` reads a character of it: a letter or a digit, `_` or `-`. A byte
+/// of ASCII is a scalar on its own, and of it a character, as no mark that joins the one before it is of ASCII. The bytes
+/// are written as numbers, which a debug build reads without a call each.
+func isOfAWord(_ byte: UInt8) -> Bool {
+  // a-z, A-Z, 0-9, `_`, `-`
+  (byte >= 0x61 && byte <= 0x7A) || (byte >= 0x41 && byte <= 0x5A)
+    || (byte >= 0x30 && byte <= 0x39) || byte == 0x5F || byte == 0x2D
+}
+
 /// Gives `found` each place where `privateNamesIn` finds one, by the word it begins with, and of those of one word the
 /// shorter first. Two may share a word, as those of `kite` and of `kite.js`. Held are as many words as a name has: neither
 /// a list of a text's words, which may be a stranger's, nor of its finds, and no word is copied that is longer than a name.
+///
+/// The text is passed over once, by its bytes, and each byte costs a few compares: a byte of ASCII is a character on its
+/// own and is told by its value, and a stretch of words that is of ASCII alone is compared with the names of as many bytes,
+/// each lowered as ASCII lowers, without a word being written out. A character that holds a byte outside ASCII is read by
+/// the String, which joins the marks after a letter into its character and reads a character's kind from its first scalar
+/// (`isOfAWord`), and a stretch with any of them is written out and lowered (`lowercased()`), as every stretch was, which
+/// finds a name outside ASCII. A line of millions of words costs its bytes and nothing a word.
 func eachPlaceOfAPrivateName(
   in text: String, among names: Set<String>,
   _ found: (_ name: String, _ at: Range<String.Index>) -> Void
 ) {
   let mostWords = mostWordsOfAName(among: names)
   let mostBytes = mostBytesForOneOfAName * (names.map(\.utf8.count).max() ?? 0)
-  var rest = text[...]
-  while let start = rest.firstIndex(where: isOfARunOfWords) {
-    var at = start
-    var isRunOver = false
-    // from the one that a name may begin with on
-    var words: [Substring] = []
-    repeat {
-      while !isRunOver, words.count < mostWords {
-        let end = rest[at...].firstIndex(where: { !isOfAWord($0) }) ?? rest.endIndex
-        words.append(withoutHyphensAtItsEnds(rest[at..<end]))
-        isRunOver = end == rest.endIndex || rest[end] != "."
-        at = isRunOver ? end : rest.index(after: end)
-      }
-      var bytes = 0
-      for last in words.indices {
-        bytes += words[last].utf8.count + (last > 0 ? 1 : 0)
-        if bytes > mostBytes { break }
-        let name = words[...last].joined(separator: ".").lowercased()
-        if names.contains(name) { found(name, words[0].startIndex..<words[last].endIndex) }
-      }
-      words.removeFirst()
-    } while !words.isEmpty || !isRunOver
-    rest = rest[at...]
+  // the names of ASCII alone by how many bytes they hold, in small letters as GitHub gives them, for a stretch of ASCII to
+  // be told by each of as many; none is longer than `mostBytes`
+  var namesOfASCII = [[(name: String, bytes: [UInt8])]](repeating: [], count: mostBytes + 1)
+  for name in names where name.utf8.allSatisfy({ $0 < 0x80 }) {
+    namesOfASCII[name.utf8.count].append((name, Array(name.utf8)))
   }
+  // the text's bytes, read at each byte with no index of the String: a copy of the text, which the caller holds already
+  let bytes = Array(text.utf8)
+  let utf8 = text.utf8
+  // `.`, `-` and CR: in ASCII
+  let (dot, hyphen, carriageReturn): (UInt8, UInt8, UInt8) = (0x2E, 0x2D, 0x0D)
+
+  /// The kind of a character of the text, as the look tells them apart.
+  enum Kind { case separator, word, dot }
+
+  /// A word of the text: its bytes, with the hyphens at its ends left out, and whether it is of ASCII alone.
+  struct Word {
+    var bytes: Range<Int>
+    var isASCII: Bool
+  }
+
+  /// The place in `text` of the byte at `at`, which begins a character.
+  func index(_ at: Int) -> String.Index {
+    guard let place = String.Index(utf8.index(utf8.startIndex, offsetBy: at), within: text) else {
+      fatalError(
+        "the look for private names takes byte \(at) for a character's first, and it begins none: this is a fault of "
+          + "OneGate's, report it to OneGate with this line")
+    }
+    return place
+  }
+
+  /// The character that begins at `at`, and where the next begins. A byte of ASCII with none outside ASCII after it is a
+  /// character on its own, but a carriage return, which a line feed after it makes one character with it. Any other is
+  /// read by the String: a mark outside ASCII joins the character before it, and a character of more than one scalar is
+  /// neither `_` nor `-`.
+  func character(at position: Int) -> (kind: Kind, end: Int) {
+    let byte = bytes[position]
+    if byte < 0x80, byte != carriageReturn,
+      position + 1 == bytes.count || bytes[position + 1] < 0x80
+    {
+      return (byte == dot ? .dot : isOfAWord(byte) ? .word : .separator, position + 1)
+    }
+    let begins = index(position)
+    let character = text[begins]
+    guard let next = text.index(after: begins).samePosition(in: utf8) else {
+      fatalError(
+        "the look for private names finds no byte after the character that begins at byte \(position) of a text of "
+          + "\(bytes.count) bytes: this is a fault of OneGate's, report it to OneGate with this line"
+      )
+    }
+    return (
+      character == "." ? .dot : isOfAWord(character) ? .word : .separator,
+      utf8.distance(from: utf8.startIndex, to: next)
+    )
+  }
+
+  /// The word that begins at `start`, empty where a character of no word stands, and where it ends: a character of no
+  /// word ends it, a dot too.
+  func word(from start: Int) -> (Word, Int) {
+    var (at, isASCII) = (start, true)
+    while at < bytes.count {
+      let byte = bytes[at]
+      if byte >= 0x80 || (at + 1 < bytes.count && bytes[at + 1] >= 0x80) {
+        let (kind, end) = character(at: at)
+        guard kind == .word else { break }
+        (at, isASCII) = (end, false)
+        continue
+      }
+      guard isOfAWord(byte) else { break }
+      at += 1
+    }
+    // the hyphens at its ends are none of it, and each is a character of its own inside a word
+    var (begins, ends) = (start, at)
+    while begins < ends, bytes[begins] == hyphen { begins += 1 }
+    while ends > begins, bytes[ends - 1] == hyphen { ends -= 1 }
+    return (Word(bytes: begins..<ends, isASCII: isASCII), at)
+  }
+
+  /// Whether a stretch of words of ASCII alone, each lowered as ASCII lowers and the dots between them, is the name of
+  /// `its` bytes: compared byte by byte, so that the stretch is not written out. `words` are the stretch's, in a ring of
+  /// `mostWords` places from `head`.
+  func isName(_ its: [UInt8], in words: [Word], from head: Int, count: Int) -> Bool {
+    var at = 0
+    for place in 0..<count {
+      let word = words[(head + place) % mostWords]
+      if place > 0 {
+        guard its[at] == dot else { return false }
+        at += 1
+      }
+      for position in word.bytes {
+        let byte = bytes[position]
+        // A-Z lowered: ASCII lowers by 32
+        let lowered = byte >= 0x41 && byte <= 0x5A ? byte + 32 : byte
+        guard its[at] == lowered else { return false }
+        at += 1
+      }
+    }
+    return true
+  }
+
+  /// The name that is a stretch of `count` words from `head` in a ring of `mostWords`, where there is one: told by its
+  /// bytes with each name of ASCII of as many where all are of ASCII, else written out, lowered and looked for among
+  /// `names`, as every stretch was before the bytes were read.
+  func name(in words: [Word], from head: Int, count: Int) -> String? {
+    var (length, isASCII) = (count - 1, true)
+    for place in 0..<count {
+      let word = words[(head + place) % mostWords]
+      length += word.bytes.count
+      if !word.isASCII { isASCII = false }
+    }
+    if isASCII {
+      for (name, its) in namesOfASCII[length] where isName(its, in: words, from: head, count: count)
+      {
+        return name
+      }
+      return nil
+    }
+    var written = ""
+    for place in 0..<count {
+      if place > 0 { written += "." }
+      written += String(decoding: bytes[words[(head + place) % mostWords].bytes], as: UTF8.self)
+    }
+    let lowered = written.lowercased()
+    return names.contains(lowered) ? lowered : nil
+  }
+
+  /// The run that begins at `start`, a word's first character or a dot: `mostWords` of its words at once in `words`, a
+  /// ring from `head`, each word with a dot between it and the next, and each stretch of them that begins with the first
+  /// compared with the names as `privateNamesIn` reads it, the shorter first. Answers where the look goes on: past the
+  /// character that ended the run, neither of a word nor a dot, or at the text's end.
+  func run(from start: Int, words: inout [Word]) -> Int {
+    var (head, count) = (0, 0)
+    var (at, isRunOver) = (start, false)
+    var after = bytes.count
+    repeat {
+      while !isRunOver, count < mostWords {
+        let (word, end) = word(from: at)
+        words[(head + count) % mostWords] = word
+        count += 1
+        at = end
+        // a dot goes on with the run
+        if at == bytes.count {
+          isRunOver = true
+        } else {
+          let next = character(at: at)
+          if next.kind == .dot {
+            at = next.end
+          } else {
+            (isRunOver, after) = (true, next.end)
+          }
+        }
+      }
+      var counted = 0
+      for last in 0..<count {
+        counted += words[(head + last) % mostWords].bytes.count + (last > 0 ? 1 : 0)
+        if counted > mostBytes { break }
+        if let name = name(in: words, from: head, count: last + 1) {
+          let begins = words[head % mostWords].bytes.lowerBound
+          let ends = words[(head + last) % mostWords].bytes.upperBound
+          found(name, index(begins)..<index(ends))
+        }
+      }
+      head += 1
+      count -= 1
+    } while count > 0 || !isRunOver
+    return after
+  }
+
+  /// Passes over the bytes: a run begins at a word's first character or at a dot, and what stands before is passed over.
+  func read() {
+    var words = [Word](repeating: Word(bytes: 0..<0, isASCII: true), count: mostWords)
+    var at = 0
+    while at < bytes.count {
+      let (kind, end) = character(at: at)
+      at = kind == .separator ? end : run(from: at, words: &words)
+    }
+  }
+
+  read()
 }
 
 /// Each of `names` that each line of `text` holds, as `privateNamesIn` reads a line, with the line's number from 1, in

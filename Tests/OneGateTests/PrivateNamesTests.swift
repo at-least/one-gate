@@ -219,6 +219,30 @@ func aGitHubRepositoryIsNamedByItsOrigin(url: String, name: String?) {
       == [])
 }
 
+/// A character is read as the String reads it, by its scalars and not byte by byte: a mark that joins the letter before it
+/// is of its word, which is longer than a name then and holds none; one that joins `_`, `-` or a dot makes a character
+/// that is neither of a word nor a dot, and ends the word before it; and a name of letters outside ASCII is found in any
+/// case, as one of ASCII is, alone and joined by a dot to another. A line feed after a carriage return is of its
+/// character, with the marks after it.
+@Test func aMarkThatJoinsACharacterIsReadAsPartOfItsWord() {
+  let names: Set = ["kite", ".github", "kite.js", "réseau", "kite.réseau"]
+  #expect(privateNamesIn("e\u{301}kite", among: names) == [])
+  #expect(privateNamesIn("kite\r\n\u{301}x kite\rkite\u{301}", among: names) == ["kite"])
+  #expect(privateNamesIn("kite\u{301}", among: names) == [])
+  #expect(privateNamesIn("_\u{301}kite kite\u{301}", among: names) == ["kite"])
+  #expect(privateNamesIn(".\u{301}github", among: names) == [])
+  #expect(privateNamesIn("--\u{345}kite kite-\u{345}", among: names) == ["kite"])
+  #expect(privateNamesIn("\u{345}kite \u{301}kite", among: names) == ["kite"])
+  #expect(privateNamesIn("\u{0600}kite", among: names) == [])
+  #expect(privateNamesIn("a\u{200D}😀kite", among: names) == ["kite"])
+  #expect(privateNamesIn("👨‍👩‍👧.github", among: names) == [".github"])
+  #expect(privateNamesIn("kite\u{200D} kite", among: names) == ["kite"])
+  #expect(
+    privateNamesIn("Kite.JS kite.réseau RéSEAU", among: names) == [
+      "kite", "kite.js", "kite.réseau", "réseau",
+    ])
+}
+
 /// Has git reach an origin over ssh by `command` in place of ssh, so that no test asks GitHub: `false` for one that
 /// does not answer.
 private func reachOrigin(by command: String, in folder: String) throws {
