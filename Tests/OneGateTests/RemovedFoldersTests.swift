@@ -323,12 +323,6 @@ private func refusalOnASmallStack(removing folder: String) -> String? {
   }
 }
 
-#if os(Linux)
-  private let openFiles = __rlimit_resource_t(RLIMIT_NOFILE.rawValue)
-#else
-  private let openFiles = RLIMIT_NOFILE
-#endif
-
 /// The descriptors below `limit` that this process has open on a folder, as a removal has each of its own, asked of each
 /// number, as a list of them takes one itself. Others come and go meanwhile, which what runs the tests opens on its threads.
 private func foldersOpen(below limit: Int32) -> [Int32] {

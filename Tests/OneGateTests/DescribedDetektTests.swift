@@ -115,11 +115,16 @@ private func withDetektInPlace(
     #expect(refused.end == .exited(1), "\(refused.log)")
     #expect(
       refused.log.contains(
-        "\(Jar.detekt.url) was not fetched into \(home)/\(jarsFolderInHome): the first run needs the "
+        "\(Jar.detekt.url) was not fetched into \(homeAsTheChildReads(home))/\(jarsFolderInHome): the first run needs the "
           + "network, or put the file there"), "\(refused.log)")
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/sdk/main/DetektPlant.kt"))
   }
 }
+
+/// The home as the child names it by NSHomeDirectory(): Foundation takes `/private` off a path under `/private/var` on
+/// macOS, where the run's folder is the resolved one, as `(home as NSString).standardizingPath` does where the folder
+/// stands, and changes nothing on Linux. Both name one folder, and the refusal is right to name the child's.
+private func homeAsTheChildReads(_ home: String) -> String { (home as NSString).standardizingPath }
 
 /// The set read in a copy beside the plant, and one read where it is: the compiler's lines name the repository's files,
 /// and the command typed by hand reads them.

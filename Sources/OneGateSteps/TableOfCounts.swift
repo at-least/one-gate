@@ -74,13 +74,18 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "703a6406156abaf1b265938f0a8e271d8ae3deb361c57941e43714ad8ab561c4"
+package let hashOfWhatRunsAStep = "2a6b8edcc10bee48351173b1d8a53ea98cfd5206f1e6c5c02bb13eb214969a22"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "703a6406: "
+  "2a6b8edc: "
+  + "what a program prints into a pipe with a name is waited for by select on both systems and no longer by poll, as on "
+  + "macOS poll slept its whole bound of 100 ms though bytes stood in the pipe, so a reader ahead of its program came at 8 KB "
+  + "for each 100 ms; a descriptor of 1024 or more, which select knows not, is waited for by poll still. The same bytes are "
+  + "read and judged as before, and only the commands read a program's output through that wait (a step reads its output "
+  + "from its file), so no step that passed before fails now nor runs otherwise; and since the hash before that, "
   + "OneGate's detekt, its version and detekt's configuration are names the targets share, which the test that holds the "
   + "configuration to the rules the pinned detekt ships reads from the target of the step \"acceptance\", and the jar is "
   + "named where it is kept in detekt(reading:…)'s words and fetched as detekt's program starts "

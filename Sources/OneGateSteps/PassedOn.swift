@@ -102,8 +102,7 @@ package func passingOn(
       }
       switch try takeABlock() {
       case nil:
-        var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
-        _ = unsafe poll(&ready, 1, 100)
+        _ = try waitForWhatIsPrinted(at: descriptor, named: "what \(named(words)) prints")
       // it may have closed what it prints to and run on
       case 0: usleep(20_000)
       default: break

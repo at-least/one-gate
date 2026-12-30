@@ -86,3 +86,22 @@ func theEndOfAProgramIsToldInPlaceOfWhatItsReaderSays(script: String, end: End?)
   #expect(refused.end == end, "\(refused)")
   #expect(refused.description.hasPrefix("not to be read: ") == (end == nil), "\(refused)")
 }
+
+/// What a program prints is read as it comes though its reader is ahead of it, waited for by select: on macOS 27 poll on a pipe
+/// with a name mostly sleeps its whole bound though bytes stand in it, so 2 MB came in 9 s where select took 0.01 s. Forty-eight
+/// megabytes, printed by a program as fast as it can in pieces smaller than a block, so that the reader waits for more again and
+/// again, are read in a time the fault cannot meet, with room for a machine under load: with it each wait lets through at the
+/// most what a pipe holds, 64 KB, for each 100 ms, so no less than half a minute. By poll too this passes on Linux.
+@Test func whatAProgramPrintsIsReadAsItComesThoughItsReaderIsAheadOfIt() throws {
+  let bytes = 48_000_000
+  let began = ContinuousClock.now
+  let read = try reading(
+    whatIsPrintedBy: ["head", "-c", "\(bytes)", "/dev/zero"], in: ".", stoppingAfter: .seconds(15)
+  ) { printed in
+    var count = 0
+    while let piece = try printed.piece(endedBy: UInt8(ascii: "\n")) { count += piece.bytes.count }
+    return count
+  }
+  #expect(read == bytes)
+  #expect(began.duration(to: .now) < .seconds(15), "it took \(began.duration(to: .now))")
+}

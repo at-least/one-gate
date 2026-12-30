@@ -54,8 +54,7 @@ package struct BytesRead: ~Copyable {
       case EINTR: continue
       case EAGAIN:
         // for a turn at the most, as a signal to this process may be given to another thread, which ends no wait of this
-        var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
-        _ = unsafe poll(&ready, 1, 100)
+        _ = try waitForWhatIsPrinted(at: descriptor, named: name)
       default: throw Refused("cannot read \(name): \(systemsWords())")
       }
     }

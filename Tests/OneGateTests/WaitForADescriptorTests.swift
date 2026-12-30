@@ -93,6 +93,14 @@ func aWaitForRoomEndsAsItComesAndAsTheReaderIsGone(withAName: Bool) async {
   #expect(wait(for: .bytes, at: -1, upTo: limit) == .refused(EBADF))
 }
 
+/// `select` knows no descriptor of FD_SETSIZE (1024) or more: macOS's refuses the call however large the set given to it is, so
+/// such a one is refused before it, and none is written past the set.
+@Test func aDescriptorPastWhatSelectKnowsIsRefusedAndNotWaitedFor() {
+  #expect(wait(for: .bytes, at: FD_SETSIZE, upTo: limit) == .refused(EINVAL))
+  #expect(wait(for: .room, at: .max, upTo: limit) == .refused(EINVAL))
+  #expect(wait(for: .bytes, at: FD_SETSIZE) == .refused(EINVAL))
+}
+
 /// As what is left of a time that has passed may be: select takes no such time.
 @Test func aWaitForATimeThatIsBelowNoneIsOverAndNotRefused() async {
   await #expect(processExitsWith: .success) {
@@ -105,6 +113,76 @@ func aWaitForRoomEndsAsItComesAndAsTheReaderIsGone(withAName: Bool) async {
       #expect(wait(for: .bytes, at: reader, upTo: .milliseconds(-1)) == .notYet)
       try #require(unsafe write(writer, "a", 1) == 1)
       #expect(wait(for: .bytes, at: reader, upTo: .seconds(-1)) == .ready)
+    }
+  }
+}
+
+/// What a program prints into a pipe with a name is waited for by select, as `waitForWhatIsPrinted` does: on macOS 27 poll on
+/// such a pipe mostly sleeps its whole bound though bytes stand in it. The wait ends at once where bytes stand in the pipe and at
+/// the end of a pipe whose writer is gone, and after its bound where nothing comes. In a process of its own, as
+/// `movedToStandardInput` says.
+@Test(arguments: [true, false])
+func aWaitForWhatIsPrintedEndsAtOnceAsBytesStandAsTheWriterIsGoneAndAfterItsBoundWhereNothingComes(
+  withAName: Bool
+) async {
+  await #expect(processExitsWith: .success) { [withAName] in
+    try inFolder { folder in
+      let (reader, writer) = try pipe(withAName: withAName, in: folder, for: .bytes)
+      defer { close(reader) }
+      // recorded here, as an error thrown out of a process of its own ends it, and its words are lost
+      do {
+        let began = ContinuousClock.now
+        #expect(try waitForWhatIsPrinted(at: reader, named: "what a program prints") == .notYet)
+        #expect(began.duration(to: .now) >= turnOfAWaitForWhatIsPrinted)
+        try #require(unsafe write(writer, "a", 1) == 1)
+        var at = ContinuousClock.now
+        #expect(try waitForWhatIsPrinted(at: reader, named: "what a program prints") == .ready)
+        #expect(at.duration(to: .now) < turnOfAWaitForWhatIsPrinted)
+        var byte: UInt8 = 0
+        try #require(unsafe read(reader, &byte, 1) == 1)
+        close(writer)
+        at = .now
+        #expect(try waitForWhatIsPrinted(at: reader, named: "what a program prints") == .ready)
+        #expect(at.duration(to: .now) < turnOfAWaitForWhatIsPrinted)
+        #expect(unsafe read(reader, &byte, 1) == 0)
+      } catch { Issue.record("\(String(describing: error))") }
+    }
+  }
+}
+
+/// A descriptor past what select knows is waited for by poll, which knows any: a run of OneGate's tests holds more than 1024 files
+/// open for a moment, and a refusal there would fail a sound test. That the writer is gone poll tells of such a pipe on Linux
+/// alone, by POLLHUP; on macOS it tells it of none with a name, where the next read tells it instead. In a process of its own, as
+/// the limit is the whole process's, and so are the descriptors that are held.
+@Test func aWaitForWhatIsPrintedAtADescriptorPastWhatSelectKnowsIsMadeByPoll() async {
+  await #expect(processExitsWith: .success) {
+    try inFolder { folder in
+      var limit = rlimit()
+      try #require(unsafe getrlimit(openFiles, &limit) == 0)
+      limit.rlim_cur = 4096
+      try #require(unsafe setrlimit(openFiles, &limit) == 0)
+      let held = (0..<FD_SETSIZE).map { _ in unsafe open("/dev/null", O_RDONLY | O_CLOEXEC) }
+      try #require(!held.contains(-1))
+      let path = "\(folder)/pipe"
+      try #require(unsafe mkfifo(path, 0o600) == 0)
+      let reader = unsafe open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+      try #require(reader >= FD_SETSIZE)
+      defer { close(reader) }
+      let writer = unsafe open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC)
+      try #require(writer >= 0)
+      // recorded here, as an error thrown out of a process of its own ends it, and its words are lost
+      do {
+        let began = ContinuousClock.now
+        #expect(try waitForWhatIsPrinted(at: reader, named: "what a program prints") == .notYet)
+        #expect(began.duration(to: .now) >= turnOfAWaitForWhatIsPrinted)
+        try #require(unsafe write(writer, "a", 1) == 1)
+        let at = ContinuousClock.now
+        #expect(try waitForWhatIsPrinted(at: reader, named: "what a program prints") == .ready)
+        #expect(at.duration(to: .now) < turnOfAWaitForWhatIsPrinted)
+        var byte: UInt8 = 0
+        try #require(unsafe read(reader, &byte, 1) == 1)
+        close(writer)
+      } catch { Issue.record("\(String(describing: error))") }
     }
   }
 }

@@ -52,12 +52,6 @@ private func withANamedPipe(_ work: (_ reader: Int32, _ writer: FileHandle) thro
   }
 }
 
-#if os(Linux)
-  private let openFiles = __rlimit_resource_t(RLIMIT_NOFILE.rawValue)
-#else
-  private let openFiles = RLIMIT_NOFILE
-#endif
-
 /// The tests that run beside this one may hold some 2000 descriptors for a moment, and macOS's select refuses one of 1024
 /// or more. In a process of its own, as the limit is the whole process's, and so are the descriptors that are held.
 @Test func aTaskIsReadThoughTheNextDescriptorOpenedIsPast1023() async {
