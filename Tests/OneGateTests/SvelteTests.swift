@@ -312,6 +312,30 @@ private let declarationOfEveryComponent = "declare module '*.svelte'"
   }
 }
 
+/// The script's own folder has a node_modules, in which no component and no tsconfig.json finds svelte.
+@Test func anImportOfAComponentThatIsNotThereIsRefusedBesideASvelteOfTheScriptsOwn() throws {
+  var files = repositoryOfSvelte
+  files["one-gate.json"] = description()
+  files["a/tsconfig.json"] = tsconfig(include: #""web""#)
+  files["a/web/a.ts"] = """
+    import type { Component } from "svelte";
+    import Gone from "./DoesNotExist.svelte";
+
+    export const gone: Component = Gone;
+
+    """
+  for name in ["package.json", "package-lock.json"] { files["a/web/\(name)"] = files[name] }
+  try inRepository(files) { folder in
+    let run = try oneGate("standard", in: folder)
+    #expect(run.end != .exited(0), "\(run.log)")
+    #expect(run.log.contains("Cannot find module './DoesNotExist.svelte'"), "\(run.log)")
+    #expect(
+      run.log.contains(
+        "took the declaration of every *.svelte out of a/web/node_modules/svelte/types/index.d.ts"),
+      "\(run.log)")
+  }
+}
+
 /// The first run finds node_modules as npm writes it, and the second as the first left it.
 @Test func whatMountsAComponentPassesOverAFreshNodeModulesAndOverOneThatARunLeft() throws {
   var files = repositoryOfSvelte.merging(["src/main.ts": main]) { $1 }
@@ -945,6 +969,21 @@ private let tree = """
 
   """
 
+/// What opens reads a state that begins as false, whose type is written.
+private let opening = """
+  <script lang="ts">
+    let isOpen = $state<boolean>(false);
+
+    function open(): void {
+      isOpen = true;
+    }
+  </script>
+
+  <button type="button" onclick={open}>Open</button>
+  {#if isOpen}<p>Words</p>{/if}
+
+  """
+
 private let main = """
   import { mount } from "svelte";
   import List from "./List.svelte";
@@ -960,7 +999,7 @@ private let main = """
 /// the call of mount.
 @Test func oxlintFindsNothingInComponentsAsTheStandardHasThemNorInWhatMountsThem() throws {
   let said = try refusal(with: [
-    "src/main.ts": main, "src/Tree.svelte": tree,
+    "src/main.ts": main, "src/Tree.svelte": tree, "src/Opening.svelte": opening,
   ])
   #expect(said == nil, "\(said ?? "")")
 }
@@ -1003,6 +1042,12 @@ private let main = """
     (
       "UndefinedInAnAttribute", row, "class=\"row\"", "class=\"row {image}\"",
       ":20: |[restrict-template-expressions]"
+    ),
+    // svelte's $state gives the type of what it is given, which is false until something writes it
+    (
+      "NeverChanges", opening, "$state<boolean>(false)", "$state(false)",
+      ":10: |[no-unnecessary-condition]\n  fix: delete the condition; where it reads a let of $state(false) that "
+        + "something changes later, write the type, $state<boolean>(false)"
     ),
     // it begins at the name of the attribute, which svelte2tsx writes in quotes
     (
@@ -1057,6 +1102,20 @@ private let main = """
   #expect(!refused.contains("src/List.svelte"), "\(refused)")
 }
 
+/// oxlint reads none of them, and says so of none where it finds a fault in another file.
+@Test func aComponentOrScriptThatOxlintSkipsForItsNameIsRefused() throws {
+  let faulty = "export function a(): void {\n  fetch(\"a\");\n}\n"
+  for name in [
+    "Row.min.svelte", "Row-min.svelte", "Row_min.svelte", "a.min.ts", "a-min.tsx", "a_min.svelte.ts",
+  ] {
+    let text = name.hasSuffix(".svelte") ? try edited(row, "$state(\"\")", "$state(\"\" as string)") : faulty
+    let refused = try refusal(with: ["src/a.ts": faulty, "src/\(name)": text])
+    #expect(
+      refused?.hasPrefix("src/\(name): oxlint reads no file of such a name, as minified: ") == true,
+      "\(name)\n\(refused ?? "")")
+  }
+}
+
 /// JavaScript has no types to write, so a component of it is held to what a .js file is.
 @Test func aComponentWhoseScriptIsJavaScriptIsHeldToTheRulesOfJavaScript() throws {
   let plain = """
@@ -1074,6 +1133,126 @@ private let main = """
   let refused = try #require(try refusal(with: ["src/Plain.svelte": plain]))
   #expect(refused.hasPrefix("src/Plain.svelte:5: Promises must be awaited"), "\(refused)")
   #expect(refused.ranges(of: "\nsrc/").isEmpty, "\(refused)")
+}
+
+/// tsc tells a name that nothing defines in no component but one of TypeScript.
+@Test func aNameThatNothingDefinesIsRefusedInEachComponent() throws {
+  let typed = "<script lang=\"ts\">\n  let { title }: { title: string } = $props();\n</script>\n\n"
+  for (text, line) in [
+    ("<script>\n  let { title } = $props();\n  titel.trim();\n</script>\n\n<p>{title}</p>\n", 3),
+    ("<script>\n  let { title } = $props();\n</script>\n\n<p>{title}{titel}</p>\n", 5),
+    ("<p>Words</p>\n<p>{titel}</p>\n", 2), ("\(typed)<p>{title}{titel}</p>\n", 5),
+  ] {
+    let refused = try refusal(with: ["src/Plain.svelte": text])
+    #expect(refused?.contains("src/Plain.svelte:\(line): ") == true, "\(refused ?? text)")
+    #expect(refused?.contains("titel") == true, "\(refused ?? text)")
+  }
+}
+
+/// Each name here is svelte's, the browser's or the component's own, and what svelte2tsx writes of it has more.
+@Test func namesThatAreDefinedPassInComponentsOfJavaScript() throws {
+  let said = try refusal(with: [
+    "src/words.js": """
+    import { writable } from "svelte/store";
+
+    export const words = writable(["a", "b"]);
+
+    """,
+    "src/Plain.svelte": """
+    <script module>
+      let made = 0;
+
+      export function count() {
+        return made;
+      }
+    </script>
+
+    <script>
+      import { onMount } from "svelte";
+      import { fade } from "svelte/transition";
+      import Row from "./Row.svelte";
+      import { words } from "./words.js";
+
+      let { title, value = $bindable(""), children, ...rest } = $props();
+      let isOpen = $state(false);
+      let list = $state.raw([1, 2]);
+      let field = $state();
+      const id = $props.id();
+      const long = $derived(title.length > 3);
+      const both = $derived.by(() => `${title} ${id}`);
+
+      $inspect(list);
+      $effect(() => {
+        document.title = both;
+      });
+      $effect.pre(() => {
+        made += 1;
+      });
+      onMount(() => {
+        field?.focus();
+        $words = ["c"];
+        list = [3];
+      });
+
+      function follow(node) {
+        node.focus();
+      }
+    </script>
+
+    <svelte:window onkeydown={(event) => (isOpen = event.key === "a")} />
+    <svelte:head><title>{title}</title></svelte:head>
+
+    {#snippet item(word, index)}
+      <li>{index} {word}</li>
+    {/snippet}
+
+    <form {...rest} class:long style:color="red" use:follow>
+      <input bind:value bind:this={field} />
+      {#if isOpen}<p transition:fade>{list.length}</p>{/if}
+      {#each $words as word, index (word)}
+        {@const text = `${word}.`}
+        {@render item(text, index)}
+      {/each}
+      {#key title}<b>{title}</b>{/key}
+      {#await Promise.resolve(title)}
+        <p>Words</p>
+      {:then given}
+        <p>{given}</p>
+      {:catch error}
+        <p>{error.message}</p>
+      {/await}
+      <Row {title} position={1} onsave={() => {}} />
+      {@render children?.()}
+    </form>
+
+    """,
+    "src/Words.svelte": "<p>Words</p>\n<p>{navigator.language}</p>\n",
+    "src/Own.svelte": """
+    <svelte:options customElement="own-words" />
+
+    <script>
+      const host = $host();
+      const say = () => host.dispatchEvent(new CustomEvent("say"));
+    </script>
+
+    <button type="button" onclick={say}>Say</button>
+
+    """,
+    "src/Former.svelte": """
+    <script>
+      export let title;
+      let count = 0;
+      $: twice = count * 2;
+    </script>
+
+    <button type="button" class={$$props.class} {...$$restProps} on:click={() => (count += 1)}>
+      {title} {twice}
+    </button>
+    {#if $$slots.more}<slot name="more" />{/if}
+
+    """,
+  ])
+  #expect(said == nil, "\(said ?? "")")
 }
 
 /// Each promise is known for one only where the option that gives its type holds.
@@ -1180,6 +1359,97 @@ private let main = """
     #"{ "extends": "./node_modules/whole/more/tsconfig.json", "include": ["src"], \#(mapper) }"#
     + "\n"
   #expect(try refused(elsewhere, in: "more/") == told)
+}
+
+/// A program that holds a package.json of the repository is copied with it once.
+@Test func aComponentWhoseProgramImportsAPackageJsonIsRead() throws {
+  let said = try refusal(with: [
+    "src/version.ts": """
+    import described from "../package.json" with { type: "json" };
+
+    export const type: string = described.type;
+
+    """
+  ])
+  #expect(said == nil, "\(said ?? "")")
+}
+
+/// The package stands in a node_modules that no file of the program is beside or below, which the copy does not have.
+@Test func thePathsOfAPackageBesideTheConfigurationThatExtendsItHold() throws {
+  let files = repositoryOfSvelte.merging([
+    "tsconfig.json": #"{ "extends": "./config/base.json", "include": ["src"], \#(mapper) }"# + "\n",
+    "config/base.json": #"{ "extends": "whole" }"# + "\n",
+    "src/Sending.svelte": """
+    <script lang="ts">
+      import { given } from "$given";
+
+      function save(): void {
+        given();
+      }
+    </script>
+
+    <button type="button" onclick={save}>Save</button>
+
+    """,
+    "config/node_modules/whole/tsconfig.json": try edited(
+      tsconfig(""), #""target""#, #""paths": { "$given": ["./given.d.ts"] }, "target""#),
+    "config/node_modules/whole/given.d.ts": "export declare const given: () => Promise<void>;\n",
+  ]) { $1 }
+  let refused = try #require(try refusal(of: files))
+  #expect(refused.contains("src/Sending.svelte:5: Promises must be awaited"), "\(refused)")
+  #expect(refused.ranges(of: "]\n").count == 1, "\(refused)")
+}
+
+/// OneGate writes paths anew for a program with a component alone.
+@Test func thePathsOfAProgramWithoutComponentsAreTscsToFind() throws {
+  func refused(_ paths: String) throws -> String? {
+    let ofPackage = try edited(
+      tsconfig(""), #""target""#, #""paths": { "$given": ["\#(paths)"] }, "target""#)
+    let files = repositoryOfSvelte.merging([
+      "tools/tsconfig.json": #"{ "extends": "whole", "include": ["a.ts"] }"# + "\n",
+      "tools/a.ts": "import { given } from \"$given\";\n\nexport const taken: number = given;\n",
+      "tools/given.d.ts": "export declare const given: number;\n",
+    ]) { $1 }
+    return try inRepository(files) { folder in
+      try installPackagesOfTheLocks(repository: folder, frozen: [])
+      try OneGateFixtures.write(
+        [
+          "node_modules/whole/package.json":
+            #"{ "name": "whole", "exports": { ".": "./more/tsconfig.json" } }"#,
+          "node_modules/whole/more/tsconfig.json": ofPackage,
+          "node_modules/whole/more/given.d.ts": "export declare const given: number;\n",
+        ], in: folder)
+      do {
+        try refuseWhatIsNotTheStandard(repository: folder, frozen: [:])
+        return nil
+      } catch let refused as Refused { return refused.description }
+    }
+  }
+  let said = try refused("./given.d.ts")
+  #expect(said == nil, "\(said ?? "")")
+  // a folder that tsc takes from the tsconfig.json it is given, which here is OneGate's
+  let ofItsFolder = try #require(try refused("${configDir}/given.d.ts"))
+  #expect(
+    ofItsFolder.hasPrefix("tools/tsconfig.json has other paths by tsc than OneGate finds"),
+    "\(ofItsFolder)")
+}
+
+/// Nothing else reads such a file where the repository has no component, so tsc would be given the program as one that
+/// has no contentMappers.
+@Test func aConfigurationThatTheSystemDoesNotGiveEndsTheRunAndIsNotTakenForOneWithoutMappers()
+  throws
+{
+  try inRepository([
+    ".gitignore": "node_modules/\n", "tsconfig.json": #"{ "extends": "./node_modules/a.json" }"#,
+    "node_modules/a.json": "{ \(mapper) }\n",
+  ]) { folder in
+    let file = "\(folder)/node_modules/a.json"
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file)
+    let error = #expect(throws: NotRead.self) {
+      try withProjectsOfTsc(["tsconfig.json"], components: [], repository: folder) { _ in }
+    }
+    #expect(error?.path.hasSuffix("/node_modules/a.json") == true, "\(String(describing: error))")
+  }
 }
 
 /// `types` names a file from the folder of the tsconfig.json, or from each of typeRoots, and else a package.

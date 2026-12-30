@@ -126,7 +126,7 @@ func anEntryThatLeadsIntoTheFolderOfSvelteWritesNothingThatRuns(
   }
 }
 
-/// svelte-check looks for the compiler from the component's folder, before the node_modules that npm made.
+/// It stands beside the components, below the node_modules that npm made of the lock.
 @Test func aNodeModulesThatGitHoldsIsRefusedAndNotRun() throws {
   try inRepository(repositoryOfSvelte) { folder in
     let ran = "\(folder)/../ran"
@@ -137,9 +137,9 @@ func anEntryThatLeadsIntoTheFolderOfSvelteWritesNothingThatRuns(
     #expect(refused.contains("src/node_modules\n"), "\(refused)")
     #expect(refused.contains("git rm -r --cached"), "\(refused)")
     #expect(refused.contains(".gitignore"), "\(refused)")
-    // one that git no longer holds is no repository's
+    // one that git no longer holds is no repository's, and what reads a component does not find it
     try write([".gitignore": "node_modules/\n"], in: folder)
-    #expect(try said(ofTheStandardIn: folder).contains("package-lock.json names no package"))
+    #expect(try said(ofTheStandardIn: folder) == "")
     #expect(!FileManager.default.fileExists(atPath: ran), "\(said(in: ran))")
   }
 }
@@ -153,6 +153,19 @@ func anEntryThatLeadsIntoTheFolderOfSvelteWritesNothingThatRuns(
     } throws: {
       "\($0)".hasPrefix("web/node_modules\n")
     }
+  }
+}
+
+/// A shell reads the command as it is printed, by code points: a quote is one with a mark over it too.
+@Test func theCommandForANodeModulesThatGitHoldsNamesItsFolderToAShell() throws {
+  let place = "it'\u{301}s/node_modules"
+  try inRepository(["\(place)/a.js": "a;\n"]) { folder in
+    let refused = #expect(throws: Refused.self) {
+      try refuseASvelteOfAnotherThanTheRegistry(lookedForFrom: [""], root: folder)
+    }
+    let command = try #require(refused?.description.components(separatedBy: "\n").last)
+    try passing(["sh", "-c", command], in: folder, fix: "the command is one that a shell reads")
+    #expect(try gitAnswer(["ls-files", "--cached"], in: folder) == "")
   }
 }
 
@@ -460,11 +473,15 @@ private func installed(first: (_ folder: String) throws -> [String]) throws -> S
     #expect(passed.end == .exited(0), "\(passed.log)")
 
     // a component that is generated is held to no svelte in a lock
-    try write([".gitignore": "node_modules/\nsrc/\n"], in: folder)
+    try write(
+      [
+        ".gitignore": "node_modules/\n*.svelte\n",
+        "src/a.ts": "export { default } from \"./Row.svelte\";\n",
+      ], in: folder)
     for left in ["package.json", "package-lock.json", "node_modules"] {
       try FileManager.default.removeItem(atPath: "\(folder)/\(left)")
     }
-    try git(["rm", "-r", "--quiet", "--cached", "src"], in: folder)
+    try git(["rm", "--quiet", "--cached", "src/Row.svelte", "src/List.svelte"], in: folder)
     let without = try oneGate("standard", in: folder, environment: environment)
     #expect(!FileManager.default.fileExists(atPath: ran), "\(said(in: ran))")
     #expect(
