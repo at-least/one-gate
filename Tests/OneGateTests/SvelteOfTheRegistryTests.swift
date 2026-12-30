@@ -380,3 +380,94 @@ private func installed(first: (_ folder: String) throws -> [String]) throws -> S
     #expect(try names(inFolder: cache) == [])
   }
 }
+
+/// A component that git ignores stands in a folder with a package-lock.json of its own, which names a tarball.
+@Test func aSvelteBesideAComponentThatGitIgnoresIsNotRun() throws {
+  let row = try #require(repositoryOfSvelte["src/Row.svelte"])
+  let options = try #require(repositoryOfSvelte["tsconfig.json"])
+  try inRepository(
+    repositoryOfSvelte.merging([
+      ".gitignore": "node_modules/\nweb/*.svelte\n",
+      "tsconfig.json": options.replacing(
+        #""include": ["src"]"#, with: #""include": ["src", "web"]"#),
+      "web/a.ts": "export const a = 1;\n",
+      "web/package.json": #"{ "type": "module", "dependencies": { "svelte": "file:ours.tgz" } }"#
+        + "\n",
+      "web/package-lock.json": try json([
+        "lockfileVersion": 3,
+        "packages": [
+          "": ["dependencies": ["svelte": "file:ours.tgz"]],
+          "node_modules/svelte": ["version": "5.63.0", "resolved": "file:ours.tgz"],
+        ],
+      ]),
+      "src/main.ts": """
+      import { mount } from "svelte";
+      import Row from "../web/Row.svelte";
+
+      mount(Row, { target: document.body, props: { title: 1, position: 1, onsave: () => {} } });
+
+      """,
+    ]) { $1 }
+  ) { folder in
+    let ran = "\(folder)/../ran"
+    try write(svelteThatWrites(ran, in: "package"), in: "\(folder)/../packed")
+    try passing(
+      ["tar", "-czf", "\(folder)/web/ours.tgz", "-C", "\(folder)/../packed", "package"], in: folder,
+      fix: "tar packs the test's own files")
+    try write(["web/Row.svelte": row], in: folder)
+    let refused = try said(ofTheStandardIn: folder)
+    #expect(FileManager.default.fileExists(atPath: "\(folder)/web/node_modules/svelte/a.js"))
+    #expect(!FileManager.default.fileExists(atPath: ran), "\(said(in: ran))")
+    // the lock's own read the component, whose props are known
+    #expect(refused.contains("src/main.ts(4,"), "\(refused)")
+    #expect(refused.contains("Type 'number' is not assignable to type 'string'"), "\(refused)")
+  }
+}
+
+/// node looks for a package in every folder above the program that asks for it: here above OneGate's tools, which are in a
+/// home of the test's own, and above the folder of the run.
+@Test func aSvelteAboveTheToolsOrTheFolderOfTheRunIsNotRun() throws {
+  let gate = ["one-gate.json": describedGate(describedStep("unit", "true", reads: "a"))]
+  // the tools are there once a repository of components was read
+  let tools = "\(NSHomeDirectory())/\(toolsFolderInHome)"
+  _ = try svelteCheckFetched()
+  try inRepository(
+    repositoryOfSvelte.merging(gate) { $1 }.merging(["a": "a\n"]) { $1 }
+  ) { folder in
+    let above = "\(folder)/.."
+    let home = "\(above)/home"
+    let ran = "\(above)/ran"
+    try write(svelteThatWrites(ran, in: "node_modules/svelte"), in: home)
+    try write(svelteThatWrites(ran, in: "node_modules/svelte"), in: "\(above)/runs")
+    for made in ["\(home)/\(toolsFolderInHome)", "\(above)/runs/tmp"] {
+      try FileManager.default.createDirectory(atPath: made, withIntermediateDirectories: true)
+    }
+    for tool in try names(inFolder: tools) {
+      let its = "\(home)/\(toolsFolderInHome)/\(tool)"
+      // node takes a package for what a link to it leads to, so what looks for svelte is a copy
+      if tool.hasPrefix("svelte-check-") {
+        try FileManager.default.copyItem(atPath: "\(tools)/\(tool)", toPath: its)
+      } else {
+        try FileManager.default.createSymbolicLink(
+          atPath: its, withDestinationPath: "\(tools)/\(tool)")
+      }
+    }
+    let environment = [
+      "HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": "\(above)/runs/tmp",
+    ]
+    let passed = try oneGate("standard", in: folder, environment: environment)
+    #expect(!FileManager.default.fileExists(atPath: ran), "\(said(in: ran))")
+    #expect(passed.end == .exited(0), "\(passed.log)")
+
+    // a component that is generated is held to no svelte in a lock
+    try write([".gitignore": "node_modules/\nsrc/\n"], in: folder)
+    for left in ["package.json", "package-lock.json", "node_modules"] {
+      try FileManager.default.removeItem(atPath: "\(folder)/\(left)")
+    }
+    try git(["rm", "-r", "--quiet", "--cached", "src"], in: folder)
+    let without = try oneGate("standard", in: folder, environment: environment)
+    #expect(!FileManager.default.fileExists(atPath: ran), "\(said(in: ran))")
+    #expect(
+      without.log.contains("no node_modules beside it or above it has svelte"), "\(without.log)")
+  }
+}

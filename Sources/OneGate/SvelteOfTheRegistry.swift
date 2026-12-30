@@ -12,9 +12,53 @@ private let keysOfNpmsSources = [
   "globalconfig", "prefix",
 ]
 
+/// What node loads before each program that reads a component, tsc's content mapper as those that one-gate starts: whoever
+/// asks for `svelte`, and from wherever, has the one that is at `svelte`, which `refuseASvelteOfAnotherThanTheRegistry` has
+/// looked at. By itself node takes the nearest one above the file that asks, or above a component: one that stands beside
+/// a component, or in a folder above the repository, one-gate's tools or the folder of the run, is looked at by nobody.
+func programThatFinds(svelte: String?) throws -> String {
+  let place = try svelte.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
+  return """
+    const { realpathSync } = require("node:fs");
+    const { createRequire, registerHooks } = require("node:module");
+    const { sep } = require("node:path");
+    const { pathToFileURL } = require("node:url");
+
+    const svelte = \(place ?? "null");
+    let isAsking = false;
+
+    function found(asked) {
+      if (svelte === null) {
+        const error = new Error(`${asked} is asked for, and no node_modules of the repository beside the tsconfig.json or above it has svelte`);
+        error.code = "MODULE_NOT_FOUND";
+        throw error;
+      }
+      // a package that asks for its own name has itself
+      const file = createRequire(`${svelte}/package.json`).resolve(asked);
+      if (!file.startsWith(realpathSync(svelte) + sep)) {
+        throw new Error(`${asked} is found at ${file}, which is not of the svelte that was looked at, ${svelte}`);
+      }
+      return file;
+    }
+
+    registerHooks({
+      resolve(asked, context, next) {
+        if (isAsking || (asked !== "svelte" && !asked.startsWith("svelte/"))) return next(asked, context);
+        isAsking = true;
+        try {
+          return { url: pathToFileURL(found(asked)).href, shortCircuit: true };
+        } finally {
+          isAsking = false;
+        }
+      },
+    });
+
+    """
+}
+
 /// Refuses a `svelte` that the tools would run and that npm's registry did not give, and so each package that it needs:
-/// what they load from `folders` upward, and from no other folder. Of a node_modules that npm made its own list of what it
-/// installed is believed, and no file is looked at.
+/// what they load from `folders`, those of the tsconfig.json files, upward (`programThatFinds` has them find no other). Of
+/// a node_modules that npm made its own list of what it installed is believed, and no file is looked at.
 func refuseASvelteOfAnotherThanTheRegistry(lookedForFrom folders: [String], root: String) throws {
   let listed = try files(under: ["."], endingIn: "", repository: root)
   try refuseNodeModules(among: listed)
@@ -51,7 +95,7 @@ private func isNodeModules(_ name: some StringProtocol) -> Bool {
   name.lowercased() == "node_modules"
 }
 
-/// svelte-check looks for the compiler in the nearest one above a component, before that which npm made of the lock.
+/// A node_modules that git holds stands in the place of the one that npm makes of the lock.
 private func refuseNodeModules(among listed: [String]) throws {
   let held = Set(
     listed.compactMap { file -> String? in

@@ -67,12 +67,12 @@ func withProjectsOfTsc(
     )
   }
   let tools = try svelteCheckFetched()
-  // the mapper looks for svelte from the tsconfig.json, and svelte-check from each component that a program holds
-  let looking =
+  try refuseASvelteOfAnotherThanTheRegistry(lookedForFrom: projects.map(folderHolding), root: root)
+  // tsc has the types of svelte that stand nearest to the file that imports it
+  let importing =
     try projects + components + files(under: ["."], endingIn: ".svelte", repository: root)
-  let folders = looking.map(folderHolding)
-  try refuseASvelteOfAnotherThanTheRegistry(lookedForFrom: folders, root: root)
-  try takeOutTheDeclarationOfEveryComponent(ofEachSvelteAbove: folders, root: root)
+  try takeOutTheDeclarationOfEveryComponent(
+    ofEachSvelteAbove: importing.map(folderHolding), root: root)
   try inFolder { folder in
     let scratch = try whereItStands(folder)
     // the one of a folder above a tsconfig.json is read in place of every other
@@ -101,12 +101,7 @@ private func projectOfComponents(
 ) throws -> ProjectOfTsc {
   let ofProject = folderHolding(project)
   let packages = "\(folder)/node_modules"
-  // node's NODE_PATH, where svelte-check and the mapper, which stand elsewhere, find `svelte` and nothing else; beside the
-  // folder, as a tsconfig.json with no include takes what stands below it
-  let svelteAlone = "\(folder)-svelte-alone"
-  for made in [packages, svelteAlone] {
-    try FileManager.default.createDirectory(atPath: made, withIntermediateDirectories: true)
-  }
+  try FileManager.default.createDirectory(atPath: packages, withIntermediateDirectories: true)
   for ours in ["typescript", contentMapper] { try link("\(tools)/\(ours)", as: ours, in: packages) }
   var above = ofProject
   while true {
@@ -117,7 +112,10 @@ private func projectOfComponents(
   }
   let svelte = "\(packages)/svelte"
   let hasSvelte = FileManager.default.fileExists(atPath: "\(svelte)/package.json")
-  if hasSvelte { try link(svelte, as: "svelte", in: svelteAlone) }
+  // beside the folder, as a tsconfig.json with no include takes what stands below it
+  let findsSvelte = "\(folder)-finds-svelte.cjs"
+  try Data(programThatFinds(svelte: hasSvelte ? svelte : nil).utf8).write(
+    to: URL(fileURLWithPath: findsSvelte))
   let configuration = "\(folder)/tsconfig.json"
   let folderOfProject = ofProject.isEmpty ? root : "\(root)/\(ofProject)"
   var written = itself.whatNamesItsFolder(folderOfProject)
@@ -145,7 +143,7 @@ private func projectOfComponents(
   return ProjectOfTsc(
     name: project, words: ["--project", configuration, "--runExternalCode"],
     environment: environmentOfComponents([
-      "NODE_PATH": svelteAlone,
+      "NODE_OPTIONS": nodeOptions(loading: findsSvelte),
       // tsc takes the folder it runs in from this one, which may be a link's
       "PWD": root,
       "SVELTE_CONTENT_MAPPER_TYPESCRIPT": "\(tools)/typescript",
@@ -205,13 +203,21 @@ private func takeOutTheDeclarationOfEveryComponent(
   }
 }
 
-/// This process's own with `ours`, and no other variable of Svelte's tools: one names a folder that the mapper reads what
-/// it takes a component for from.
+/// The options that node has of this process's environment, and one to load `program` before its own. Between the quotes
+/// that a path with a space needs, node reads a backslash as a sign that what follows stands for itself.
+private func nodeOptions(loading program: String) -> String {
+  let path = program.replacing(/["\\]/) { "\\\($0.output)" }
+  return ([environmentOfTheGate["NODE_OPTIONS"], "--require=\"\(path)\""] as [String?])
+    .compactMap(\.self).joined(separator: " ")
+}
+
+/// This process's own with `ours`, without NODE_PATH, which names more folders where a tool looks for a package, and no
+/// other variable of Svelte's tools: one names a folder that the mapper reads what it takes a component for from.
 private func environmentOfComponents(_ ours: [String: String]) -> ProgramEnvironment {
   .ofThisProcess(
     adding: ours,
     leavingOut: environmentOfTheGate.keys.filter {
-      $0.hasPrefix("SVELTE_") && ours[$0] == nil
+      $0 == "NODE_PATH" || $0.hasPrefix("SVELTE_") && ours[$0] == nil
     }.sorted())
 }
 
