@@ -618,7 +618,7 @@ is `true` is left out where it is not so.
     `"environment"` names a `TMPDIR`, and reads the stream of each product where SwiftPM keeps it meanwhile
     (`EventStreamsOfARunFollowed`, in that file). What is kept of the tests under way is one entry for each, gone as it
     ends. A record that tells of a test and cannot be read ends the step, as from then whether a test ended is not
-    known. This version takes a `"swift-test"` without the key, as 0.58.0, installed on the machines, refuses the key on
+    known. This version takes a `"swift-test"` without the key, as the version before it, installed on the machines, refuses the key on
     a `"swift-test"`, so no `one-gate.json` could pass from one version to the other: each run of such a step says, as
     it begins and once more where it came to its `"stops-after"`, that a test that hangs is ended by `"stops-after"`
     alone, after how many seconds, with the text to write, and that the next version refuses an entry without it.
@@ -1761,10 +1761,10 @@ on Linux, as a whole run copies it into its container and Swift 6.4's default bu
 Foundation there):
 
 ```sh
-git clone --quiet --depth 1 --branch v0.58.0 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.58.0
-swift build --package-path ~/.cache/one-gate/source-0.58.0 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.59.0 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.59.0
+swift build --package-path ~/.cache/one-gate/source-0.59.0 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/one-gate/source-0.58.0/.build/release/one-gate ~/.local/bin/one-gate
+install ~/.cache/one-gate/source-0.59.0/.build/release/one-gate ~/.local/bin/one-gate
 ```
 
 Whatever starts `one-gate` has to find it: your shell, a git hook, a timer. Where `command -v one-gate` prints nothing in
