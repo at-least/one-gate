@@ -979,7 +979,8 @@ if place == "lists-a-folder" {
     let refused = unsafe unsafeBitCast(disclaim, to: Disclaim.self)(&attributes, 1)
     let code = unsafe posix_spawn(
       nil, CommandLine.arguments[2], nil, &attributes, CommandLine.unsafeArgv + 2, environ)
-    fatalError("\(CommandLine.arguments[2]) did not begin: \(refused), \(code)")
+    fatalError(
+      "\(CommandLine.arguments[2]) did not begin: \(refused), \(code) (\(systemsWords(of: code)))")
   }
 #endif
 if place == "says" {
