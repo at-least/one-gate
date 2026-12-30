@@ -46,7 +46,8 @@ import Testing
   let jar = "/home/x/.cache/one-gate/jars/detekt-cli-2.0.0-alpha.8-all.jar"
   let run = [
     "java", "-jar", jar, "--input", "src", "--analysis-mode", "full", "--config", configuration,
-    "--build-upon-default-config", "--classpath", "a.jar", "--jdk-home", "/jdk", "--jvm-target",
+    "--build-upon-default-config", "--all-rules", "--classpath", "a.jar", "--jdk-home", "/jdk",
+    "--jvm-target",
     "17",
   ]
   #expect(gradleRefusal(run) == nil)
@@ -93,6 +94,7 @@ import Testing
       "hold(options.allWarningsAsErrors, true)", "hold(options.extraWarnings, true)",
       "hold(options.suppressWarnings, false)", "hold(task.ignoreFailures, false)",
       "hold(task.disableDefaultRuleSets, false)", "hold(task.buildUponDefaultConfig, true)",
+      "hold(task.allRules, true)",
       "task.baseline.disallowChanges()", "task.config.disallowChanges()", "task.setExcludes([])",
       "String.valueOf(kotlin.explicitApi) != \"Strict\"",
       "it.name() == \"Error\"", "-Xsuppress-warning", "-Xsuppress-version-warnings",

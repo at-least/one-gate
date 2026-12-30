@@ -55,20 +55,35 @@ package let countsOfSteps = CountsOfSteps(
         sha256: "a146f925")
     case .gradleTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
-    case .detekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
-    case .gradleDetekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .detekt:
+      StepCount(
+        2,
+        "detekt runs with every rule on but what OneGate's configuration says off with its reason (--all-rules), and each "
+          + "rule the pinned detekt ships is stated there, so a step that passed before may fail now by a rule that was off "
+          + "by detekt's default",
+        sha256: "c479c96b")
+    case .gradleDetekt:
+      StepCount(
+        2,
+        "a detekt task runs with every rule on but what OneGate's configuration says off with its reason (allRules held "
+          + "true), and each rule the pinned detekt ships is stated there, so a step that passed before may fail now by a "
+          + "rule that was off by detekt's default",
+        sha256: "de67cc0b")
     case .refuseLines: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     }
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "deb0fa855f2f80b95256acbfc9dfacf12affab04c3df3ceca337425bba2e89ec"
+package let hashOfWhatRunsAStep = "974ce23475a59b126f8a96fdd10f2393d4d568b301f302495f1b0840fdf25085"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "deb0fa85: "
+  "974ce234: "
+  + "detekt and a detekt task of Gradle run with every rule on but what OneGate's configuration says off with its reason, "
+  + "and each rule the pinned detekt ships is stated in it, which raises the counts of \"detekt\" and \"gradle-detekt\" "
+  + "alone, as no step of another kind runs detekt; and since the hash before that, "
   + "an entry of the kind \"swift-test\" with no \"stops-when-silent\" is no longer refused as the file is read, as 0.58.0, "
   + "installed, refuses the key on a \"swift-test\", so no description could pass from one version to the other: this version "
   + "takes the key and its absence, a step with it runs as before, and one without it, which no version with the silence "

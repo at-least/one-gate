@@ -1709,9 +1709,11 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
 ### Gradle and detekt
 
 `one-gate gradle`, a `"gradle-test"` and a `"gradle-detekt"` start the project's wrapper with OneGate's init script.
-Once every project's own build file has run, it sets every detekt task to OneGate's configuration on top of detekt's
-default rules, with no baseline, no exclusion, no finding let pass (`ignoreFailures`, `failOnSeverity`) and no rule set
-turned off, and every Kotlin compilation to warnings as errors with the extra warnings, none suppressed
+Once every project's own build file has run, it sets every detekt task to OneGate's configuration, on top of detekt's
+defaults and with every rule on but what that configuration says off, each with its reason (`allRules`; a test reads
+the rules the pinned detekt ships from its jar and holds the configuration to them, so a new version of detekt decides
+on each new rule), with no baseline, no exclusion, no finding let pass (`ignoreFailures`, `failOnSeverity`) and no rule
+set turned off, and every Kotlin compilation to warnings as errors with the extra warnings, none suppressed
 (`suppressWarnings`, `-nowarn`, `-Xsuppress-warning`, `-Xsuppress-version-warnings`). Each value is then held: a project
 that sets one later fails its build, naming the property. It also fails a build that holds a library module (an Android
 library, or a Kotlin JVM module without the application plugin) without `explicitApi()`. A project writes none of them.
