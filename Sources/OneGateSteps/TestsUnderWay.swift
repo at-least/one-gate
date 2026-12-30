@@ -113,7 +113,7 @@ struct EventStreamFollowed {
   /// The records passed over.
   private(set) var notRead = 0
 
-  init(_ path: String) throws { file = try fileHandle(toRead: path) }
+  init(_ path: String) throws(NotRead) { file = try fileHandle(toRead: path) }
 
   /// What was written since the last look, each whole record.
   mutating func look() throws -> [Data] {
@@ -151,7 +151,9 @@ let nameOfEachProductsStream = "event-stream-"
 /// The streams of the run of a `swift test`, read as they grow: the file it was given, which a run of one test product
 /// writes as it goes, and where there are several, the one of each product under the temporary folder `temporary` the swift
 /// test was given. Once a product's is seen the file given is left alone, as what it holds from then is their join, which
-/// `EventStreamOfARun` reads after the run.
+/// `EventStreamOfARun` reads after the run. A product's stream that is gone by the time it is opened is passed over at that
+/// look: swift test ended between the listing and the opening, and SwiftPM joined the streams into the file given and deleted
+/// the folder, so what it held is read from the join after the run.
 struct EventStreamsOfARunFollowed {
   private let given: String
   private let temporary: String?
@@ -165,10 +167,18 @@ struct EventStreamsOfARunFollowed {
   mutating func look() throws -> [Data] {
     var records: [Data] = []
     for path in try streams() {
-      if followed[path] == nil { followed[path] = try EventStreamFollowed(path) }
+      if followed[path] == nil { followed[path] = try streamIfThere(at: path) }
       records += try followed[path]?.look() ?? []
     }
     return records
+  }
+
+  /// The stream at `path` opened, nil where nothing stands there by then. One that stands there and is not opened is an error.
+  private func streamIfThere(at path: String) throws -> EventStreamFollowed? {
+    do throws(NotRead) { return try EventStreamFollowed(path) } catch {
+      if error.isGone { return nil }
+      throw error
+    }
   }
 
   /// The records passed over as too long to be held.

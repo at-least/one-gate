@@ -206,6 +206,24 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
   }
 }
 
+/// A product's stream that is gone by the time it is opened is passed over at that look, and the others are read: swift test
+/// ended between the listing and the opening, and SwiftPM joined the streams into the file given and deleted the folder, so
+/// what it held is read from the join after the run. A link to nothing stands for that stream, as the listing gives its name
+/// and the opening answers that it is gone.
+@Test func aProductsStreamThatIsGoneWhenItIsOpenedIsPassedOver() throws {
+  try inRepository(["a": "a"]) { folder in
+    let gone = "\(folder)/tmp/swiftpm-test-output-abc/event-stream-0-ATests.jsonl"
+    try write(["tmp/swiftpm-test-output-abc/event-stream-1-BTests.jsonl": "b one\n"], in: folder)
+    try FileManager.default.createSymbolicLink(
+      atPath: gone, withDestinationPath: "\(folder)/tmp/nowhere")
+    var followed = EventStreamsOfARunFollowed(given: "\(folder)/events", temporary: "\(folder)/tmp")
+    #expect(try followed.look() == [Data("b one".utf8)])
+    try FileManager.default.removeItem(atPath: "\(folder)/tmp/swiftpm-test-output-abc")
+    try write(["events": "the join\n"], in: folder)
+    #expect(try followed.look().isEmpty)
+  }
+}
+
 /// What is said tells how long nothing came and the bound, then the tests under way with their places: one alone as the one
 /// that hangs, several as those among which it is, none as the runner's own hang; and last what to do.
 @Test func whatIsSaidOfTestsThatFellSilent() {
