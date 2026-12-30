@@ -1,0 +1,7 @@
+https://github.com/at-least/one-gate/actions/runs/52704464317
+-- Linux
+one-gate test --all --note ended with exit status 1
+-- its last lines
+one-gate: one-gate.json:165: the step one-gate/unit has "stops-when-silent", which goes with "run", "xcodebuild-test", "gradle-test", "node-test" alone: delete it
+one-gate.json:194: the step one-gate/acceptance has "stops-when-silent", which goes with "run", "xcodebuild-test", "gradle-test", "node-test" alone: delete it
+one-gate.json:210: the step one-gate/on-a-simulator has "stops-when-silent", which goes with "run", "xcodebuild-test", "gradle-test", "node-test" alone: delete it
