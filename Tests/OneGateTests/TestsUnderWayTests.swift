@@ -194,7 +194,8 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
   #expect(underWay.notRead == 3)
 }
 
-/// The stream is read as it grows, a whole record at a time, and a record too long to be held is passed over and counted.
+/// The stream is read as it grows, a whole record at a time, and a record too long to be held is passed over and given out as
+/// its beginning, as many bytes as the bound.
 @Test func theStreamIsFollowedARecordAtATime() throws {
   try inRepository(["a": "a"]) { folder in
     let path = "\(folder)/events"
@@ -204,19 +205,19 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
     try append(Data("o\n".utf8), to: path)
     #expect(try followed.look() == [Data("two".utf8)])
     #expect(try followed.look().isEmpty)
-    let long = Data(repeating: UInt8(ascii: "x"), count: EventStreamOfARun.mostBytesOfARecord + 10)
-    try append(long, to: path)
-    #expect(try followed.look().isEmpty)
+    let most = EventStreamOfARun.mostBytesOfARecord
+    try append(Data(repeating: UInt8(ascii: "x"), count: most + 10), to: path)
+    #expect(try followed.look() == [Data(repeating: UInt8(ascii: "x"), count: most)])
+    // the rest of it is passed over, and the record after it is read whole
     try append(Data("\nok\n".utf8), to: path)
     #expect(try followed.look() == [Data("ok".utf8)])
-    #expect(followed.notRead == 1)
   }
 }
 
 /// A record too long to be held is passed over wherever its end comes: written with its newline in one piece, as Swift Testing
-/// writes a line, so that the read that crosses the bound holds the end too; and counted once, whatever many times longer than
-/// the bound it is. A record of the bound itself is read whole.
-@Test func aRecordTooLongIsPassedOverWhereverItsEndComesAndIsCountedOnce() throws {
+/// writes a line, so that the read that crosses the bound holds the end too; and its beginning is given out once, whatever many
+/// times longer than the bound it is. A record of the bound itself is read whole.
+@Test func aRecordTooLongIsPassedOverWhereverItsEndComesAndGivenOutOnceAsItsBeginning() throws {
   try inRepository(["a": "a"]) { folder in
     let path = "\(folder)/events"
     let most = EventStreamOfARun.mostBytesOfARecord
@@ -228,9 +229,42 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
     let newline = Data("\n".utf8)
     try append(
       ofTheBound + newline + over + newline + thrice + newline + Data("ok\n".utf8), to: path)
-    #expect(try followed.look() == [ofTheBound, Data("ok".utf8)])
-    #expect(followed.notRead == 2)
+    #expect(
+      try followed.look()
+        == [
+          ofTheBound, Data(repeating: UInt8(ascii: "y"), count: most),
+          Data(repeating: UInt8(ascii: "z"), count: most), Data("ok".utf8),
+        ])
+    #expect(try followed.look().isEmpty)
   }
+}
+
+/// A record of a case's start too long to be held, given out as its beginning by `EventStreamFollowed`, is taken as a whole
+/// one is: nothing is taken of a case but that it began, and its kind stands in the beginning. One of a kind whose whole is
+/// needed, as a test's end is for its ID, which stands after the messages, is counted as not read, from which the step is ended.
+@Test func aRecordOfACasesStartTooLongToBeHeldIsTakenAsTheCasesBeginning() {
+  var underWay = TestsUnderWay()
+  underWay.read([event("testStarted", of: cases, at: 0)])
+  #expect(underWay.silentFor(at: onTheBounds(0)) == .zero)
+  let most = EventStreamOfARun.mostBytesOfARecord
+  // the first megabyte of a testCaseStarted whose message is longer, as the follower gives it out
+  let beginning = Data(
+    (#"{"kind":"event","payload":{"kind":"testCaseStarted","messages":[{"symbol":"default","text":""#
+      + String(repeating: "b", count: most)).utf8)
+  #expect(beginning.count > most)
+  underWay.read([beginning.prefix(most)])
+  #expect(underWay.notRead == 0)
+  #expect(underWay.silentFor(at: onTheBounds(1)) == .zero)
+  underWay.read([event("testCaseEnded", of: cases, at: 1.5)])
+  #expect(underWay.silentFor(at: onTheBounds(2)) == .zero)
+  #expect(underWay.underWay().map(\.name) == ["KiteTests.cases(n:)"])
+  // the first megabyte of a testEnded whose message is longer
+  let torn = Data(
+    (#"{"kind":"event","payload":{"kind":"testEnded","messages":[{"symbol":"pass","text":""#
+      + String(repeating: "c", count: most)).utf8)
+  underWay.read([torn.prefix(most)])
+  #expect(underWay.notRead == 1)
+  #expect(underWay.underWay().map(\.name) == ["KiteTests.cases(n:)"])
 }
 
 /// The file given is read as it grows while the run has one process; where SwiftPM runs each test product in a process of its

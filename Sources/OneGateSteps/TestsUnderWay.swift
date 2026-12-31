@@ -20,9 +20,9 @@ struct TestsUnderWay: Equatable {
 
   /// The tests begun and not ended, by the ID the stream writes for them.
   private(set) var tests: [String: Test] = [:]
-  /// The records that tell of a test and were not read, as they are not of the event's form; those that `EventStreamFollowed`
-  /// passed over as too long to be held are counted with these where the step is ended. From the first of them it is not known
-  /// whether a test ended, so the step is ended rather than held to the silence of its tests.
+  /// The records that tell of a test and were not read, as they are not of the event's form or, too long to be held, are of a
+  /// kind whose whole is needed; the step is ended from the first of them. From it is not known whether a test ended, so the
+  /// step is ended rather than held to the silence of its tests.
   private(set) var notRead = 0
   /// When a test or a case of one last began or ended, by the clock of the bounds: nil before the first did, and from a run's
   /// end until a test of the next product begins.
@@ -34,19 +34,27 @@ struct TestsUnderWay: Equatable {
   /// by their files, which is no order in time, and a run's end is to end the counting where it came, before or after the next
   /// product's first test. A record of a kind nothing is taken from is passed over unread where it is whole; one that is not,
   /// as a process ended within it and another's follows on the same line, or one cut within its kind, may tell of a test, and
-  /// is counted where it cannot be read.
+  /// is counted where it cannot be read. Of a case nothing is taken but that it began or ended, so its record is not decoded,
+  /// and one too long to be held, which `EventStreamFollowed` gives out as its beginning, is taken as a whole one is: a case's
+  /// arguments stand in the message of its start and are of any length. Of the other kinds the whole is needed, the test's ID
+  /// or the instant, so one too long to be held is counted with the torn ones.
   mutating func read(_ records: [Data]) {
-    let events: [(at: Double, event: EventRecord.Payload)] = records.compactMap { record in
+    var events: [(at: Double, event: EventRecord.Payload)] = []
+    for record in records {
       let kinds = EventStreamOfARun.kindsNamed(in: record)
       // the empty kind is one cut within its kind, or longer than every kind that is known: none of those that are passed over
       guard !kinds.isEmpty, !kinds.isDisjoint(with: Self.kindsRead) || kinds.contains("") else {
-        return nil
+        continue
+      }
+      if kinds.isSubset(of: Self.kindsOfACase) {
+        active = true
+        continue
       }
       guard let event = try? JSONDecoder().decode(EventRecord.self, from: record).payload else {
         notRead += 1
-        return nil
+        continue
       }
-      return (event.instant?.absolute ?? .greatestFiniteMagnitude, event)
+      events.append((event.instant?.absolute ?? .greatestFiniteMagnitude, event))
     }
     for (_, event) in events.sorted(by: { $0.at < $1.at }) { take(event) }
   }
@@ -58,7 +66,12 @@ struct TestsUnderWay: Equatable {
     "testCaseStarted", "testCaseEnded", "testCaseCancelled",
   ]
 
-  /// Takes one event.
+  /// The payloads that say of a case of a test that it began or ended, of which nothing is taken but that.
+  private static let kindsOfACase: Set<String> = [
+    "testCaseStarted", "testCaseEnded", "testCaseCancelled",
+  ]
+
+  /// Takes one event of a kind whose record was decoded.
   mutating func take(_ event: EventRecord.Payload) {
     switch event.kind {
     case "testStarted" where event.isOfAFunction:
@@ -70,8 +83,6 @@ struct TestsUnderWay: Equatable {
       active = true
       guard let id = event.testID, event.isOfAFunction else { return }
       tests[id] = nil
-    case "testCaseStarted", "testCaseEnded", "testCaseCancelled":
-      active = true
     case "runEnded" where tests.isEmpty:
       // the start of each further product is no silence of the tests: from a run's end nothing is counted until a test
       // begins. Where a test of another product is under way, the products interleave, and that one is counted from
@@ -109,49 +120,52 @@ struct TestsUnderWay: Equatable {
 }
 
 /// Swift Testing's event stream as it grows: what is new is taken at each look, a whole record at a time. A record longer
-/// than `EventStreamOfARun.mostBytesOfARecord` is passed over to the end of its line and counted, as nothing of it is held.
+/// than `EventStreamOfARun.mostBytesOfARecord` is passed over to the end of its line and given out as its beginning, that many
+/// bytes, which hold its kind; nothing else of it is held.
 struct EventStreamFollowed {
   private let file: FileHandle
-  /// The beginning of a record not yet whole.
-  private var held = Data()
+  /// The bytes read of the record not yet whole, from its beginning.
+  private var bytes = Data()
   /// Whether a record too long to be held is being passed over, until the end of its line.
   private var passingOver = false
-  /// The records passed over.
-  private(set) var notRead = 0
 
   init(_ path: String) throws(NotRead) { file = try fileHandle(toRead: path) }
 
-  /// What was written since the last look, each whole record. A record is looked for within its first
-  /// `EventStreamOfARun.mostBytesOfARecord` bytes and a newline: one whose end is past them is too long to be held, is passed
-  /// over to the end of its line, wherever in a read that end comes, and is counted once, whatever how much longer it is.
+  /// What was written since the last look, each whole record, and one too long to be held as its beginning, its first
+  /// `EventStreamOfARun.mostBytesOfARecord` bytes. A record is looked for within that many bytes and a newline: one whose end is
+  /// past them is too long to be held, is passed over to the end of its line, wherever in a read that end comes, and its
+  /// beginning is given out once, whatever how much longer it is. Swift Testing writes the kind before the messages, whose
+  /// length nothing bounds, so the beginning tells of what kind it is, and a reader that takes nothing else of that kind, as
+  /// `TestsUnderWay` does of a case, takes it as whole.
   mutating func look() throws -> [Data] {
     let newline = Data([UInt8(ascii: "\n")])
     var records: [Data] = []
     while let new = try file.read(upToCount: bytesReadAtOnce), !new.isEmpty {
-      held += new
+      bytes += new
       while true {
         if passingOver {
-          guard let end = held.range(of: newline) else {
-            held.removeAll(keepingCapacity: true)
+          guard let end = bytes.range(of: newline) else {
+            bytes.removeAll(keepingCapacity: true)
             break
           }
-          held.removeSubrange(..<end.upperBound)
+          bytes.removeSubrange(..<end.upperBound)
           passingOver = false
           continue
         }
         // the most a record holds, and its newline
         let within =
-          held.startIndex..<held.startIndex
-          + min(held.count, EventStreamOfARun.mostBytesOfARecord + 1)
-        guard let end = held.range(of: newline, in: within) else {
-          if held.count > EventStreamOfARun.mostBytesOfARecord {
-            (passingOver, notRead) = (true, notRead + 1)
+          bytes.startIndex..<bytes.startIndex
+          + min(bytes.count, EventStreamOfARun.mostBytesOfARecord + 1)
+        guard let end = bytes.range(of: newline, in: within) else {
+          if bytes.count > EventStreamOfARun.mostBytesOfARecord {
+            records.append(Data(bytes.prefix(EventStreamOfARun.mostBytesOfARecord)))
+            passingOver = true
             continue
           }
           break
         }
-        records.append(Data(held[..<end.lowerBound]))
-        held.removeSubrange(..<end.upperBound)
+        records.append(Data(bytes[..<end.lowerBound]))
+        bytes.removeSubrange(..<end.upperBound)
       }
     }
     return records
@@ -198,9 +212,6 @@ struct EventStreamsOfARunFollowed {
       throw error
     }
   }
-
-  /// The records passed over as too long to be held.
-  var notRead: Int { followed.values.reduce(0) { $0 + $1.notRead } }
 
   private mutating func streams() throws -> [String] {
     var paths: [String] = []
@@ -291,11 +302,13 @@ func saidOfSilentTests(_ silent: TestsSilent) -> String {
   }
 }
 
-/// Why a step is ended where a record of the stream that tells of a test could not be read as the run went on.
+/// Why a step is ended where a record of the stream that tells of a test could not be read as the run went on: one torn, or too
+/// long to be held and of a kind whose whole is needed, as a test's end is for its ID. A record of a case's start, which holds
+/// the case's arguments, is read as far as its kind, so a long argument ends no step.
 func saidOfARecordOfTheStreamNotRead(_ count: Int) -> String {
   "\(count) records of Swift Testing's event stream that tell of a test were not read as the run went on: longer than "
     + "\(EventStreamOfARun.mostBytesOfARecord) bytes, or not of the event's form. From then whether a test ended is not known, "
-    + "so the step was ended rather than held to the silence of its tests: where a test's name or a case's arguments are "
-    + "that long, shorten them; where the records are of another form, Swift Testing's stream of version "
+    + "so the step was ended rather than held to the silence of its tests: where a test's name is that long, shorten it; "
+    + "where the records are of another form, Swift Testing's stream of version "
     + "\(versionOfTheEventStream) is not what it was: tell OneGate's session"
 }

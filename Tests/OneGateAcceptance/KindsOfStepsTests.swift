@@ -283,10 +283,10 @@ func aSwiftTestWhoseTestsFallSilentIsEndedAndNamesTheTestUnderWay(system: String
   }
 }
 
-/// A record of Swift Testing's event stream too long to be held is passed over as the run goes on and counted, and the step is
-/// ended at once with how many: whether the test it tells of ended is not known then, so the step is not held to the silence of its
-/// tests, which would blame a sound test under way. A case's argument of over a megabyte makes such a record, of the case's start.
-@Test func aSwiftTestWhoseStreamHoldsARecordTooLongToBeHeldIsEndedAndSaysHowMany() throws {
+/// A record of Swift Testing's event stream too long to be held, of a case's start, is read as far as its kind as the run goes
+/// on: nothing is taken of a case but that it began, and the step is held to the silence of its tests, which names the test that
+/// hangs and not the one whose case's argument is long. A case's argument of over a megabyte makes such a record.
+@Test func aSwiftTestWhoseStreamHoldsARecordOfACaseTooLongToBeHeldIsHeldToTheSilence() throws {
   try inRepository([
     ".gitignore": ".build/\n",
     "Package.swift": """
@@ -313,9 +313,10 @@ func aSwiftTestWhoseTestsFallSilentIsEndedAndNamesTheTestUnderWay(system: String
     #expect(ended.end == .exited(1), "\(ended.log)")
     #expect(
       ended.log.contains(
-        "1 records of Swift Testing's event stream that tell of a test were not read as the run went on: longer than "
-          + "1048576 bytes, or not of the event's form"), "\(ended.log)")
-    #expect(!ended.log.contains("no test began or ended in its event stream"), "\(ended.log)")
+        " s no test began or ended in its event stream, past the 2 s that \"stops-when-silent\" gives, "
+          + "with one test under way, which hangs: KiteTests.hangs() (KiteTests.swift:5:2)"),
+      "\(ended.log)")
+    #expect(!ended.log.contains("were not read as the run went on"), "\(ended.log)")
   }
 }
 

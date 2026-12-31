@@ -617,8 +617,9 @@ is `true` is left out where it is not so.
     file given only once the last ended: the step gives `swift test` the temporary folder `tmp` of its own, unless
     `"environment"` names a `TMPDIR`, and reads the stream of each product where SwiftPM keeps it meanwhile
     (`EventStreamsOfARunFollowed`, in that file). What is kept of the tests under way is one entry for each, gone as it
-    ends. A record that tells of a test and cannot be read ends the step, as from then whether a test ended is not
-    known. This version takes a `"swift-test"` without the key, as the version before it, installed on the machines, refuses the key on
+    ends. A record that tells of a test and cannot be read, torn or too long to be held, ends the step, as from then whether
+    a test ended is not known; one of a case's start too long to be held, as a case's argument of over a megabyte makes, is
+    read as far as its kind, as nothing else is taken of a case. This version takes a `"swift-test"` without the key, as the version before it, installed on the machines, refuses the key on
     a `"swift-test"`, so no `one-gate.json` could pass from one version to the other: each run of such a step says, as
     it begins and once more where it came to its `"stops-after"`, that a test that hangs is ended by `"stops-after"`
     alone, after how many seconds, with the text to write, and that the next version refuses an entry without it.

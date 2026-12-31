@@ -76,13 +76,20 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "63b80d996ada2f4a8106c554c909217274ce6e801ee57cea268f38611467ddfd"
+package let hashOfWhatRunsAStep = "5e8aa3e7b580b8292f80bef14bf34be58bb963912ea618575a23ac656ada20f5"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "63b80d99: "
+  "5e8aa3e7: "
+  + "a record of Swift Testing's event stream too long to be held, of a case's start, is given out as its beginning by the "
+  + "follower and taken as the case's beginning by TestsUnderWay.read, which decodes no record of a case, where the step was "
+  + "ended on every record too long to be held: OneGate's own step \"unit\" holds a case whose argument is of 3.5 MB, in "
+  + "CrashLogTests, so that rule ended it at every run. A step that passed before met no such record, as it was ended on it, "
+  + "and the records of the other kinds, which need their whole, end the step as they did; nothing else is judged otherwise, "
+  + "so no step that passed before could fail now nor runs otherwise; and since the hash before that, "
+  + "63b80d99: "
   + "a swift-test held to the silence of its tests is given the temporary folder `tmp` of its call's own again, by TMPDIR, "
   + "and each product's stream is read there, where the count before this one was raised for a mend that gave it the run's "
   + "temporary folder as every program of a step has it and read each stream where SwiftPM keeps it in that folder: that "
