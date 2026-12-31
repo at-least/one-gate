@@ -1076,6 +1076,13 @@ func attemptInOneLog(
     var underWay = TestsUnderWay()
     // a bound of silence is looked for at least four times within it, and at most once a second
     let silenceBound = silence.map(Duration.seconds) ?? silentTests?.silentFor
+    do {
+      let probe = Running(["sh", "-c", "cat /proc/self/environ | tr '\\0' '\\n' | grep -E 'TMPDIR|DIRHELPER' | tr '\\n' ';'"], in: folder, environment: .ofThisProcess(adding: environment), output: .file(file), errors: .file(file))
+      var probe2 = try? probe
+      _ = probe2
+      let old = (try? String(contentsOfFile: "/tmp/agent-88f4/dbg.txt", encoding: .utf8)) ?? ""
+      try (old + "DBG in silent path\n").write(toFile: "/tmp/agent-88f4/dbg.txt", atomically: true, encoding: .utf8)
+    }
     var program = try Running(
       words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(file),
       errors: .file(file))
