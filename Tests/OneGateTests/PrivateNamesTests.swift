@@ -267,6 +267,26 @@ func aGitHubRepositoryIsNamedByItsOrigin(url: String, name: String?) {
   #expect(places == ["foo\(letter)- at foo\(letter)-"])
 }
 
+/// A hyphen that is a character of its own after a letter outside ASCII is none of the word, as it is after one of ASCII: the
+/// letter's last byte is outside ASCII, which alone tells nothing of the hyphen. `café-` and `réseau--` are read as `café` and
+/// `réseau`, before a space and before a dot, as `asReadInAText` reads them, and the name with the hyphen is found in none of them.
+@Test func aHyphenAfterALetterOutsideASCIIIsNoneOfTheWord() {
+  let marked = "e\u{301}"
+  #expect(privateNamesIn("café- kite", among: ["café", "kite"]) == ["café", "kite"])
+  #expect(privateNamesIn("réseau--", among: ["réseau"]) == ["réseau"])
+  #expect(privateNamesIn("\(marked)- kite", among: [marked, "kite"]) == [marked, "kite"])
+  #expect(privateNamesIn("café-.kite", among: ["café", "kite"]) == ["café", "kite"])
+  #expect(privateNamesIn("-café-", among: ["café"]) == ["café"])
+  #expect(privateNamesIn("café-", among: ["café-"]) == [])
+  #expect(asReadInAText("café-") == "café")
+  var places: [String] = []
+  let text = "x café- kite"
+  eachPlaceOfAPrivateName(in: text, among: ["café"]) { name, at in
+    places.append("\(name) at \(text[at])")
+  }
+  #expect(places == ["café at café"])
+}
+
 /// Has git reach an origin over ssh by `command` in place of ssh, so that no test asks GitHub: `false` for one that
 /// does not answer.
 private func reachOrigin(by command: String, in folder: String) throws {

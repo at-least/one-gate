@@ -981,27 +981,30 @@ func eachPlaceOfAPrivateName(
   }
 
   /// The word that begins at `start`, empty where a character of no word stands, and where it ends: a character of no
-  /// word ends it, a dot too.
+  /// word ends it, a dot too. The hyphens at its ends are none of it where each is a character of its own: one that stands in
+  /// a character with the letter before it, `\u{0D4E}-`, is of the word, as `asReadInAText` reads it. A hyphen read by its
+  /// byte is a character of its own, as none of ASCII joins what comes before it, and one read with the letter before it by
+  /// the String is not; so the word's end is the end of the last character that is not a hyphen by itself.
   func word(from start: Int) -> (Word, Int) {
     var (at, isASCII) = (start, true)
+    var end = start
     while at < bytes.count {
       let byte = bytes[at]
       if byte >= 0x80 || (at + 1 < bytes.count && bytes[at + 1] >= 0x80) {
-        let (kind, end) = character(at: at)
+        let (kind, endOfCharacter) = character(at: at)
         guard kind == .word else { break }
-        (at, isASCII) = (end, false)
+        (at, isASCII, end) = (endOfCharacter, false, endOfCharacter)
         continue
       }
       guard isOfAWord(byte) else { break }
       at += 1
+      if byte != hyphen { end = at }
     }
-    // the hyphens at its ends are none of it, where each is a character of its own: one that stands in a character with the
-    // letter before it, `\u{0D4E}-`, is of the word, and that letter is of bytes outside ASCII, as none of ASCII is of the
-    // kind that joins what follows it
-    var (begins, ends) = (start, at)
-    while begins < ends, bytes[begins] == hyphen { begins += 1 }
-    while ends > begins, bytes[ends - 1] == hyphen, bytes[ends - 2] < 0x80 { ends -= 1 }
-    return (Word(bytes: begins..<ends, isASCII: isASCII), at)
+    // a hyphen at a word's beginning is a character of its own, whatever follows it: a character of more than one scalar that
+    // begins with one is neither a letter nor `-` by its first scalar, so it is of no word
+    var begins = start
+    while begins < end, bytes[begins] == hyphen { begins += 1 }
+    return (Word(bytes: begins..<end, isASCII: isASCII), at)
   }
 
   /// Whether a stretch of words of ASCII alone, each lowered as ASCII lowers and the dots between them, is the name of
