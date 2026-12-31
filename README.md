@@ -614,9 +614,10 @@ is `true` is left out where it is not so.
     Swift Testing's `.timeLimit` does not do, so no rule asks for that. The value is written above the longest time in
     which one sound test of the step runs alone, as the last of a run does; `one-gate times` names the slowest. Where
     SwiftPM runs the test products one after the other, each in a process of its own, their streams are joined into the
-    file given only once the last ended: the step gives `swift test` the temporary folder `tmp` of its own, unless
-    `"environment"` names a `TMPDIR`, and reads the stream of each product where SwiftPM keeps it meanwhile
-    (`EventStreamsOfARunFollowed`, in that file). What is kept of the tests under way is one entry for each, gone as it
+    file given only once the last ended: the step reads the stream of each product where SwiftPM keeps it meanwhile, in the
+    temporary folder `swift test` has as every program of a step has it, by `TMPDIR`
+    (`EventStreamsOfARunFollowed`, in that file); a folder of SwiftPM's that stood there before is another swift test's, and is
+    not read. What is kept of the tests under way is one entry for each, gone as it
     ends. A record that tells of a test and cannot be read ends the step, as from then whether a test ended is not
     known. This version takes a `"swift-test"` without the key, as the version before it, installed on the machines, refuses the key on
     a `"swift-test"`, so no `one-gate.json` could pass from one version to the other: each run of such a step says, as

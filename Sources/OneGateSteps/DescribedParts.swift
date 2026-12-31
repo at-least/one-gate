@@ -1028,10 +1028,11 @@ package struct SilentTests: Sendable {
 /// waited for as any other. One past a bound is ended by `asItHangs`, whose words are shown with the refusal, and let
 /// go of where that is nil. With `telling`, the file of a lock, those that wait for it are told how long the program has
 /// printed nothing. With `silentTests`, a `swift test` in whose event stream no test began or ended for that long is ended
-/// as `asItHangs` does, and the step is refused with the tests under way (`TestsSilent`); the program is then given the
-/// temporary folder `tmp` of this call's own, unless `environment` names a `TMPDIR`, which is the folder where SwiftPM
-/// keeps the stream of each test product's process meanwhile (`EventStreamsOfARunFollowed`). Both bounds go by `clock`; but
-/// where none of `silence`, `asItHangs`, `silentTests` and `telling` is given: ProcessRunner waits then, by the system's.
+/// as `asItHangs` does, and the step is refused with the tests under way (`TestsSilent`). swift test has the temporary folder
+/// every program of a step has, by `TMPDIR` and the variable of the system's folders, which is where SwiftPM keeps the stream of
+/// each test product's process meanwhile (`EventStreamsOfARunFollowed`): it is given none of this call's own, by which a gate
+/// that it started made its own folder within this call's, and what its tests left there went unsaid. Both bounds go by `clock`;
+/// but where none of `silence`, `asItHangs`, `silentTests` and `telling` is given: ProcessRunner waits then, by the system's.
 func attemptInOneLog(
   _ words: [String], in folder: String, environment: [String: String],
   stoppingAfter bound: Duration,
@@ -1059,19 +1060,11 @@ func attemptInOneLog(
     }
     var toTheLine = telling.map { SilenceToldToThoseThatWait(under: $0, at: clock()) }
     defer { toTheLine?.end() }
-    var environment = environment
-    if silentTests != nil {
-      // where SwiftPM keeps the stream of each test product's process: a folder of this call's own, that none else writes in,
-      // unless the entry names one
-      let temporary = environment["TMPDIR"] ?? "\(scratch)/tmp"
-      if environment["TMPDIR"] == nil {
-        try FileManager.default.createDirectory(
-          atPath: temporary, withIntermediateDirectories: false)
-      }
-      environment["TMPDIR"] = temporary
-    }
-    var streams = silentTests.map {
-      EventStreamsOfARunFollowed(given: $0.events, temporary: environment["TMPDIR"])
+    // where SwiftPM keeps the stream of each test product's process: the temporary folder swift test is given, this process's
+    // with what the entry names
+    var streams = try silentTests.map {
+      try EventStreamsOfARunFollowed(
+        given: $0.events, temporary: environment["TMPDIR"] ?? temporaryFolder())
     }
     var underWay = TestsUnderWay()
     // a bound of silence is looked for at least four times within it, and at most once a second

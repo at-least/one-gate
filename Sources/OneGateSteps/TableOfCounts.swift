@@ -41,11 +41,14 @@ package let countsOfSteps = CountsOfSteps(
         sha256: "f58e7c41")
     case .swiftTest:
       StepCount(
-        5,
-        "a run is ended where a record of Swift Testing's event stream too long to be held was passed over while the tests "
-          + "ran, where such a one was dropped with no word and a sound test under way was then named as the one that hangs; "
-          + "and such a record is passed over wherever its end comes, and counted once",
-        sha256: "3c304d90")
+        6,
+        "a swift-test held to the silence of its tests has the temporary folder every program of a step has, with the variable "
+          + "of the system's folders kept, where it was given a folder of the step's own by TMPDIR: a gate it started made its "
+          + "own within the step's, what its tests left in the run's folder went unsaid, and on macOS the system answered it "
+          + "with the user's own folder, so each product's stream was not found and a hanging test was not ended; a folder of "
+          + "SwiftPM's that stood there before is not read; and such a record too long to be held is passed over wherever its "
+          + "end comes and counted once",
+        sha256: "2ed88f9f")
     case .xcodebuildTest:
       StepCount(
         7,
@@ -74,13 +77,18 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "6dd4b78287be444c19fd136d1217f0b75513feb23c8f744b9e2b670e133cd984"
+package let hashOfWhatRunsAStep = "04ab255ff1bf121f7b5a14dee6eb0efef51dfbcedc60bbfa1caa905a355889fd"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "6dd4b782: "
+  "04ab255f: "
+  + "a swift-test held to the silence of its tests is given no temporary folder of the step's own, but the run's as every "
+  + "program of a step has it, with the variable of the system's folders kept, and each product's stream is read where SwiftPM "
+  + "keeps it in that folder, a folder of SwiftPM's that stood there before passed over; that raises the count of \"swift-test\" "
+  + "alone, as no other kind's step reads a stream, and no other is started otherwise; and since the hash before that, "
+  + "6dd4b782: "
   + "a swift-test is ended where a record of Swift Testing's event stream too long to be held was passed over as the run "
   + "went on, from the first record of a test on, and such a record is passed over wherever its end comes and counted once, "
   + "which raises the count of \"swift-test\" alone, as no other kind's step reads a stream; and since the hash before that, "

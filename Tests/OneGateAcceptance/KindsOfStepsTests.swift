@@ -308,6 +308,65 @@ func aSwiftTestWhoseTestsFallSilentIsEndedAndNamesTheTestUnderWay(system: String
   }
 }
 
+/// A swift-test held to the silence of its tests has the run's temporary folder for its own, as every step has, and the variable
+/// by which macOS's system answers with it, which a run sets and no step is to lose: where the step gave swift test a folder of
+/// its own under the run's, by `TMPDIR`, a gate that the step started made its own folder within the step's, which went with it,
+/// the variable was taken from swift test, so on macOS the system answered it with the user's own folder, and what its tests left
+/// in the run's folder went with the step's folder unsaid. The test of the step writes what it was given and leaves 130 folders in
+/// `$TMPDIR`, which the part then says of. The variable is one the test gives the gate, as Linux's run sets none, and on macOS the
+/// run makes it its own folder's name, which is `TMPDIR`'s.
+@Test func aSwiftTestHeldToTheSilenceHasTheRunsTemporaryFolderAsEveryStep() throws {
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(name: "Kite", targets: [.testTarget(name: "KiteTests")])
+    """,
+    "Tests/KiteTests/KiteTests.swift": #"""
+    import Foundation
+    import Testing
+
+    @Test func leaves() throws {
+      let environment = ProcessInfo.processInfo.environment
+      let temporary = environment["TMPDIR"]!
+      let system = environment["DIRHELPER_USER_DIR_SUFFIX"] ?? "none"
+      try "TMPDIR=\(temporary)\nDIRHELPER_USER_DIR_SUFFIX=\(system)\n"
+        .write(toFile: "../said", atomically: true, encoding: .utf8)
+      for n in 0..<130 {
+        try FileManager.default.createDirectory(
+          atPath: "\(temporary)/Kite-left-\(n)", withIntermediateDirectories: false)
+      }
+    }
+    """#,
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
+      "steps": [{"step": "unit", "stops-after": 600, "stops-when-silent": 2, "swift-test": {"package": "."},
+        "reads": ["Package.swift", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    // on macOS a run's own, which the outer run made: a name of no folder would have the system make one there
+    let given = ProcessInfo.processInfo.environment["DIRHELPER_USER_DIR_SUFFIX"] ?? "og-outer"
+    let ended = try attemptInOneLog(
+      [try besideTheTests("one-gate"), "test", "p"], in: folder,
+      environment: .ofThisProcess(adding: ["DIRHELPER_USER_DIR_SUFFIX": given]))
+    #expect(ended.end == .exited(0), "\(ended.log)")
+    // written beside the repository, as `swift test` runs in the package
+    let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
+    let temporary = try #require(said.split(separator: "\n").first { $0.hasPrefix("TMPDIR=") })
+    let name = URL(fileURLWithPath: String(temporary.dropFirst("TMPDIR=".count))).lastPathComponent
+    #expect(name.wholeMatch(of: /og-[A-Za-z0-9]{6}/) != nil, "\(said)")
+    #if os(macOS)
+      #expect(said.contains("DIRHELPER_USER_DIR_SUFFIX=\(name)"), "\(said)")
+    #else
+      #expect(said.contains("DIRHELPER_USER_DIR_SUFFIX=og-outer"), "\(said)")
+    #endif
+    #expect(ended.log.contains("left 130 entries in the run's temporary folder"), "\(ended.log)")
+  }
+}
+
 /// One test hangs by a blocking call beside others that go on for longer than the bound: the step is ended only once they are
 /// done, as each that ends ends the silence, and not while anything began or ended, so that the refusal, with how long nothing
 /// came, which is the bound and a look, names the one test left under way.
