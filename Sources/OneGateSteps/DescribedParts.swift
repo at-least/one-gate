@@ -997,15 +997,22 @@ func lastLine(of file: FileHandle) throws -> String {
 package typealias ClockOfBounds = @Sendable () -> ContinuousClock.Instant
 
 /// What a `swift-test` with no `"stops-when-silent"` is told, as the step begins and once more where it came to its
-/// `"stops-after"`: this version takes the key as lacking, as 0.58.0, installed, refuses it on a `swift-test`, so a test that
+/// `"stops-after"`: this version takes the key as lacking, as 0.58.0, installed, refuses it on a `"swift-test"`, so a test that
 /// hangs is ended by `"stops-after"` alone, the library's `programTimeBound` where none is written; the text to write is the
-/// refusal's that `refuseTheSilenceOfSwiftTests` gave before this version, which the next gives again.
+/// refusal's that `refuseTheSilenceOfSwiftTests` gave before this version, which the next gives again. The value it names is
+/// one OneGate takes: under the step's `"stops-after"`, and where that is 1 s, under which no whole number of seconds is, the
+/// text raises that bound.
 private func saidOfNoSilence(of entry: DescribedEntry) -> String {
   let key = DescriptionKey.stopsWhenSilent.rawValue
+  let after = DescriptionKey.stopsAfter.rawValue
   let whole = entry.stopsAfter ?? Int(programTimeBound / .seconds(1))
+  let fix =
+    whole > 1
+    ? "write \"\(key)\": \(min(120, whole / 2))"
+    : "no whole number of seconds is under 1, so raise \"\(after)\" and write \"\(key)\" under it, as \"\(after)\": 2 and \"\(key)\": 1"
   return
-    "\(entry.name) has no \"\(key)\" written, so a test that hangs is ended by \"\(DescriptionKey.stopsAfter.rawValue)\" alone, after \(whole) s"
-    + "\(entry.stopsAfter == nil ? ", the library's bound where none is written" : ""): write \"\(key)\": 120, which ends the "
+    "\(entry.name) has no \"\(key)\" written, so a test that hangs is ended by \"\(after)\" alone, after \(whole) s"
+    + "\(entry.stopsAfter == nil ? ", the library's bound where none is written" : ""): \(fix), which ends the "
     + "step once no test began or ended for that long in its event stream, above the longest time in which one test of it runs "
     + "alone (one-gate times names the slowest); the next version of OneGate refuses a \"swift-test\" without it"
 }

@@ -669,6 +669,20 @@ func aProgramRunByTheFolderThatSwiftPrintsIsOfTheBuildThatTheLineOrItsPartMakes(
       + "\(key) of the step server/unit is 3600, which is not less than the 3600 s its "
       + "\"stops-after\" gives the whole step, the library's own where none is written: write one under that, as \(key): 1800"
   )
+  // under "stops-after": 1 no whole number of seconds is, which the key takes: the fix raises that bound
+  #expect(
+    refusal(
+      file(
+        checks: build,
+        steps:
+          #"{"step": "unit", "swift-test": {"package": "server"}, "stops-after": 1, "stops-when-silent": 1, "reads": ["server"]}"#
+      )
+    )
+      == line
+      + "\(key) of the step server/unit is 1, which is not less than the 1 s its "
+      + "\"stops-after\" gives the whole step: no whole number of seconds is under 1, so raise \"stops-after\" and write "
+      + "one under that, as \"stops-after\": 2 and \(key): 1"
+  )
   #expect(
     refusal(
       file(

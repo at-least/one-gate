@@ -77,13 +77,17 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "04ab255ff1bf121f7b5a14dee6eb0efef51dfbcedc60bbfa1caa905a355889fd"
+package let hashOfWhatRunsAStep = "a4947037bd4b1bf3507525fcc941d76c196e4b988837b17b3f20d1fb446a3621"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "04ab255f: "
+  "a4947037: "
+  + "the refusal of a \"swift-test\" whose \"stops-when-silent\" is not under its \"stops-after\" of 1 s, and what a step of that "
+  + "kind without the key is told, name a value that OneGate takes where each named one it refuses, 0 under 1 s and 120 under "
+  + "2 s: words alone, so nothing is judged otherwise; and since the hash before that, "
+  + "04ab255f: "
   + "a swift-test held to the silence of its tests is given no temporary folder of the step's own, but the run's as every "
   + "program of a step has it, with the variable of the system's folders kept, and each product's stream is read where SwiftPM "
   + "keeps it in that folder, a folder of SwiftPM's that stood there before passed over; that raises the count of \"swift-test\" "

@@ -447,11 +447,17 @@ struct DescriptionReader {
     let key = DescriptionKey.stopsWhenSilent
     let whole = entry.stopsAfter ?? Int(programTimeBound / .seconds(1))
     guard silence >= whole else { return }
+    // under 1 s no whole number of seconds is, which the key takes: the bound is raised then, for one to be under it
+    let fix =
+      whole > 1
+      ? "write one under that, as \"\(key.rawValue)\": \(whole / 2)"
+      : "no whole number of seconds is under 1, so raise \"\(DescriptionKey.stopsAfter.rawValue)\" and write one under "
+        + "that, as \"\(DescriptionKey.stopsAfter.rawValue)\": 2 and \"\(key.rawValue)\": 1"
     refuse(
       fields.line(of: key),
       "\"\(key.rawValue)\" of \(fields.what) is \(silence), which is not less than the \(whole) s its \"\(DescriptionKey.stopsAfter.rawValue)\" "
-        + "gives the whole step\(entry.stopsAfter == nil ? ", the library's own where none is written" : ""): write one under that, "
-        + "as \"\(key.rawValue)\": \(whole / 2)")
+        + "gives the whole step\(entry.stopsAfter == nil ? ", the library's own where none is written" : ""): \(fix)"
+    )
   }
 
   /// What an entry writes again is a file kept with the rest, and one of its `"reads"`, as an edit of it by hand is

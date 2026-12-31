@@ -83,6 +83,8 @@ private func runsUntil(_ files: String..., later: Int = 60, in folder: String) t
         {"step": "unit", "stops-when-silent": 30, "swift-test": {"package": "."}, "reads": ["Package.swift", "Tests"]},
         {"step": "bare", "swift-test": {"package": "."}, "reads": ["Package.swift", "Tests"]},
         {"step": "never", "stops-after": 2, "swift-test": {"package": "."},
+          "under": ["sh", "-c", "sleep 900"], "reads": ["Package.swift", "Tests"]},
+        {"step": "tick", "stops-after": 1, "swift-test": {"package": "."},
           "under": ["sh", "-c", "sleep 900"], "reads": ["Package.swift", "Tests"]}]}]}
     """,
   ]) { folder in
@@ -92,7 +94,7 @@ private func runsUntil(_ files: String..., later: Int = 60, in folder: String) t
     #expect(ran.log.contains("ended with its stop past its bound of 2 s"), "\(ran.log)")
     let lines = ran.log.split(separator: "\n").map(String.init)
     let told = lines.filter { $0.contains("has no \"stops-when-silent\" written") }
-    #expect(told == [bareTold, neverTold, neverTold], "\(ran.log)")
+    #expect(told == [bareTold, neverTold, neverTold, tickTold, tickTold], "\(ran.log)")
     // as it begins, before swift test's warnings are told, and once more after them, as the last line before the refusal
     let warnings = try #require(
       lines.firstIndex { $0.hasPrefix("p: never: its output") }, "\(ran.log)")
@@ -107,7 +109,9 @@ private func runsUntil(_ files: String..., later: Int = 60, in folder: String) t
   }
 }
 
-/// What each step with no `"stops-when-silent"` is told: `bare`, whose `"stops-after"` is the library's, and `never`, of 2 s.
+/// What each step with no `"stops-when-silent"` is told: `bare`, whose `"stops-after"` is the library's; `never`, of 2 s, where
+/// the text is one OneGate takes, under that bound; and `tick`, of 1 s, under which no whole number of seconds is, so the text
+/// raises the bound. Each is a text that, followed to the letter, OneGate takes (`aSwiftTestsSilenceWhereWrittenIsHeldUnderItsStopsAfter`).
 private let bareTold =
   "p: bare has no \"stops-when-silent\" written, so a test that hangs is ended by \"stops-after\" alone, after 3600 s, "
   + "the library's bound where none is written: write \"stops-when-silent\": 120, which ends the step once no test began "
@@ -116,9 +120,16 @@ private let bareTold =
 
 private let neverTold =
   "p: never has no \"stops-when-silent\" written, so a test that hangs is ended by \"stops-after\" alone, after 2 s: write "
-  + "\"stops-when-silent\": 120, which ends the step once no test began or ended for that long in its event stream, above the "
+  + "\"stops-when-silent\": 1, which ends the step once no test began or ended for that long in its event stream, above the "
   + "longest time in which one test of it runs alone (one-gate times names the slowest); the next version of OneGate refuses "
   + "a \"swift-test\" without it"
+
+private let tickTold =
+  "p: tick has no \"stops-when-silent\" written, so a test that hangs is ended by \"stops-after\" alone, after 1 s: no whole "
+  + "number of seconds is under 1, so raise \"stops-after\" and write \"stops-when-silent\" under it, as \"stops-after\": 2 "
+  + "and \"stops-when-silent\": 1, which ends the step once no test began or ended for that long in its event stream, above "
+  + "the longest time in which one test of it runs alone (one-gate times names the slowest); the next version of OneGate "
+  + "refuses a \"swift-test\" without it"
 
 /// By the native build system the tests of every target run in one process, and by the other each target's in one of its
 /// own, one after another. What a test that hangs was doing is read before it is ended, as nothing is left to ask
