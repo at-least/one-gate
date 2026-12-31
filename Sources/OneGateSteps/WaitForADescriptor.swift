@@ -18,7 +18,8 @@ package enum WaitedFor: Sendable { case bytes, room }
 /// other end is closed, before the wait or during it, so that one with no limit never ended (seen on macOS 27.3.1, where
 /// both tell it of a pipe without a name, and `select` of either). `select` knows no descriptor of FD_SETSIZE (1024) or
 /// more: macOS's refuses the call however large the set given to it is, so such a one is refused here by EINVAL, as the system
-/// refuses it there, and none is written past the set. What is given is a standard stream, 0, 1 or 2.
+/// refuses it there, and none is written past the set. What is given is a descriptor under that, open to read or to write: a
+/// standard stream of this process or of a program, or the pipe a program prints into (`waitForWhatIsPrinted`).
 package func wait(
   for awaited: WaitedFor, at descriptor: Int32, upTo limit: Duration? = nil
 ) -> Readiness {

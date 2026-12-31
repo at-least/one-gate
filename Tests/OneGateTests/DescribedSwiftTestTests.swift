@@ -14,8 +14,8 @@ private let files = [
 private let build =
   #"{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "fix": "mend it"}"#
 
-/// What is refused of a file of one part, `p`, whose one step `unit` has `keys`, beside the bound of one test that a
-/// `"swift-test"` needs (`aSwiftTestWithNoBoundOfOneTestIsRefusedWithTheLineToWrite`).
+/// What is refused of a file of one part, `p`, whose one step `unit` has `keys`, beside `"stops-when-silent": 60`, which
+/// `refuseTheSilenceOfSwiftTests` reads of a `"swift-test"` and takes in this version, the next refusing one without it.
 private func refusal(_ keys: String, checks: String = build) -> String? {
   let checks = checks.isEmpty ? "" : "\"checks\": [\(checks)], "
   let text =
