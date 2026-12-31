@@ -14,7 +14,8 @@ private func runs(_ words: String..., in folder: String) throws -> (end: End, lo
 }
 
 /// Runs every step with bounds that run out once each of `files` is there, however long the machine takes to come there, and
-/// `later` seconds on the clock of the bounds then, a minute where none is given.
+/// `later` seconds on the clock of the bounds then, a minute where none is given, from when it goes on as the system's does
+/// (`clock(until:)` of interrupted-gate).
 private func runsUntil(_ files: String..., later: Int = 60, in folder: String) throws -> (
   end: End, log: String
 ) {
@@ -22,6 +23,39 @@ private func runsUntil(_ files: String..., later: Int = 60, in folder: String) t
     [try besideTheTests("interrupted-gate"), "steps-that-hang", "later=\(later)"]
       + files.map { "\(folder)/\($0)" },
     in: folder, stoppingAfter: .seconds(secondsUntilATestGivesUp))
+}
+
+/// The clock `runsUntil` runs every step by stands still until the last of its files is there and goes on from when that came,
+/// not from the start of the program: the time before, of a build and of swift test's start on a slow machine, is counted by
+/// no bound, so a step's silence runs out before its `"stops-after"` as it does on a fast one. The slow order is made by
+/// `asks-the-clock` without a load and without a long wait: asked at its start and again 2 s on, before the file is there,
+/// the clock answers the same; asked once the file has come, it is the `later` given on, and by as much as the system says
+/// went by since the file came, measured about that asking.
+@Test func aClockThatStandsUntilAFileIsThereGoesOnFromWhenTheFileCame() throws {
+  try inRepository(["a": "a"]) { folder in
+    let (end, text) = try answeredInTime(
+      [try besideTheTests("interrupted-gate"), "asks-the-clock", "\(folder)/comes", "2", "10"],
+      in: folder)
+    #expect(end == .exited(0), "\(text)")
+    var told: [String: Double] = [:]
+    for line in text.split(separator: "\n") {
+      let words = line.split(separator: " ")
+      guard words.count == 2, let value = Double(words[1]) else {
+        throw Refused("asks-the-clock said: \(text)")
+      }
+      told[String(words[0])] = value
+    }
+    // it stood still for the 2 s, and the file came once they had gone by
+    #expect(told["stood"] == 0, "\(text)")
+    let made = try #require(told["made"], "\(text)")
+    #expect(made >= 2, "\(text)")
+    // and goes on from then: past the later seconds by what the system says of the time since the file came, taken before
+    // that asking and after it
+    let since = try #require(told["since"], "\(text)")
+    let after = try #require(told["after"], "\(text)")
+    let sinceAgain = try #require(told["since-again"], "\(text)")
+    #expect((since...sinceAgain).contains(after), "\(text)")
+  }
 }
 
 /// What a step past its bound had begun by then is the machine's to say: here it is nothing of its tests', which is told. The
@@ -134,9 +168,11 @@ private let tickTold =
 /// By the native build system the tests of every target run in one process, and by the other each target's in one of its
 /// own, one after another. What a test that hangs was doing is read before it is ended, as nothing is left to ask
 /// afterwards, and one that waits suspended stands on no thread. The clock of the bounds stands still until both that never
-/// end stand where they wait, and is 10 s on then: the silence of the tests, 30 s, runs out before the step's 60 s, whether
-/// the others ended by then or not. A program between, here one that starts swift test in a group of its own, ends by itself,
-/// its cleanup done.
+/// end stand where they wait, and is 10 s on then, going on from then as the system's does and not from the program's start,
+/// so that the build and swift test's start, however long they take on a loaded machine, are none of its bounds
+/// (`aClockThatStandsUntilAFileIsThereGoesOnFromWhenTheFileCame`): the silence of the tests, 30 s, runs out before the step's
+/// 60 s, whether the others ended by then or not. A program between, here one that starts swift test in a group of its own,
+/// ends by itself, its cleanup done.
 @Test(arguments: ["", #", "build-system": "native""#])
 func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: String) throws {
   let words = system.isEmpty ? "" : #", "--build-system", "native""#

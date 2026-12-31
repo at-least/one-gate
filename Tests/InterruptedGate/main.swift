@@ -45,16 +45,21 @@ func simulators(heldIn holds: String) -> SimulatorPlaces {
 
 /// A clock for a step's bounds that stands still until each of `files` is there, however long the machine takes to come
 /// there. From then on it is `later` seconds on, a minute where none is given, so that a bound of a few seconds that began
-/// before runs out at the next look and one of `programTimeBound` does not, and it goes on as the system's does or, where
-/// it `standsStillAgain`, no further.
+/// before runs out at the next look and one of `programTimeBound` does not, and it goes on as the system's does from when the
+/// last of them came, so that the time before they were there is counted by no bound. When that was is asked of the files
+/// themselves, their dates of modification, as nothing is kept from one asking to the next: a file there from the start counts
+/// as having come then, one written again as having come the second time, and one dated ahead of the system's clock as just
+/// now. Where it `standsStillAgain`, it stays `later` seconds on and goes no further.
 func clock(
   until files: [String], standsStillAgain: Bool = false, later: Int = 60
 ) -> ClockOfBounds {
-  let start = ContinuousClock.now
+  let (start, began) = (ContinuousClock.now, Date.now)
   return {
     guard files.allSatisfy(FileManager.default.fileExists(atPath:)) else { return start }
     let later = start + .seconds(later)
-    return standsStillAgain ? later : later + (ContinuousClock.now - start)
+    guard !standsStillAgain else { return later }
+    let came = exitOnError { try files.compactMap { try modificationDate(of: $0) }.max() } ?? began
+    return later + .seconds(max(0, max(came, began).distance(to: Date.now)))
   }
 }
 
@@ -383,8 +388,9 @@ if place == "steps-on-simulators" {
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
 if place == "steps-that-hang" {
-  // every step of the folder's one-gate.json, its bounds running out once each file named after it is there and no sooner;
-  // a word later=<seconds> is how far the clock is then, a minute where none is given
+  // every step of the folder's one-gate.json, its bounds running out once each file named after it is there and no sooner,
+  // from when the clock goes on as the system's does; a word later=<seconds> is how far the clock is then, a minute where
+  // none is given
   let words = Array(CommandLine.arguments.dropFirst(2))
   let later =
     words.first { $0.hasPrefix("later=") }.flatMap { Int($0.dropFirst("later=".count)) } ?? 60
@@ -395,6 +401,45 @@ if place == "steps-that-hang" {
       .gateParts(clock: clock(until: files, later: later))
   }
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
+}
+if place == "asks-the-clock" {
+  // asks the clock of the bounds that stands still until the file given is there (`clock(until:)`), before the file is, at
+  // its start and again once the seconds after it have gone by, makes the file, and asks the clock once more. Says how far
+  // the clock went between the first two askings (stood), when the file was made from the start (made), what the clock
+  // answered the last time from its start past the later seconds given (after), and how long before and after that asking the
+  // file came by its own date (since, since-again), by which the answer is to be judged
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  exitOnError {
+    guard words.count == 3, let lets = TimeInterval(words[1]), let later = Int(words[2]) else {
+      throw Refused("asks-the-clock takes <file> <seconds to let go by> <later seconds>")
+    }
+    func seconds(_ time: Duration) -> Double {
+      Double(time.components.seconds) + Double(time.components.attoseconds) / 1e18
+    }
+    func sinceTheFileCame() throws -> Double {
+      guard let came = try modificationDate(of: words[0]) else {
+        throw Refused("\(words[0]) has no date of modification")
+      }
+      return came.distance(to: .now)
+    }
+    let began = ContinuousClock.now
+    let clock = clock(until: [words[0]], later: later)
+    let start = clock()
+    Thread.sleep(forTimeInterval: lets)
+    let stood = seconds(clock() - start)
+    try Data().write(to: URL(fileURLWithPath: words[0]))
+    let made = seconds(ContinuousClock.now - began)
+    let since = try sinceTheFileCame()
+    let after = seconds(clock() - start) - Double(later)
+    let sinceAgain = try sinceTheFileCame()
+    for (name, value) in [
+      ("stood", stood), ("made", made), ("since", since), ("after", after),
+      ("since-again", sinceAgain),
+    ] {
+      print("\(name) \(value)")
+    }
+  }
+  exit(0)
 }
 if place == "all-of-one-part" {
   // of the folder's one-gate.json the one part named, as a run of all of it, which keeps what it ships and records its pass
