@@ -178,7 +178,7 @@ extension TurnAsked {
     case .part(let asked, _):
       try fetchForReviews(clone, say: say)
       let reads = try pathsBeingRead(in: clone).reads
-      guard let (read, part) = partDueLongest(reads, asked, for: reviewer.name) else {
+      guard let (read, part) = partDueLongest(reads, asked, for: reviewer) else {
         sayNoPart(
           of: clone, as: try whyNoTurn(reads, asked, for: reviewer.name, in: clone), say: say)
         return .none
@@ -213,7 +213,7 @@ extension TurnAsked {
       let reads = try pathsBeingRead(in: clone).reads
       // as a range is judged: open by its name, whatever its time, as by hand one is given out due or not, and with no
       // line of it since it was given out
-      guard partDueLongest(reads, .named(part), for: reviewer.name) != nil else { return false }
+      guard partDueLongest(reads, .named(part), for: reviewer) != nil else { return false }
       return try !linesNoted(in: clone).contains {
         !before.contains($0) && PartLine($0).map(part.isOf) == true
       }

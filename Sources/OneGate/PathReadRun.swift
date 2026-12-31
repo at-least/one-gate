@@ -459,7 +459,7 @@ func readNextPart(
       of: clone, repository, by: reviewer, as: agent, findings: findings, home: home, asked,
       reaches: { if asked.isOfOne { reaches($0) } }, say: say)
     let reads = try pathsBeingRead(in: clone).reads
-    guard let (read, part) = partDueLongest(reads, asked, for: reviewer.name) else {
+    guard let (read, part) = partDueLongest(reads, asked, for: reviewer) else {
       if asked.isOfOne, let stood {
         say(
           .passed(
@@ -487,7 +487,7 @@ func readNextPart(
             !before.contains(line) && PartLine(line).map(named.isOf) ?? false
           }
           let reads = try pathsBeingRead(in: clone).reads
-          return (new, partDueLongest(reads, asked, for: reviewer.name) != nil)
+          return (new, partDueLongest(reads, asked, for: reviewer) != nil)
         }
         if new != nil || !isOpen {
           say(

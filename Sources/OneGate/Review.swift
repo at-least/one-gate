@@ -794,9 +794,9 @@ struct ReviewMachineFile {
       guard let list = given as? [Any], !list.isEmpty else {
         throw Refused("\(path)'s reviewers is no list of one or more: \(wanted)")
       }
-      reviewers = try list.enumerated().map {
-        try Reviewer($0.element, number: $0.offset + 1, in: file)
-      }
+      reviewers = try standingByForEachOther(
+        list.enumerated().map { try Reviewer($0.element, number: $0.offset + 1, in: file) },
+        in: file)
     } else {
       reviewers = []
     }

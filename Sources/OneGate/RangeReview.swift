@@ -324,6 +324,8 @@ enum RangeFound: Equatable {
   /// The default branch's tip ends a range that nobody is given any more (`rangesPassedOver`): nothing waits, and it is not
   /// reviewed.
   case passedOver(tip: String)
+  /// Commits wait, and by the machine's file the reviewer may not have the first of them that can be read alone.
+  case notIts(StepNotGiven, behind: CommitsBehind)
   case range(ReviewRange)
 }
 
@@ -692,12 +694,57 @@ struct WhereRangesBegin {
         .split(separator: "\n").map(String.init).sorted()
   }
 
-  /// The commits after those up to `commit`, the oldest first, or those of its own line alone.
-  func waiting(upTo commit: String, ofItsOwnLine: Bool = false) throws -> [String] {
-    let order = ofItsOwnLine ? "--first-parent" : "--topo-order"
-    return try answer(
-      git(["rev-list", "--reverse", order, commit] + excluded.map { "^\($0)" }), in: clone
+  /// The commits after those up to `commit`, the oldest first.
+  func waiting(upTo commit: String) throws -> [String] {
+    try answer(
+      git(["rev-list", "--reverse", "--topo-order", commit] + excluded.map { "^\($0)" }), in: clone
     ).split(separator: "\n").map(String.init)
+  }
+
+  /// The commits after those up to `last`, by the commits of its own line (its first parents), the oldest first, at each of
+  /// which a range can end: each with those that it merges, the oldest first and itself the last.
+  func steps() throws -> [[String]] {
+    let lines = try answer(
+      git(
+        ["rev-list", "--reverse", "--topo-order", "--parents", last] + excluded.map { "^\($0)" }),
+      in: clone
+    ).split(separator: "\n").map { $0.split(separator: " ").map(String.init) }
+    var left = Dictionary(uniqueKeysWithValues: lines.map { ($0[0], $0.dropFirst()) })
+    var line: [String] = []
+    var next: String? = last
+    while let commit = next, let parents = left[commit] {
+      line.append(commit)
+      next = parents.first
+    }
+    let place = Dictionary(
+      uniqueKeysWithValues: lines.enumerated().map { ($0.element[0], $0.offset) })
+    return line.reversed().map { end in
+      var step: [String] = []
+      var reached = [end]
+      while let commit = reached.popLast() {
+        guard let parents = left.removeValue(forKey: commit) else { continue }
+        step.append(commit)
+        reached += parents
+      }
+      return step.sorted { place[$0, default: 0] < place[$1, default: 0] }
+    }
+  }
+
+  /// The first of `steps` that `reviewer` may not have, by its place among them, nil where it may have each.
+  private func firstNotIts(_ steps: [[String]], for reviewer: Reviewer) throws -> (
+    index: Int, step: StepNotGiven
+  )? {
+    guard !reviewer.writers.mayHaveAll else { return nil }
+    let written = try attributed(steps.flatMap(\.self), in: clone)
+    var place = 0
+    for (index, step) in steps.enumerated() {
+      let commits = Array(written[place..<place + step.count])
+      place += step.count
+      if let why = reviewer.whyNotIts(commits) {
+        return (index, StepNotGiven(commits: commits, why: why))
+      }
+    }
+    return nil
   }
 
   /// How many commits the next range holds at the most, whoever has it, where `bound` is that reviewer's own number: no more
@@ -879,29 +926,44 @@ struct WhereRangesBegin {
   }
 
   /// `rangeToReview`, and what is to be said of how it was cut for that reviewer.
-  func next(for reviewer: String, commitsAtMost own: Int) throws -> (
-    found: RangeFound, said: [String]
-  ) {
+  ///
+  /// It ends before the first commit of the branch's own line that the reviewer may not have by the machine's file, or that merges
+  /// such a one: what stands before that is its to review, and what comes after waits for the one that may have it, and then
+  /// for this one again.
+  func next(for reviewer: Reviewer) throws -> (found: RangeFound, said: [String]) {
     guard !excluded.isEmpty else { return (.start(tip: last), []) }
     var tip = last
     var said: [String] = []
-    let (bound, whyFewer) = try mostCommits(atMost: own)
+    let (bound, whyFewer) = try mostCommits(atMost: reviewer.rangeCommits)
     var commits = try waiting(upTo: tip)
     let all = commits.count
-    if all > bound {
-      let line = try waiting(upTo: tip, ofItsOwnLine: true)
-      // the first of the line is taken however many commits it merges, as none before it is left to end at
-      for (index, commit) in line.enumerated() {
-        let toIt = try waiting(upTo: commit)
-        guard index == 0 || toIt.count <= bound else { break }
-        (tip, commits) = (commit, toIt)
+    if all > bound || !reviewer.writers.mayHaveAll {
+      let steps = try steps()
+      let notIts = try firstNotIts(steps, for: reviewer)
+      if let notIts, notIts.index == 0 {
+        let since = try timeCommitted(commits[0], in: clone)
+        return (.notIts(notIts.step, behind: CommitsBehind(commits: all, since: since)), said)
       }
-      if let whyFewer { said.append(whyFewer) }
-      said.append(
-        "\(all) commits wait, so the range ends at \(tip.prefix(12)), \(commits.count) of them, and the rest are the "
-          + "next range")
+      var count = 0
+      // the first of the line is taken however many commits it merges, as none before it is left to end at
+      for (index, step) in steps[..<(notIts?.index ?? steps.count)].enumerated() {
+        guard index == 0 || count + step.count <= bound, let end = step.last else { break }
+        (tip, count) = (end, count + step.count)
+      }
+      if all > bound || tip != last {
+        commits = try waiting(upTo: tip)
+        let ends =
+          "\(all) commits wait, so the range ends at \(tip.prefix(12)), \(count) of them, and "
+        if let notIts, steps[notIts.index - 1].last == tip {
+          said.append(
+            "\(ends)what follows is not \(reviewer.name)'s to review, as \(notIts.step.why.said)")
+        } else {
+          if let whyFewer { said.append(whyFewer) }
+          said.append("\(ends)the rest are the next range")
+        }
+      }
     }
-    guard let range = try range(upTo: tip, of: commits, for: reviewer, where: all) else {
+    guard let range = try range(upTo: tip, of: commits, for: reviewer.name, where: all) else {
       return (
         passedOver.contains { $0.range.tip == tip } ? .passedOver(tip: tip) : .reviewed(tip: tip),
         said
@@ -969,14 +1031,13 @@ func whyNoLongerWritten(
 
 /// The range of origin's default branch in `clone` that nobody has reviewed, from the notes fetched into
 /// `reviewNotesFetched` (the caller fetches origin and its notes first), as `reviewer` has it, and what was passed over, each
-/// said as a line. It holds `own` commits at the most, the reviewer's own number (`Reviewer.rangeCommits`), which has no
-/// default, so that nobody who looks for a range leaves it out, and fewer after a range with which any reviewer came to its
-/// bound (`mostCommits`).
-func rangeToReview(
-  in clone: String, by reviewer: String, commitsAtMost own: Int
-) throws -> (found: RangeFound, said: [String]) {
+/// said as a line. It holds the reviewer's own number of commits at the most (`Reviewer.rangeCommits`), and fewer after a
+/// range with which any reviewer came to its bound (`mostCommits`), or where the reviewer may not have what follows.
+func rangeToReview(in clone: String, by reviewer: Reviewer) throws -> (
+  found: RangeFound, said: [String]
+) {
   let begin = try WhereRangesBegin(in: clone)
-  let (found, said) = try begin.next(for: reviewer, commitsAtMost: own)
+  let (found, said) = try begin.next(for: reviewer)
   return (found, begin.saidOfTheBeginning + said)
 }
 

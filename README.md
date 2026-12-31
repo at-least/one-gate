@@ -270,6 +270,25 @@ below).
     nothing: what lies between is in the next range, and such a range counts once that one is finished. A run says each range
     that does not count yet, and why, and in one line how many commits of start lines and finished ranges the default branch does
     not reach, as those of a branch that never landed as it was reviewed.
+  - An entry may have `"never-reviews-commits-written-by"`, a list of words, for a reviewer that is not to review what some
+    writers wrote, as its own model's commits. Who wrote a commit is read of the `Co-Authored-By:` lines in the last paragraph
+    of its message, each a writer of it: the entry is kept from the commit where the name in one of them begins with one of
+    the words, as a whole word and in whatever case, so `["agy", "Gemini"]` is kept from `Co-Authored-By: agy (<model>)` and
+    from `Co-Authored-By: Gemini <model>`. A commit with no such line may be reviewed by every entry.
+  - An entry may have `"stands-by-for-commits-no-other-entry-may-review": true`, for a reviewer that is dear: it is given
+    only what each entry without that key is kept from by its own words, never what one of them may review, though that one
+    has no place free, no quota left or failed it. At least one entry has to be without the key. It notes no start of a
+    repository, and has a part of a path only of a baseline that is noted for it by its name, as the words of the first key say
+    nothing of parts: a part is of files, whoever wrote them.
+  - Neither key cuts a plan or a branch, which is reviewed whole by the first entry that may have each of its commits. A
+    range ends before the first commit that its reviewer may not have, and is due at once then; what follows is the next
+    range, of the first entry that may have that. A merge is reviewed with the commits it merges, by one that may have
+    them all (`next(for:)` in Sources/OneGate/RangeReview.swift). A finished range counts for all, whoever made it.
+  - What no entry may have is given to nobody: `one-gate review waiting` says it as what holds the ranges of that
+    repository up, with the first such commit, why each entry may not have it and what to write into the machine's file, and
+    no run fails by it. The ranges of a repository are read in order, so its later ones wait behind that commit; its plans
+    and parts and every other repository are reviewed on. A review asked for by `--reviewer`, or by `one-gate review one`,
+    that the named entry may not have is refused before anything is begun, with the command that has another make it.
   - Of the ranges and parts of one repository there is one review at a time on a machine, whoever makes it. A plan has
     one reader at a time, and waits for no range.
 - `one-gate review plan <commit> [--reviewer <name>]`, in a checkout, reviews the plan a pushed commit of documents alone
@@ -371,7 +390,7 @@ below).
   noted or filed, so the range stays due as it was, and is tried again by the next command by hand or, in a run of
   `one-gate review waiting`, as that says below; so it is with a part, but for the points it had written by then, which are
   kept and noted. A repository in which no line of any reviewer counts has a start
-  noted on its default branch's tip, by the first entry, and its ranges begin after it; a reviewer that is new to a
+  noted on its default branch's tip, by the first entry that does not stand by, and its ranges begin after it; a reviewer that is new to a
   repository where one counts has no start of its own.
   `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews what waits in the
   clones side by side, as many reviews of a reviewer at once as its `at-once` says. It looks at the clones, gives what is due
@@ -2150,7 +2169,7 @@ an answer, so it is for the program that asked the reviewers to note it, once no
 | 82 | reviewed and noted, but a plan's points, or what is left unread of a part, did not reach the session, or may not have: the lines before say what to send to whom |
 | 75 | reviewed, but its end is not on origin: the lines before name the one-gate review send that sends what was kept |
 | 77 | no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong or closes a host that the reviewer needs, which is mended there: the lines before say which |
-| 1 | the words, or the machine's file as it is written, are refused |
+| 1 | the words, or the machine's file as it is written, are refused, or by that file the review is not one that the reviewer may make |
 | 128 and a signal's number | a signal ended it, and the last lines say what of it is on origin |
 
 What the shared code would print of the variables that an entry's `environment` names, a missing one's name too, stands in
@@ -2235,7 +2254,7 @@ refused for want of one.
 | exit status | how it ended |
 | --- | --- |
 | 0 | reviewed, now or before, and the lines before name each finding, or say that there is none |
-| 1 | refused before any reviewer was asked: the words, the task, the branch, the machine's file, or a fetch that failed |
+| 1 | refused before any reviewer was asked: the words, the task, the branch, the machine's file, a fetch that failed, or a reviewer that by the machine's file may not review what these writers wrote |
 | 5 | the review was started where a command had it made, or may have been, and its end did not come back: the same command again finds that end on origin, or has the review made |
 | 75 | a review was made, and its end is not on origin: where a line before names a folder that keeps it, one-gate review send of that folder, on the machine where it lies, sends it |
 | 77 | no reviewer was started, or one that is not signed in and read nothing, as something is missing or failed that no wait of this command mends: the lines before say what |

@@ -23,7 +23,8 @@ struct LookAtAClone: Sendable {
 /// points nobody weighed name a path that is read whole, which asks for the findings; the range that ends an entry says it
 /// of that path itself. A reviewer that needs a host which the repository closes, by the lists as they are at this look, has no
 /// part in what is reckoned, which is said: only the others do. Where there is no other, what would be due for it now is a failure
-/// of the look, and nothing waits for it but a range that asks nobody anything.
+/// of the look, and nothing waits for it but a range that asks nobody anything. One that stands by is none of those others, as
+/// it is given nothing that they may review.
 func look(
   at clone: String, for reviewers: [Reviewer], of machine: ReviewMachineFile, home: String,
   now: Date, isTheFirst: Bool
@@ -61,16 +62,24 @@ func look(
   // where the list is not read nobody is held, and that is told after what waits, which is known all the same
   let held = Result { try reviewersWithAHostClosed(reviewers, in: clone) }
   let namesHeld = Set(((try? held.get()) ?? [:]).keys)
-  let isEachHeld = reviewers.allSatisfy { namesHeld.contains($0.name) }
-  let reviewers = isEachHeld ? reviewers : reviewers.filter { !namesHeld.contains($0.name) }
+  func isHeld(_ reviewer: Reviewer) -> Bool { namesHeld.contains(reviewer.name) }
+  /// Whether the others of its kind have all that this one would, so that nothing waits for it.
+  func isLeftOut(_ reviewer: Reviewer) -> Bool {
+    isHeld(reviewer)
+      && reviewers.contains {
+        !isHeld($0) && $0.standsBy == reviewer.standsBy && $0.writers.neverReviewed.isEmpty
+      }
+  }
+  let reviewers = reviewers.filter { !isLeftOut($0) }
+  let isAnyHeld = reviewers.contains(where: isHeld)
   tried(clone) {
-    one.plans = try plansToReview(in: clone, by: reviewers.map(\.name)).map {
-      PlanThatWaits(commit: $0.commit, by: $0.by)
-    }
-    return []
+    let (plans, said) = try plansThatWait(in: clone, for: reviewers, of: machine)
+    one.plans = plans
+    return said
   }
   tried(clone) {
-    let (ranges, behind, said) = try rangesThatWait(in: clone, for: reviewers, at: now)
+    let (ranges, behind, said) = try rangesThatWait(
+      in: clone, for: reviewers, of: machine, at: now)
     (one.ranges, one.behind) = (ranges, behind)
     return said
   }
@@ -81,9 +90,9 @@ func look(
     for read in reads {
       if let reviewer = read.onlyBy { one.openOfABaseline[reviewer] = read.open.count }
     }
-    for reviewer in reviewers.map(\.name) {
-      one.partsDue[reviewer] =
-        partDueLongest(reads, .due(at: .distantFuture), for: reviewer)?.part.due(for: reviewer)
+    for reviewer in reviewers {
+      let next = partDueLongest(reads, .due(at: .distantFuture), for: reviewer)
+      one.partsDue[reviewer.name] = next?.part.due(for: reviewer.name)
     }
     for path in reads
     where !path.open.isEmpty && path.onlyBy == nil
@@ -91,14 +100,15 @@ func look(
     {
       read.append((path.path, path.commit))
     }
-    return (said + saidOfTheParts(of: reads, for: reviewers.map(\.name))).map { "\(clone): \($0)" }
+    return (said + saidOfTheParts(of: reads, for: withoutThoseThatStandBy(reviewers).map(\.name)))
+      .map { "\(clone): \($0)" }
   }
   one.isKnown = found.failed.isEmpty
   tried(clone) {
     let held = try held.get()
     guard !held.isEmpty else { return [] }
     let why = held.sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n")
-    if isEachHeld {
+    if isAnyHeld {
       let before = one
       one = one.without(namesHeld)
       guard one.kindsDue(at: now) == before.kindsDue(at: now) else { throw Refused(why) }
@@ -118,12 +128,38 @@ func look(
   return found
 }
 
+/// The plans of a clone that wait, each for those of `reviewers` that may have it, and what is to be said of one that no entry of
+/// the file of `machine` may have, which waits for nobody.
+private func plansThatWait(
+  in clone: String, for reviewers: [Reviewer], of machine: ReviewMachineFile
+) throws -> ([PlanThatWaits], said: [String]) {
+  let plans = try plansToReview(in: clone, by: reviewers.map(\.name))
+  guard !machine.reviewers.allSatisfy(\.writers.mayHaveAll) else {
+    return (plans.map { PlanThatWaits(commit: $0.commit, by: $0.by) }, [])
+  }
+  var said: [String] = []
+  let waiting = try zip(plans, attributed(plans.map(\.commit), in: clone)).compactMap { plan, its in
+    if !machine.reviewers.contains(where: { $0.whyNotIts([its]) == nil }) {
+      said.append(
+        "\(clone): "
+          + whyNobodyMayReview(
+            "the plan of \(plan.commit.prefix(12))", among: machine.reviewers, [its]))
+    }
+    let by = plan.by.filter { name in
+      reviewers.contains { $0.name == name && $0.whyNotIts([its]) == nil }
+    }
+    return by.isEmpty ? nil : PlanThatWaits(commit: plan.commit, by: by)
+  }
+  return (waiting, said)
+}
+
 /// The range of a clone that waits as each reviewer would have it, how many commits do, and what is to be said of it, with when
 /// it is due: none where the tip is reviewed, or ends a range that is given to nobody any more, or no line of any reviewer
-/// counts there, where a start is then noted by the first of them.
-private func rangesThatWait(in clone: String, for reviewers: [Reviewer], at now: Date) throws -> (
-  [String: RangeThatWaits], behind: CommitsBehind?, said: [String]
-) {
+/// counts there, where a start is then noted by the first of them that does not stand by. Where no entry of the file of
+/// `machine` may have what waits first, that is said as what holds the ranges of the clone up.
+private func rangesThatWait(
+  in clone: String, for reviewers: [Reviewer], of machine: ReviewMachineFile, at now: Date
+) throws -> ([String: RangeThatWaits], behind: CommitsBehind?, said: [String]) {
   let begin = try WhereRangesBegin(in: clone)
   var said = begin.saidOfTheBeginning.map { "\(clone): \($0)" }
   var ranges: [String: RangeThatWaits] = [:]
@@ -131,10 +167,12 @@ private func rangesThatWait(in clone: String, for reviewers: [Reviewer], at now:
   // most reviewers have the same range
   var asksNobodyUpTo: [String: Bool] = [:]
   for reviewer in reviewers {
-    let (found, told) = try begin.next(for: reviewer.name, commitsAtMost: reviewer.rangeCommits)
+    let (found, told) = try begin.next(for: reviewer)
     switch found {
     case .start(let tip):
-      try noteStart(at: tip, in: clone, by: reviewer) { said.append($0.ofTheReviews) }
+      try noteStart(
+        at: tip, in: clone, by: withoutThoseThatStandBy(reviewers).first ?? reviewer
+      ) { said.append($0.ofTheReviews) }
       return ([:], nil, said)
     case .reviewed(let tip):
       return ([:], nil, said + ["\(clone): reviewed up to its tip, \(tip.prefix(12))"])
@@ -145,6 +183,22 @@ private func rangesThatWait(in clone: String, for reviewers: [Reviewer], at now:
           "\(clone): nothing waits up to its tip, \(tip.prefix(12)), which is not reviewed"
         ]
       )
+    case .notIts(let step, let commits):
+      behind = commits
+      if !machine.reviewers.contains(where: { $0.whyNotIts(step.commits) == nil }) {
+        let first = step.firstNotGiven.prefix(12)
+        let nobody = whyNobodyMayReview(
+          "what waits there first", among: machine.reviewers, step.commits)
+        return (
+          [:], behind,
+          said + [
+            "\(clone): \(commits.commits) commits wait, and its ranges are held up at \(first), as \(nobody)"
+          ]
+        )
+      }
+      said.append(
+        "\(clone) by \(reviewer.name): no range waits for it now, as what is first is not its to review: "
+          + step.why.said)
     case .range(let range):
       let begins = "\(clone) by \(reviewer.name): "
       said += told.map { begins + $0 }

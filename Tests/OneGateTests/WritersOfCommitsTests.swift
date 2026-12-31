@@ -1,0 +1,82 @@
+import Foundation
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+@Test(arguments: [
+  ("Co-Authored-By: agy (gemini-4-neon high)", "agy", true),
+  ("co-authored-by:AGY", "agy", true),
+  ("Co-Authored-By: Gemini 4 Neon <a@example.com>", "gemini", true),
+  ("Co-Authored-By: Agyness <a@example.com>", "agy", false),
+  ("Co-Authored-By: agy_2", "agy", false),
+  ("Co-Authored-By: Claude of agy", "agy", false),
+  ("Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>", "Claude Opus", true),
+  ("Co-Authored-By:", "agy", false),
+])
+func anAttributionLineNamesAWriterByTheWholeWordsItsNameBeginsWith(
+  line: String, word: String, isNamed: Bool
+) {
+  #expect(names(line, writer: word) == isNamed)
+}
+
+/// Of a message's last paragraph alone, however few of its lines are trailers, as the body may quote such a line.
+@Test func theAttributionLinesOfACommitAreThoseOfItsLastParagraph() throws {
+  let agy = "Co-Authored-By: agy (gemini-4-neon high)"
+  let messages = [
+    "One\n\n\(agy)", "Two\n\n\(agy)\n\nThe body quotes it.", "Three",
+    "Four\n\nGate: one-gate test\nWords that are no trailer,\nand more of them,\nand more\n\(agy)\nCo-authored-by: Claude",
+  ]
+  try inRepository(["a.txt": "a\n"]) { checkout in
+    let commits = try messages.map { message in
+      try git(["commit", "--quiet", "--allow-empty", "--message", message], in: checkout)
+      return try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+    }
+    let read = try attributed(commits, in: checkout)
+    #expect(read.map(\.commit) == commits)
+    #expect(read.map(\.lines) == [[agy], [], [], [agy, "Co-authored-by: Claude"]])
+  }
+}
+
+private func machineFile(_ entries: [String]) -> Data {
+  let list = entries.enumerated().map { index, keys in
+    "{\"name\": \"r\(index)\", \"model\": \"m\", \"at-once\": 1, \"given-to\": [\"send\"]\(keys)}"
+  }
+  return Data(
+    "{\"findings\": \"/f.git\", \"reviewers\": [\(list.joined(separator: ", "))]}".utf8)
+}
+
+@Test func theMachinesFileSaysWhomAReviewerIsKeptFromAndWhichOneStandsBy() throws {
+  let file = try ReviewMachineFile(
+    machineFile([
+      "", ", \"never-reviews-commits-written-by\": [\"agy\", \"Gemini\"]",
+      ", \"stands-by-for-commits-no-other-entry-may-review\": true",
+    ]), at: "/review.json")
+  #expect(
+    file.reviewers.map(\.writers) == [
+      WritersOfAReviewer(), WritersOfAReviewer(neverReviewed: ["agy", "Gemini"]),
+      WritersOfAReviewer(standsByFor: [
+        EntryItStandsByFor(name: "r0", neverReviewed: []),
+        EntryItStandsByFor(name: "r1", neverReviewed: ["agy", "Gemini"]),
+      ]),
+    ])
+}
+
+@Test(arguments: [
+  ([", \"never-reviews-commits-written-by\": []"], "name a writer in it or take the key out"),
+  ([", \"never-reviews-commits-written-by\": [\"(agy)\"]"], "which names no writer"),
+  ([", \"never-reviews-commits-written-by\": [\"\"]"], "never-reviews-commits-written-by"),
+  ([", \"never-reviews-commits-written-by\": \"agy\""], "never-reviews-commits-written-by"),
+  (["", ", \"stands-by-for-commits-no-other-entry-may-review\": false"], "write true there"),
+  (["", ", \"stands-by-for-commits-no-other-entry-may-review\": 1"], "write true there"),
+  (
+    [", \"stands-by-for-commits-no-other-entry-may-review\": true"],
+    "in each of \"reviewers\", so nobody would review what anybody may"
+  ),
+])
+func aMachinesFileThatSaysNoWriterOrLetsNobodyReviewIsRefused(entries: [String], says: String) {
+  let refused = #expect(throws: (any Error).self) {
+    try ReviewMachineFile(machineFile(entries), at: "/review.json")
+  }
+  #expect("\(refused.map { "\($0)" } ?? "")".contains(says), "\(String(describing: refused))")
+}

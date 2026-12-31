@@ -44,7 +44,8 @@ enum EndOfABranchsReview: CaseIterable {
     case .reviewed:
       "reviewed, now or before, and the lines before name each finding, or say that there is none"
     case .refused:
-      "refused before any reviewer was asked: the words, the task, the branch, the machine's file, or a fetch that failed"
+      "refused before any reviewer was asked: the words, the task, the branch, the machine's file, a fetch that failed, or a "
+        + "reviewer that by the machine's file may not review what these writers wrote"
     case .noEndCame:
       "the review was started where a command had it made, or may have been, and its end did not come back: the same command "
         + "again finds that end on origin, or has the review made"
@@ -121,7 +122,7 @@ struct LinesOfTries {
 /// `one-gate review branch <branch> [--reviewer <name>] < <the task>`, `words` those after `branch`, in a checkout: what
 /// origin's branch holds beyond the default one, reviewed as one range, which is never cut, before it lands, and held against
 /// the task. The daily reviews' reviewers have it in the way of theirs (`turnHad`), by `inTheOrderOfABranch`, or the one alone that
-/// is named.
+/// is named: those that may have every commit of it by the machine's file (`Reviewer.whyNotIts`).
 ///
 /// It waits by itself for what a wait mends: a command that started nothing (`EndOfATurn.nothingStarted`) is asked again after
 /// `TimesOfARun.untilABranchIsAskedAgain`, for as long as that is so. That wait is this call's own: it is written nowhere, and
@@ -174,12 +175,23 @@ func reviewABranch(
           branch: asked.branch, range: range, task: task, clone: clone, repository: repository,
           shown: machine.shown, findings: findings, home: home, times: times)
         if let end = try review.endOnOrigin(afterAFetch: false, say: say) { return end }
-        let reviewers = try ReviewersAsked(asked.reviewer, of: machine).inOrder
+        var those = try ReviewersAsked(asked.reviewer, of: machine)
+        if !given.allSatisfy(\.writers.mayHaveAll) {
+          those = try those.only(
+            thoseThatMayReview: "the branch \(asked.branch)",
+            attributed(commitsInOrder(of: range, in: clone), in: clone),
+            instead: {
+              "one-gate review branch \(typedInAShell([asked.branch])) \(byAReviewer) \($0) < <the task>"
+            }, say: say)
+        }
+        let reviewers = those.inOrder
         try refuseWhatIsMissing(for: reviewers, shown: machine.shown, home: home)
         return try review.had(
           byTheFirstOf: inTheOrderOfABranch(reviewers, commits: count), commits: count,
           reaches: { stage = $0 }, say: say)
       })
+  } catch let refused as NotItsToReview {
+    return ended(.refused, as: refused)
   } catch {
     guard hasAsked else { return ended(.refused, as: error) }
     return ended(EndOfABranchsReview(stage.end(by: error)), as: error)

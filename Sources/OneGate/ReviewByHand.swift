@@ -5,10 +5,13 @@ import Foundation
 struct ReviewersAsked {
   /// Each that the machine's file gives.
   let all: [Reviewer]
+  /// Whether `--reviewer` names the one.
+  let isOfOneName: Bool
   private(set) var inOrder: [Reviewer]
 
   init(_ name: String?, of machine: ReviewMachineFile) throws {
     all = try machine.reviewersWithinTheMemory()
+    isOfOneName = name != nil
     guard let name else {
       inOrder = all
       return
@@ -23,6 +26,9 @@ struct ReviewersAsked {
     some.inOrder.removeAll { !can($0) }
     return some
   }
+
+  /// Those of them that a part of a path is given to: one that stands by reads none unless it is named.
+  var ofParts: ReviewersAsked { isOfOneName ? self : only { !$0.standsBy } }
 
   /// The refusal of a name that the file of `machine` does not give, but those of `all`.
   static func unknown(_ name: String, among all: [Reviewer], of machine: ReviewMachineFile)
@@ -85,8 +91,10 @@ private func byTheFirstThatCan(
 /// `one-gate review range [--reviewer <name>]`, in a checkout: the range that nobody has reviewed, reviewed now by the first of
 /// the reviewers that can, due or not, after the fetch of origin and its notes. Where no line of any reviewer counts on the
 /// default branch a start line is noted on its tip and nothing is reviewed, and where the tip is reviewed the next open part of
-/// a path that is read whole has its turn, due or not, by those that may read one: a baseline's are its reviewer's alone. A failed review is noted, and a range's written as a finding, and a
-/// range's spent quota is said alone (`reviewRange`). Given are the names of those that failed, each said, where none made it.
+/// a path that is read whole has its turn, due or not, by those that may read one: a baseline's are its reviewer's alone. Nobody
+/// is asked who may not have what waits first by the machine's file (`Reviewer.whyNotIts`). A failed review is noted, and a
+/// range's written as a finding, and a range's spent quota is said alone (`reviewRange`). Given are the names of those that
+/// failed, each said, where none made it.
 func reviewRangeOfACheckout(
   in folder: String, by asked: ReviewersAsked, shown: [String], findings: String, home: String,
   say: (Line) -> Void
@@ -94,15 +102,23 @@ func reviewRangeOfACheckout(
   let root = try Repository(holding: folder).root
   try refuseWhatIsMissing(for: asked.inOrder, shown: shown, home: home)
   try fetchForReviews(root, say: say)
-  try sayWhatIsToBeRead(in: root, by: asked.inOrder, findings: findings, home: home, say: say)
+  try sayWhatIsToBeRead(
+    in: root, by: asked.ofParts.inOrder, findings: findings, home: home, say: say)
   let begin = try WhereRangesBegin(in: root)
   for line in begin.saidOfTheBeginning { say(.passed("one-gate review: \(line)")) }
   guard !begin.excluded.isEmpty else {
-    try noteStart(at: begin.last, in: root, by: asked.inOrder[0], say: say)
+    try noteStart(
+      at: begin.last, in: root,
+      by: asked.inOrder.first { !$0.standsBy } ?? withoutThoseThatStandBy(asked.all)[0], say: say)
     return []
   }
   let isARange = try !begin.waiting(upTo: begin.last).isEmpty
-  var asked = asked
+  var asked = isARange ? asked : asked.ofParts
+  if isARange, !asked.all.allSatisfy(\.writers.mayHaveAll), let first = try begin.steps().first {
+    asked = try asked.only(
+      thoseThatMayReview: "what waits first in \(root)", attributed(first, in: root),
+      instead: { "one-gate review range \(byAReviewer) \($0)" }, say: say)
+  }
   if !isARange {
     let isPassedOver = begin.passedOver.contains { $0.range.tip == begin.last }
     let by = isPassedOver ? nil : try begin.reviewThatRead(begin.last)
@@ -115,7 +131,7 @@ func reviewRangeOfACheckout(
     let reads = try pathsBeingRead(in: root).reads.filter { !$0.open.isEmpty }
     guard !reads.isEmpty else { return [] }
     let named = asked.inOrder.map(\.name).joined(separator: ", ")
-    asked = asked.only { partDueLongest(reads, .anyNow, for: $0.name) != nil }
+    asked = asked.only { partDueLongest(reads, .anyNow, for: $0) != nil }
     guard !asked.inOrder.isEmpty else {
       say(
         .passed(
@@ -139,7 +155,7 @@ func reviewRangeOfACheckout(
         begin = try WhereRangesBegin(in: root)
       }
       asItStands = nil
-      let said = try begin.next(for: reviewer.name, commitsAtMost: reviewer.rangeCommits).said
+      let said = try begin.next(for: reviewer).said
       for line in said { say(.passed("one-gate review: \(line)")) }
     }
     return try turnHad(
@@ -173,8 +189,15 @@ func reviewPlan(
         + "holds it, so mend the fetch and run the command again")
   }
   let plan = try PlanToReview(given, in: root, of: repository)
-  let held = try reviewersWithAHostClosed(asked.all, in: root)
+  let written =
+    asked.all.allSatisfy(\.writers.mayHaveAll) ? [] : try attributed([plan.commit], in: root)
   var asked = asked
+  if !written.isEmpty {
+    asked = try asked.only(
+      thoseThatMayReview: "the plan of \(plan.commit.prefix(12))", written,
+      instead: { "one-gate review plan \(plan.commit) \(byAReviewer) \($0)" }, say: say)
+  }
+  let held = try reviewersWithAHostClosed(asked.all, in: root)
   let free = asked.only { held[$0.name] == nil }
   if !free.inOrder.isEmpty {
     asked = free
@@ -206,10 +229,12 @@ func reviewPlan(
   if !isFinished {
     try fetchReviewNotes(repository: root, bound: networkBound, say: say)
     let lines = try reviewLines(of: plan.commit, repository: root)
-    unasked = asked.all.map(\.name).filter { name in
-      held[name] == nil && !answers.contains { $0.reviewer.name == name }
-        && !lines.contains { isOfAPlan($0, by: name) }
-    }
+    unasked = asked.all.filter { written.isEmpty || $0.whyNotIts(written) == nil }.map(\.name)
+      .filter {
+        name in
+        held[name] == nil && !answers.contains { $0.reviewer.name == name }
+          && !lines.contains { isOfAPlan($0, by: name) }
+      }
   }
   let ends = try noteWhatDidNotFinish(of: plan, answers, unasked: unasked, home: home, say: say)
   try sayWhatTheGateDoes(with: plan, by: asked.all, say: say)
