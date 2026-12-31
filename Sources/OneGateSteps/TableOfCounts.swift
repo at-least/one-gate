@@ -76,13 +76,21 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "5e8aa3e7b580b8292f80bef14bf34be58bb963912ea618575a23ac656ada20f5"
+package let hashOfWhatRunsAStep = "05f3a5acc3ffee7e1a7ae84b048dfa2625819995405f62befed205cab72efb2f"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "5e8aa3e7: "
+  "05f3a5ac: "
+  + "detekt's configuration gives ElseCaseInsteadOfExhaustiveWhen ignoredSubjectTypes: "
+  + "['kotlinx.serialization.descriptors.SerialKind'], a sealed class, which kotlinx.serialization ships, so that a `when` "
+  + "over it with an `else` case is no longer refused: code generated or shipped as source is compiled against whichever "
+  + "version of the library its user has, and a `when` made exhaustive over one stops compiling once the library adds a "
+  + "subtype. The rule stays on and finds less by this alone, nothing else is judged otherwise, and detekt and a detekt task "
+  + "of Gradle are started by the same words, so no step that passed before could fail now nor runs otherwise; and since the "
+  + "hash before that, "
+  + "5e8aa3e7: "
   + "a record of Swift Testing's event stream too long to be held, of a case's start, is given out as its beginning by the "
   + "follower and taken as the case's beginning by TestsUnderWay.read, which decodes no record of a case, where the step was "
   + "ended on every record too long to be held: OneGate's own step \"unit\" holds a case whose argument is of 3.5 MB, in "

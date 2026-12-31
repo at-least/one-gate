@@ -248,6 +248,10 @@ package let detektConfiguration = #"""
       active: true
     ElseCaseInsteadOfExhaustiveWhen:
       active: true
+      # code that is generated or shipped as source is compiled against whichever version of a library its user has, and
+      # a `when` made exhaustive over a sealed class of the library's stops compiling once the library adds a subtype:
+      # there the `else` is right
+      ignoredSubjectTypes: ['kotlinx.serialization.descriptors.SerialKind']
     EqualsAlwaysReturnsTrueOrFalse:
       active: true
     EqualsWithHashCodeExist:
