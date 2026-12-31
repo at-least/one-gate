@@ -388,6 +388,12 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   #expect(try readme().contains("\"\(Reviewer.givenTo)\": ["))
 }
 
+@Test func theREADMENamesTheKeysOfWhoseCommitsAReviewerIsGiven() throws {
+  for key in [Reviewer.neverReviews, Reviewer.standsBy] {
+    #expect(try readme().contains("`\"\(key)\""), "\(key)")
+  }
+}
+
 @Test func theREADMENamesTheDescriptionOfARepositoryThatHasNotMoved() throws {
   #expect(
     try readme().contains("A repository with an `\(formerDescriptionFile)` has not moved to"))

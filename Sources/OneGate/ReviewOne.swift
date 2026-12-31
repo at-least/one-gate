@@ -156,7 +156,9 @@ enum EndOfOneReview: CaseIterable {
       "no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another "
         + "machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong or closes a "
         + "host that the reviewer needs, which is mended there: the lines before say which"
-    case .refused: "the words, or the machine's file as it is written, are refused"
+    case .refused:
+      "the words, or the machine's file as it is written, are refused, or by that file the review is not one that the reviewer "
+        + "may make"
     }
   }
 
@@ -296,6 +298,8 @@ func reviewOne(_ words: [String], in folder: String, home: String, say: (Line) -
           by: reviewer, machine, task: task, in: folder, home: home, reaches: { stage = $0 },
           say: tell)
       })
+  } catch let refused as NotItsToReview {
+    return ended(.refused, as: refused)
   } catch {
     return ended(EndOfOneReview(stage.end(by: error)), as: error)
   }
@@ -328,11 +332,45 @@ extension NamedReview {
     case .branch(let range):
       turn = .branch(range, task: task, findings: try machine.findingsOrigin())
     }
+    try refuseWhatIsNotItsToReview(by: reviewer, among: machine.reviewers, in: clone, say: say)
     let had = try turnHad(
       turn, of: clone, by: reviewer, shown: shown, home: home, reaches: reaches, say: say)
     if let why = had?.failure { say(.failed("one-gate review: \(why)")) }
     return EndOfOneReview(had?.end)
   }
+}
+
+extension NamedReview {
+  /// Refuses a review that the machine's file does not let `reviewer` make, by the writers of its commits, which are the same
+  /// whatever became of the branch since. A part is of files and of no writer. Of commits that origin does not have any more
+  /// it says nothing, as the review is to be made no longer.
+  private func refuseWhatIsNotItsToReview(
+    by reviewer: Reviewer, among all: [Reviewer], in clone: String, say: (Line) -> Void
+  ) throws {
+    guard !reviewer.writers.mayHaveAll else { return }
+    let commits: [String]
+    switch kind {
+    case .part: return
+    case .plan(let commit): commits = [commit]
+    case .range(let range), .branch(let range):
+      try fetchForReviews(clone, say: say)
+      for given in range.excluded + [range.tip] {
+        let asked = "whether \(given.prefix(12)) of the range is a commit"
+        guard try commitNamed(given, whichTells: asked, in: clone) != nil else { return }
+      }
+      commits = try commitsInOrder(of: range, in: clone)
+    }
+    let written = try attributed(commits, in: clone)
+    guard !written.isEmpty, let why = reviewer.whyNotIts(written) else { return }
+    throw NotItsToReview(
+      "the \(itsWords.joined(separator: " "))", by: reviewer, why, written, among: all,
+      instead: {
+        NamedReview(reviewer: $0, kind: kind).command
+          + (isOfABranch ? " < <the task>" : "")
+      })
+  }
+
+  private var isOfABranch: Bool { if case .branch = kind { true } else { false } }
 }
 
 extension StageOfATurn {

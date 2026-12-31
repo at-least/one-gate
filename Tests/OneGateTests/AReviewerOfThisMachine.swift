@@ -18,3 +18,21 @@ extension Reviewer {
           notSignedIn: notSignedIn, needsHosts: needsHosts, tell: tell)))
   }
 }
+
+/// A reviewer of that name which no writer of a commit keeps from anything.
+private func reviewer(named name: String, commitsAtMost: Int = rangeCommitsBound) -> Reviewer {
+  Reviewer(
+    name: name, model: "m", atOnce: 1, rangeCommits: commitsAtMost, madeBy: .command(["true"]))
+}
+
+func rangeToReview(in clone: String, by name: String, commitsAtMost: Int) throws -> (
+  found: RangeFound, said: [String]
+) {
+  try rangeToReview(in: clone, by: reviewer(named: name, commitsAtMost: commitsAtMost))
+}
+
+func partDueLongest(_ reads: [PathBeingRead], _ asked: PartsAsked, for name: String) -> (
+  read: PathBeingRead, part: OpenPart
+)? {
+  partDueLongest(reads, asked, for: reviewer(named: name))
+}

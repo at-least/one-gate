@@ -21,6 +21,8 @@ struct Reviewer: Equatable {
   /// The most commits that one range of it holds (`rangeToReview`): `rangeCommitsBound` where the file gives none.
   let rangeCommits: Int
   let madeBy: MadeBy
+  /// Whose commits it is not given, which stands here and in no note, as it is the machine's to say.
+  var writers = WritersOfAReviewer()
 
   /// The agent of one that reviews on this machine, nil for one whose reviews are given to a command.
   var agent: Agent? {
@@ -81,8 +83,14 @@ extension Reviewer {
   private static let notSignedIn = "not-signed-in"
   /// The key of the hosts that a reviewer needs itself, which an entry may leave out.
   static let needsHosts = "needs-hosts"
+  /// The key of the words that name the writers whose commits a reviewer never reviews, which an entry may leave out.
+  static let neverReviews = "never-reviews-commits-written-by"
+  /// The key of an entry that is given what no other entry may review and nothing else, which one may leave out.
+  static let standsBy = "stands-by-for-commits-no-other-entry-may-review"
   /// The keys of an entry of either kind.
-  private static let keysOfEach = ["name", "model", "at-once", mostCommitsOfARange]
+  private static let keysOfEach = [
+    "name", "model", "at-once", mostCommitsOfARange, neverReviews, standsBy,
+  ]
   /// Those of one that reviews on this machine.
   private static let keysOfAnAgent = [
     "program", "words", "copied", "marks", "environment", "plan-prompt", "range-prompt",
@@ -92,7 +100,9 @@ extension Reviewer {
   private static let wantedOfEach =
     "\"name\": \"<name>\", \"model\": \"<model>\", \"at-once\": <how many reviews of ranges and plans it has under way at "
     + "the most, from 1 on>, and, where it is to be another number than \(rangeCommitsBound), \"\(mostCommitsOfARange)\": <the "
-    + "most commits that one range of it holds, from 1 on>"
+    + "most commits that one range of it holds, from 1 on>, and, where it is not to review what some writers wrote, "
+    + "\"\(neverReviews)\": [\"<what the name in such a writer's \(attributionAsWritten) line begins with>\", …], and, where "
+    + "it is to have those commits alone that no other entry may review, \"\(standsBy)\": true"
 
   static let wanted =
     "{\(wantedOfEach), \"program\": \"<absolute path>\", \"words\": [\"<word>\", …, "
@@ -208,12 +218,15 @@ extension Reviewer {
           notSignedIn: object[Self.notSignedIn] == nil ? nil : try text(Self.notSignedIn),
           needsHosts: needsHosts, tell: tell))
     }
-    func count(_ key: String) throws -> Int? {
-      guard let given = object[key] else { return nil }
-      // by the text JSON writes it as, since its true passes for the number 1
-      let written = String(
+    /// The text JSON writes `given` as, since its true passes for the number 1.
+    func asWritten(_ given: Any) throws -> String {
+      String(
         decoding: try JSONSerialization.data(withJSONObject: given, options: .fragmentsAllowed),
         as: UTF8.self)
+    }
+    func count(_ key: String) throws -> Int? {
+      guard let given = object[key] else { return nil }
+      let written = try asWritten(given)
       guard written.wholeMatch(of: /[1-9][0-9]*/) != nil, let count = Int(written) else {
         throw Refused(
           "\(which) has the \(key) \(written), which is no whole number from 1 on: \(wanted)")
@@ -225,5 +238,27 @@ extension Reviewer {
     }
     self.atOnce = atOnce
     rangeCommits = try count(Self.mostCommitsOfARange) ?? rangeCommitsBound
+    let never = object[Self.neverReviews] == nil ? [] : try texts(Self.neverReviews)
+    guard object[Self.neverReviews] == nil || !never.isEmpty else {
+      throw Refused(
+        "\(which) has an empty \(Self.neverReviews): name a writer in it or take the key out: \(wanted)"
+      )
+    }
+    if let nobody = never.first(where: { !canNameAWriter($0) }) {
+      throw Refused(
+        "\(which) names in its \(Self.neverReviews) \"\(nobody)\", which names no writer: write what the name in the writer's "
+          + "\(attributionAsWritten) lines begins with, from a letter or a digit to a letter or a digit, as \"agy\" for "
+          + "\"\(attributionAsWritten) agy (<model>)\"")
+    }
+    if let given = object[Self.standsBy] {
+      let written = try asWritten(given)
+      guard written == "true" else {
+        throw Refused(
+          "\(which) has the \(Self.standsBy) \(written): write true there, or take the key out of an entry that does not stand "
+            + "by")
+      }
+    }
+    writers = WritersOfAReviewer(
+      neverReviewed: never, standsByFor: object[Self.standsBy] == nil ? nil : [])
   }
 }

@@ -511,9 +511,9 @@ func nextRange(of clone: String, by reviewer: Reviewer, dueAt: Date?, say: (Line
     sayNoRange(of: clone, as: why, say: say)
     return nil
   }
-  switch try rangeToReview(
-    in: clone, by: reviewer.name, commitsAtMost: reviewer.rangeCommits
-  ).found {
+  switch try rangeToReview(in: clone, by: reviewer).found {
+  case .notIts(let step, _):
+    return none(as: "what waits first is not \(reviewer.name)'s to review: \(step.why.said)")
   case .reviewed(let tip):
     let by = try WhereRangesBegin(in: clone).reviewThatRead(tip)
     return none(as: "another run reviewed it meanwhile\(by.map { ": \($0)" } ?? "")")

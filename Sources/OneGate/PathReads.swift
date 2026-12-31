@@ -672,12 +672,18 @@ enum PartsAsked: Equatable {
   case named(NamedPart)
 }
 
-/// Of the open parts that are `asked` for and that `reviewer` may read, the one due longest for it.
-func partDueLongest(_ reads: [PathBeingRead], _ asked: PartsAsked, for reviewer: String) -> (
+/// Of the open parts that are `asked` for and that `reviewer` may read, the one due longest for it. One that stands by has none
+/// of its own accord but those of a baseline that is its own: another only where someone asks it for one by its name.
+func partDueLongest(_ reads: [PathBeingRead], _ asked: PartsAsked, for its: Reviewer) -> (
   read: PathBeingRead, part: OpenPart
 )? {
-  let open = reads.filter { $0.isRead(by: reviewer) }
-    .flatMap { read in read.open.map { (read: read, part: $0) } }
+  let reviewer = its.name
+  var isByItself = false
+  if case .due = asked { isByItself = true }
+  let open = reads.filter {
+    $0.isRead(by: reviewer) && !(isByItself && its.standsBy && $0.onlyBy == nil)
+  }
+  .flatMap { read in read.open.map { (read: read, part: $0) } }
   let due = open.filter { one in
     switch asked {
     case .due(let now): !one.part.isGivenUp && one.part.due(for: reviewer) <= now

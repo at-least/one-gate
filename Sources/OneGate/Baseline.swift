@@ -165,7 +165,7 @@ func noteABaseline(
   }
   let held = try reviewersWithAHostClosed(all, in: root)
   if let why = held[name] {
-    let another = all.first { held[$0.name] == nil }.map {
+    let another = withoutThoseThatStandBy(all).first { held[$0.name] == nil }.map {
       typedInAShell(
         ["one-gate", "review", "baseline", byAReviewer, $0.name] + (given.map { [$0] } ?? []))
     }
