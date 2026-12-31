@@ -186,3 +186,32 @@ func aWaitForWhatIsPrintedEndsAtOnceAsBytesStandAsTheWriterIsGoneAndAfterItsBoun
     }
   }
 }
+
+/// A descriptor past what select knows that is none is refused in words, as one before it is: poll tells of it by POLLNVAL
+/// and answers one, which is not that bytes stand there, and a wait that took it for `.ready` would read what is not open. In a
+/// process of its own, as the limit is the whole process's, and so are the descriptors that are held.
+@Test func aWaitForWhatIsPrintedAtADescriptorPastWhatSelectKnowsThatIsNoneIsRefusedInWords() async {
+  await #expect(processExitsWith: .success) {
+    try inFolder { folder in
+      var limit = rlimit()
+      try #require(unsafe getrlimit(openFiles, &limit) == 0)
+      limit.rlim_cur = 4096
+      try #require(unsafe setrlimit(openFiles, &limit) == 0)
+      let held = (0..<FD_SETSIZE).map { _ in unsafe open("/dev/null", O_RDONLY | O_CLOEXEC) }
+      try #require(!held.contains(-1))
+      let none = unsafe open("/dev/null", O_RDONLY | O_CLOEXEC)
+      try #require(none >= FD_SETSIZE)
+      close(none)
+      // recorded here, as an error thrown out of a process of its own ends it, and its words are lost
+      do {
+        let readiness = try waitForWhatIsPrinted(at: none, named: "what a program prints")
+        Issue.record(
+          "waitForWhatIsPrinted(at: \(none), named:) gave \(readiness), wanted a refusal")
+      } catch {
+        #expect(
+          "\(error)" == "cannot wait for what a program prints: \(systemsWords(of: EBADF))",
+          "\(error)")
+      }
+    }
+  }
+}

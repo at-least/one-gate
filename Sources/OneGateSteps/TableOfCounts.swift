@@ -74,13 +74,18 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "2a6b8edcc10bee48351173b1d8a53ea98cfd5206f1e6c5c02bb13eb214969a22"
+package let hashOfWhatRunsAStep = "575e63f7db2f786ece45262ce072645ac5a95af912e3b832ad11df0c5577c735"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "2a6b8edc: "
+  "575e63f7: "
+  + "the wait for what a program prints at a descriptor past what select knows, which poll makes, refuses a descriptor "
+  + "that is none by EBADF where it answered .ready, as poll tells of it by POLLNVAL and counts it as one; the program "
+  + "holds that descriptor open for as long as it waits at it, so no step that passed before fails now nor runs otherwise; "
+  + "and since the hash before that, "
+  + "2a6b8edc: "
   + "what a program prints into a pipe with a name is waited for by select on both systems and no longer by poll, as on "
   + "macOS poll slept its whole bound of 100 ms though bytes stood in the pipe, so a reader ahead of its program came at 8 KB "
   + "for each 100 ms; a descriptor of 1024 or more, which select knows not, is waited for by poll still. The same bytes are "

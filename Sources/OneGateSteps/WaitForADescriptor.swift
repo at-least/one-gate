@@ -78,10 +78,13 @@ func waitForWhatIsPrinted(at descriptor: Int32, named name: String) throws -> Re
   return readiness
 }
 
-/// `poll`'s wait, a turn long, for bytes at a descriptor `select` knows not.
+/// `poll`'s wait, a turn long, for bytes at a descriptor `select` knows not. One that is none it refuses by EBADF, as
+/// `select` refuses the call: `poll` tells of it by POLLNVAL in its own flags and counts it as one, which is not that bytes
+/// stand there.
 private func pollForWhatIsPrinted(at descriptor: Int32) -> Readiness {
   var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
   let count = unsafe poll(&ready, 1, Int32(turnOfAWaitForWhatIsPrinted / .milliseconds(1)))
+  if ready.revents & Int16(POLLNVAL) != 0 { return .refused(EBADF) }
   if count > 0 { return .ready }
   if count == 0 || errno == EINTR { return .notYet }
   return .refused(errno)
