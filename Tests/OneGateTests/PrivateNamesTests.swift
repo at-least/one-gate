@@ -243,6 +243,30 @@ func aGitHubRepositoryIsNamedByItsOrigin(url: String, name: String?) {
     ])
 }
 
+/// A letter that joins the character after it (U+0D4E, of the kind `Prepend` of Unicode's grapheme clusters) makes one
+/// character with a hyphen that follows it, and that hyphen is of the word as any letter is: `\u{0D4E}-` and `foo\u{0D4E}-`
+/// are read whole, as `asReadInAText` reads them, and are a name's where the name is that whole and none other's, so the
+/// word ends at no character's middle and the look ends in no fault.
+@Test func aHyphenThatJoinsTheLetterBeforeItIsOfItsWord() {
+  let letter = "\u{0D4E}"
+  #expect(privateNamesIn("\(letter)-", among: ["\(letter)-"]) == ["\(letter)-"])
+  #expect(privateNamesIn("foo\(letter)-", among: ["foo\(letter)-"]) == ["foo\(letter)-"])
+  #expect(
+    privateNamesIn("\(letter)- kite", among: ["\(letter)-", "kite"]) == ["\(letter)-", "kite"])
+  #expect(
+    privateNamesIn("\(letter)-.kite", among: ["\(letter)-", "kite"]) == ["\(letter)-", "kite"])
+  #expect(privateNamesIn("\(letter)-", among: [letter]) == [])
+  #expect(privateNamesIn("foo\(letter)-", among: ["foo\(letter)"]) == [])
+  #expect(privateNamesIn("foo\(letter)- kite", among: ["kite", "foo\(letter)"]) == ["kite"])
+  #expect(asReadInAText("\(letter)-") == "\(letter)-")
+  var places: [String] = []
+  let text = "x foo\(letter)- kite"
+  eachPlaceOfAPrivateName(in: text, among: ["foo\(letter)-"]) { name, at in
+    places.append("\(name) at \(text[at])")
+  }
+  #expect(places == ["foo\(letter)- at foo\(letter)-"])
+}
+
 /// Has git reach an origin over ssh by `command` in place of ssh, so that no test asks GitHub: `false` for one that
 /// does not answer.
 private func reachOrigin(by command: String, in folder: String) throws {

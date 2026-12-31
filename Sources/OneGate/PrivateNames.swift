@@ -995,10 +995,12 @@ func eachPlaceOfAPrivateName(
       guard isOfAWord(byte) else { break }
       at += 1
     }
-    // the hyphens at its ends are none of it, and each is a character of its own inside a word
+    // the hyphens at its ends are none of it, where each is a character of its own: one that stands in a character with the
+    // letter before it, `\u{0D4E}-`, is of the word, and that letter is of bytes outside ASCII, as none of ASCII is of the
+    // kind that joins what follows it
     var (begins, ends) = (start, at)
     while begins < ends, bytes[begins] == hyphen { begins += 1 }
-    while ends > begins, bytes[ends - 1] == hyphen { ends -= 1 }
+    while ends > begins, bytes[ends - 1] == hyphen, bytes[ends - 2] < 0x80 { ends -= 1 }
     return (Word(bytes: begins..<ends, isASCII: isASCII), at)
   }
 
