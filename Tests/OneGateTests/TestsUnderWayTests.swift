@@ -161,6 +161,39 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
   #expect(underWay.tests.isEmpty)
 }
 
+/// A record that tells of a test and is not whole is counted too, where it was passed over unread: one a process ended
+/// within, with the beginning of another's after it on the same line, is of the kinds of both, and one cut within its kind is
+/// of the empty kind, which is none of those that are passed over. Either may hold a test's end, so from it the step is ended
+/// rather than held to the silence of its tests; the records of the kinds nothing is taken from, whole, are passed over as before.
+@Test func aRecordThatTellsOfATestAndIsTornIsCounted() {
+  var underWay = TestsUnderWay()
+  underWay.read([event("testStarted", of: flies, at: 0)])
+  underWay.read([
+    event("issueRecorded", of: flies, at: 1), event("valueAttached", of: flies, at: 1),
+  ])
+  #expect(underWay.notRead == 0)
+  // a process ended within its testEnded, and another's issueRecorded follows on the same line
+  underWay.read([
+    Data(
+      #"{"kind":"event","payload":{"kind":"testEnded","testID":"\#(flies){"kind":"event","payload":{"kind":"issueRecorded","messages":[]}}"#
+        .utf8)
+  ])
+  #expect(underWay.notRead == 1)
+  #expect(underWay.underWay().map(\.name) == ["KiteTests.flies()"])
+  // one cut within its kind
+  underWay.read([Data(#"{"kind":"event","payload":{"kind":"testEnd"#.utf8)])
+  #expect(underWay.notRead == 2)
+  // a torn one of a kind nothing is taken from, and one cut within its kind after it on the same line
+  underWay.read([
+    Data(
+      #"{"kind":"event","payload":{"kind":"issueRecorded","messages":[{"kind":"event","payload":{"kind":"te"#
+        .utf8)
+  ])
+  #expect(underWay.notRead == 3)
+  underWay.read([event("issueRecorded", of: flies, at: 2)])
+  #expect(underWay.notRead == 3)
+}
+
 /// The stream is read as it grows, a whole record at a time, and a record too long to be held is passed over and counted.
 @Test func theStreamIsFollowedARecordAtATime() throws {
   try inRepository(["a": "a"]) { folder in

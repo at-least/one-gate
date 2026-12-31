@@ -74,13 +74,18 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "5ded4b130803d9d0ac868b99723d117d248e013f11c98e7d5ea55e9c4f706902"
+package let hashOfWhatRunsAStep = "2d4e3e278406b0491562e825aa935ebb2dddf79a6a53c392fee8bc7982c5aa4a"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "5ded4b13: "
+  "2d4e3e27: "
+  + "TestsUnderWay.read counts a record that tells of a test and is torn, with the beginning of another's after it on the "
+  + "same line, or cut within its kind, as not read where it passed it over unread, so that the step is ended as for one not "
+  + "of the event's form; a torn record is the last a process wrote, and without its newline it is not given out to the read "
+  + "while the run goes on, so no step that passed before fails now nor runs otherwise; and since the hash before that, "
+  + "5ded4b13: "
   + "the doc comment of wait(for:at:upTo:) says what is given to it, a standard stream or the pipe a program prints "
   + "into, where it said a standard stream alone, so nothing is judged otherwise; and since the hash before that, "
   + "575e63f7: "

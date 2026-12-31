@@ -31,11 +31,16 @@ struct TestsUnderWay: Equatable {
 
   /// Reads the records of a look, a line of JSON each, in the order of the instants they carry: those of several streams come
   /// by their files, which is no order in time, and a run's end is to end the counting where it came, before or after the next
-  /// product's first test. A record of a kind nothing is taken from is passed over unread.
+  /// product's first test. A record of a kind nothing is taken from is passed over unread where it is whole; one that is not,
+  /// as a process ended within it and another's follows on the same line, or one cut within its kind, may tell of a test, and
+  /// is counted where it cannot be read.
   mutating func read(_ records: [Data]) {
     let events: [(at: Double, event: EventRecord.Payload)] = records.compactMap { record in
       let kinds = EventStreamOfARun.kindsNamed(in: record)
-      guard !kinds.isEmpty, kinds.isSubset(of: Self.kindsRead) else { return nil }
+      // the empty kind is one cut within its kind, or longer than every kind that is known: none of those that are passed over
+      guard !kinds.isEmpty, !kinds.isDisjoint(with: Self.kindsRead) || kinds.contains("") else {
+        return nil
+      }
       guard let event = try? JSONDecoder().decode(EventRecord.self, from: record).payload else {
         notRead += 1
         return nil
