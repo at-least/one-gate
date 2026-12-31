@@ -41,14 +41,13 @@ package let countsOfSteps = CountsOfSteps(
         sha256: "f58e7c41")
     case .swiftTest:
       StepCount(
-        6,
-        "a swift-test held to the silence of its tests has the temporary folder every program of a step has, with the variable "
-          + "of the system's folders kept, where it was given a folder of the step's own by TMPDIR: a gate it started made its "
-          + "own within the step's, what its tests left in the run's folder went unsaid, and on macOS the system answered it "
-          + "with the user's own folder, so each product's stream was not found and a hanging test was not ended; a folder of "
-          + "SwiftPM's that stood there before is not read; and such a record too long to be held is passed over wherever its "
-          + "end comes and counted once",
-        sha256: "2ed88f9f")
+        7,
+        "a swift-test held to the silence of its tests is given the temporary folder `tmp` of its call's own again, by "
+          + "TMPDIR, and each product's stream is read there, where it had the run's temporary folder as every program of a "
+          + "step has it, which did not hold on macOS: there the stream of each product was not found and a test that hung was "
+          + "not ended by the silence; and such a record too long to be held is passed over wherever its end comes and "
+          + "counted once",
+        sha256: "abadf86d")
     case .xcodebuildTest:
       StepCount(
         7,
@@ -77,21 +76,23 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "a4947037bd4b1bf3507525fcc941d76c196e4b988837b17b3f20d1fb446a3621"
+package let hashOfWhatRunsAStep = "63b80d996ada2f4a8106c554c909217274ce6e801ee57cea268f38611467ddfd"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "a4947037: "
+  "63b80d99: "
+  + "a swift-test held to the silence of its tests is given the temporary folder `tmp` of its call's own again, by TMPDIR, "
+  + "and each product's stream is read there, where the count before this one was raised for a mend that gave it the run's "
+  + "temporary folder as every program of a step has it and read each stream where SwiftPM keeps it in that folder: that "
+  + "did not hold on macOS, where the stream of each product was not found and a test that hung was not ended by the "
+  + "silence, so the mend is taken back whole; the step is run otherwise, which raises the count of \"swift-test\" alone, "
+  + "as no other kind's step reads a stream, and no other is started otherwise; and since the hash before that, "
+  + "a4947037: "
   + "the refusal of a \"swift-test\" whose \"stops-when-silent\" is not under its \"stops-after\" of 1 s, and what a step of that "
   + "kind without the key is told, name a value that OneGate takes where each named one it refuses, 0 under 1 s and 120 under "
   + "2 s: words alone, so nothing is judged otherwise; and since the hash before that, "
-  + "04ab255f: "
-  + "a swift-test held to the silence of its tests is given no temporary folder of the step's own, but the run's as every "
-  + "program of a step has it, with the variable of the system's folders kept, and each product's stream is read where SwiftPM "
-  + "keeps it in that folder, a folder of SwiftPM's that stood there before passed over; that raises the count of \"swift-test\" "
-  + "alone, as no other kind's step reads a stream, and no other is started otherwise; and since the hash before that, "
   + "6dd4b782: "
   + "a swift-test is ended where a record of Swift Testing's event stream too long to be held was passed over as the run "
   + "went on, from the first record of a test on, and such a record is passed over wherever its end comes and counted once, "
