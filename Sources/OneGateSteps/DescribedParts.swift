@@ -1107,14 +1107,17 @@ func attemptInOneLog(
       // by the clock of the bounds, as the records are read at each look
       if let silentTests {
         underWay.read(try streams?.look() ?? [])
-        if underWay.notRead > 0 {
+        // the records passed over as too long to be held are counted with those not of the event's form: of either it is not
+        // known whether a test ended
+        let notRead = underWay.notRead + (streams?.notRead ?? 0)
+        if notRead > 0 {
           let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
           let end = End.stoppedByThisProcess(stop)
           throw Refused(
             failure(
               text, why: why(text) + seen,
               said: "swift test ended with \(end.whatHappened): "
-                + saidOfARecordOfTheStreamNotRead(underWay.notRead)),
+                + saidOfARecordOfTheStreamNotRead(notRead)),
             end: end)
         }
         // taken as the decision is made, before the program is asked for its stacks and ended

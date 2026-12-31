@@ -213,6 +213,26 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
   }
 }
 
+/// A record too long to be held is passed over wherever its end comes: written with its newline in one piece, as Swift Testing
+/// writes a line, so that the read that crosses the bound holds the end too; and counted once, whatever many times longer than
+/// the bound it is. A record of the bound itself is read whole.
+@Test func aRecordTooLongIsPassedOverWhereverItsEndComesAndIsCountedOnce() throws {
+  try inRepository(["a": "a"]) { folder in
+    let path = "\(folder)/events"
+    let most = EventStreamOfARun.mostBytesOfARecord
+    try write(["events": ""], in: folder)
+    var followed = try EventStreamFollowed(path)
+    let ofTheBound = Data(repeating: UInt8(ascii: "x"), count: most)
+    let over = Data(repeating: UInt8(ascii: "y"), count: most + 10)
+    let thrice = Data(repeating: UInt8(ascii: "z"), count: 3 * most)
+    let newline = Data("\n".utf8)
+    try append(
+      ofTheBound + newline + over + newline + thrice + newline + Data("ok\n".utf8), to: path)
+    #expect(try followed.look() == [ofTheBound, Data("ok".utf8)])
+    #expect(followed.notRead == 2)
+  }
+}
+
 /// The file given is read as it grows while the run has one process; where SwiftPM runs each test product in a process of its
 /// own, the stream of each is read where SwiftPM keeps it, and the file given, which is their join once all ended, is left alone.
 @Test func theStreamOfEachProductIsReadWhereSwiftPMKeepsIt() throws {

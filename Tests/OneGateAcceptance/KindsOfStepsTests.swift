@@ -272,6 +272,42 @@ func aSwiftTestWhoseTestsFallSilentIsEndedAndNamesTheTestUnderWay(system: String
   }
 }
 
+/// A record of Swift Testing's event stream too long to be held is passed over as the run goes on and counted, and the step is
+/// ended at once with how many: whether the test it tells of ended is not known then, so the step is not held to the silence of its
+/// tests, which would blame a sound test under way. A case's argument of over a megabyte makes such a record, of the case's start.
+@Test func aSwiftTestWhoseStreamHoldsARecordTooLongToBeHeldIsEndedAndSaysHowMany() throws {
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(name: "Kite", targets: [.testTarget(name: "KiteTests")])
+    """,
+    "Tests/KiteTests/KiteTests.swift": """
+    import Foundation
+    import Testing
+
+    @Test(arguments: [String(repeating: "x", count: 1_200_000)]) func cases(n: String) {}
+    @Test func hangs() { Thread.sleep(forTimeInterval: 90) }
+    """,
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
+      "steps": [{"step": "unit", "stops-after": 600, "stops-when-silent": 2, "swift-test": {"package": "."},
+        "reads": ["Package.swift", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    let ended = try runs(in: folder)
+    #expect(ended.end == .exited(1), "\(ended.log)")
+    #expect(
+      ended.log.contains(
+        "1 records of Swift Testing's event stream that tell of a test were not read as the run went on: longer than "
+          + "1048576 bytes, or not of the event's form"), "\(ended.log)")
+    #expect(!ended.log.contains("no test began or ended in its event stream"), "\(ended.log)")
+  }
+}
+
 /// One test hangs by a blocking call beside others that go on for longer than the bound: the step is ended only once they are
 /// done, as each that ends ends the silence, and not while anything began or ended, so that the refusal, with how long nothing
 /// came, which is the bound and a look, names the one test left under way.

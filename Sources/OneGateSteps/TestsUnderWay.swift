@@ -20,8 +20,9 @@ struct TestsUnderWay: Equatable {
 
   /// The tests begun and not ended, by the ID the stream writes for them.
   private(set) var tests: [String: Test] = [:]
-  /// The records that tell of a test and were not read, as they are longer than is held or not of the event's form. From the
-  /// first of them it is not known whether a test ended, so the step is ended rather than held to the silence of its tests.
+  /// The records that tell of a test and were not read, as they are not of the event's form; those that `EventStreamFollowed`
+  /// passed over as too long to be held are counted with these where the step is ended. From the first of them it is not known
+  /// whether a test ended, so the step is ended rather than held to the silence of its tests.
   private(set) var notRead = 0
   /// When a test or a case of one last began or ended, by the clock of the bounds: nil before the first did, and from a run's
   /// end until a test of the next product begins.
@@ -120,25 +121,37 @@ struct EventStreamFollowed {
 
   init(_ path: String) throws(NotRead) { file = try fileHandle(toRead: path) }
 
-  /// What was written since the last look, each whole record.
+  /// What was written since the last look, each whole record. A record is looked for within its first
+  /// `EventStreamOfARun.mostBytesOfARecord` bytes and a newline: one whose end is past them is too long to be held, is passed
+  /// over to the end of its line, wherever in a read that end comes, and is counted once, whatever how much longer it is.
   mutating func look() throws -> [Data] {
     let newline = Data([UInt8(ascii: "\n")])
     var records: [Data] = []
     while let new = try file.read(upToCount: bytesReadAtOnce), !new.isEmpty {
       held += new
-      while let end = held.range(of: newline) {
-        let record = Data(held[..<end.lowerBound])
-        held.removeSubrange(..<end.upperBound)
+      while true {
         if passingOver {
+          guard let end = held.range(of: newline) else {
+            held.removeAll(keepingCapacity: true)
+            break
+          }
+          held.removeSubrange(..<end.upperBound)
           passingOver = false
-        } else {
-          records.append(record)
+          continue
         }
-      }
-      if held.count > EventStreamOfARun.mostBytesOfARecord {
-        held.removeAll(keepingCapacity: true)
-        passingOver = true
-        notRead += 1
+        // the most a record holds, and its newline
+        let within =
+          held.startIndex..<held.startIndex
+          + min(held.count, EventStreamOfARun.mostBytesOfARecord + 1)
+        guard let end = held.range(of: newline, in: within) else {
+          if held.count > EventStreamOfARun.mostBytesOfARecord {
+            (passingOver, notRead) = (true, notRead + 1)
+            continue
+          }
+          break
+        }
+        records.append(Data(held[..<end.lowerBound]))
+        held.removeSubrange(..<end.upperBound)
       }
     }
     return records

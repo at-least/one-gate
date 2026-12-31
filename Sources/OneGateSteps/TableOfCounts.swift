@@ -41,11 +41,11 @@ package let countsOfSteps = CountsOfSteps(
         sha256: "f58e7c41")
     case .swiftTest:
       StepCount(
-        4,
-        "a run whose tests fall silent is ended where no test began or ended for \"stops-when-silent\" seconds in Swift "
-          + "Testing's event stream, read as the run goes on from the first record of a test on, where \"stops-after\" alone "
-          + "bounded the whole run",
-        sha256: "73108a29")
+        5,
+        "a run is ended where a record of Swift Testing's event stream too long to be held was passed over while the tests "
+          + "ran, where such a one was dropped with no word and a sound test under way was then named as the one that hangs; "
+          + "and such a record is passed over wherever its end comes, and counted once",
+        sha256: "3c304d90")
     case .xcodebuildTest:
       StepCount(
         7,
@@ -74,13 +74,17 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "2d4e3e278406b0491562e825aa935ebb2dddf79a6a53c392fee8bc7982c5aa4a"
+package let hashOfWhatRunsAStep = "6dd4b78287be444c19fd136d1217f0b75513feb23c8f744b9e2b670e133cd984"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "2d4e3e27: "
+  "6dd4b782: "
+  + "a swift-test is ended where a record of Swift Testing's event stream too long to be held was passed over as the run "
+  + "went on, from the first record of a test on, and such a record is passed over wherever its end comes and counted once, "
+  + "which raises the count of \"swift-test\" alone, as no other kind's step reads a stream; and since the hash before that, "
+  + "2d4e3e27: "
   + "TestsUnderWay.read counts a record that tells of a test and is torn, with the beginning of another's after it on the "
   + "same line, or cut within its kind, as not read where it passed it over unread, so that the step is ended as for one not "
   + "of the event's form; a torn record is the last a process wrote, and without its newline it is not given out to the read "
