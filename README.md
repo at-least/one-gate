@@ -1326,14 +1326,15 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   be of. One with no `Package.swift` beside it, as an Xcode workspace's, is passed over; one in a hidden folder
   and one that is a link, or whose manifest is, are held to this too, as SwiftPM reads them. One that git-crypt keeps
   encrypted, as the checkout is locked, is refused with the words to unlock it.
-- A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), a
-  system older than `lowestSystems` in Sources/OneGate/Standard.swift names, or no iOS where a file of its targets has
-  `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an older one: `Mutex` is from those two on. Any
-  newer one may be asked for, but a library's is the lowest that any app taking it can have. A spec writes the versions
-  under `options: deploymentTarget:`, by system, and a target that alone needs a newer one in its `settings`; a target's
-  own `deploymentTarget`, which names no system, is refused. A version is read as xcodegen reads it: a plain number by
-  YAML 1.1, so `016` is the octal 14 and `0x12` is 18, and under `deploymentTarget`, where xcodegen leaves a whole
-  number out, `iOS: 18` is refused; write each version quoted, `"18.0"`.
+- A `Package.swift` whose `platforms` name no macOS, a system older than `lowestSystems` in Sources/OneGate/Standard.swift
+  names, or no iOS where a file of its targets has `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an
+  older one: `Mutex` is from those two on. Of macOS a package is asked only where the gate's `systems` name it: a gate that
+  runs on Linux alone never builds the package there, so what `platforms` says of macOS, a library's too, is held by
+  nothing, written or not and at any version. Any newer one may be asked for, but a library's is the lowest that any app
+  taking it can have. A spec writes the versions under `options: deploymentTarget:`, by system, and a target that alone
+  needs a newer one in its `settings`; a target's own `deploymentTarget`, which names no system, is refused. A version is
+  read as xcodegen reads it: a plain number by YAML 1.1, so `016` is the octal 14 and `0x12` is 18, and under
+  `deploymentTarget`, where xcodegen leaves a whole number out, `iOS: 18` is refused; write each version quoted, `"18.0"`.
 - An Xcode project written any way but as XcodeGen's `project.yml`: a `.xcodeproj` or `.xcworkspace` git holds, and a
   spec named otherwise, are refused on every system, and the generated project is left to `.gitignore`. The spec holds
   the settings itself, so on every system it is refused when it includes another spec, names an xcconfig
