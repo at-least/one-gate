@@ -381,4 +381,28 @@ import Testing
       #expect(try reviewed.noted(on: tip, by: "fake") == [], "\(text)")
     }
   }
+
+  /// A path that a range opens is said, once the range is finished, to be due to those that read parts of a path: where one that
+  /// stands by finished it, the parts are not said to be due to that one, which reads none but a baseline's.
+  @Test func aPathOpenedByARangeOfOneThatStandsByIsSaidDueToTheOthers() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      try reviewed.haveOneThatStandsBy()
+      _ = try reviewed.pushed(["port/a.txt": "b\n"], "The port")
+      let opened = try reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: []), "a.txt": "agy\n"],
+        "The port is opened\n\n\(byAgy)")
+      let first = try reviewed.asked(["range"])
+      #expect(first.end == .exited(0), "\(first.text)")
+      #expect(first.text.contains("no reviewer was started"), "\(first.text)")
+      #expect(try reviewed.lines(of: "order") == [], "\(first.text)")
+      let second = try reviewed.asked(["range"])
+      #expect(second.end == .exited(0), "\(second.text)")
+      #expect(try reviewed.lines(of: "order") == ["standby"], "\(second.text)")
+      #expect(
+        second.text.contains(
+          "\(reviewed.checkout): port/ went from \"not-reviewed\" in \(opened.prefix(12)) and is read whole as it stood "
+            + "there: 1 of 1 part open, the next due for fake at "), "\(second.text)")
+      #expect(!second.text.contains("the next due for standby at"), "\(second.text)")
+    }
+  }
 #endif

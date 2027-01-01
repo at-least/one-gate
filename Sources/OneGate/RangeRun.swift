@@ -121,10 +121,12 @@ let taskOfTheRange = "task.txt"
 /// A review that came to its `bound` is a failure whose points are kept: each is a finding, in the one commit with the failed
 /// one, and each of these holds the line that is to be noted, by which a run that ended before it noted that is completed
 /// (`noteTheEndsThatStand`). Where nobody is given the range any more after it (`rangesPassedOver`), the line has
-/// beside it what a finished one has, as no later range holds these commits. How far it came is told to `reaches`.
+/// beside it what a finished one has, as no later range holds these commits. How far it came is told to `reaches`. A path that
+/// the range took out of `"not-reviewed"` is said to be due, once the range ended, to those of `all`, the machine's file's
+/// reviewers, that do not stand by, as one that stands by reads no part but a baseline's (`sayWhatIsToBeRead`).
 func reviewRange(
-  of clone: String, by reviewer: Reviewer, as agent: Agent?, shown: [String], findings: String,
-  home: String, _ asked: RangeAsked, bound: Int = rangeReviewBound,
+  of clone: String, by reviewer: Reviewer, among all: [Reviewer], as agent: Agent?, shown: [String],
+  findings: String, home: String, _ asked: RangeAsked, bound: Int = rangeReviewBound,
   reaches: (StageOfATurn) -> Void = { _ in }, say: (Line) -> Void
 ) throws -> RangeTurn? {
   let began = ContinuousClock.now
@@ -143,7 +145,8 @@ func reviewRange(
     guard !notReviewed.went.isEmpty else { return }
     try fetchForReviews(clone, say: say)
     try sayWhatIsToBeRead(
-      in: clone, by: [reviewer], findings: findings, home: home, wentIn: tip, say: say)
+      in: clone, by: withoutThoseThatStandBy(all), findings: findings, home: home, wentIn: tip,
+      say: say)
   }
   let turn: RangeTurn? = try inTurn(.rangesAndParts, of: repository, home: home, say: say) {
     () -> RangeTurn? in
