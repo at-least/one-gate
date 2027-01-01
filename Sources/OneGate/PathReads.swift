@@ -666,8 +666,10 @@ struct NamedPart: Equatable, Sendable {
 enum PartsAsked: Equatable {
   /// Those due at that time and not given up, as the timer's run gives them.
   case due(at: Date)
-  /// Any, those given up after all others, as someone asks for one now.
-  case anyNow
+  /// Any, those given up after all others, as someone asks for one now by `one-gate review range`: one that stands by has a
+  /// part that is of no baseline of its own only where `named` says that `--reviewer` names it, and else a baseline of its own
+  /// alone, as by its own accord.
+  case anyNow(named: Bool)
   /// That one alone, due or not and given up or not, for as long as it is open.
   case named(NamedPart)
 }
@@ -678,8 +680,11 @@ func partDueLongest(_ reads: [PathBeingRead], _ asked: PartsAsked, for its: Revi
   read: PathBeingRead, part: OpenPart
 )? {
   let reviewer = its.name
-  var isByItself = false
-  if case .due = asked { isByItself = true }
+  let isByItself: Bool
+  switch asked {
+  case .due, .anyNow(named: false): isByItself = true
+  case .anyNow(named: true), .named: isByItself = false
+  }
   let open = reads.filter {
     $0.isRead(by: reviewer) && !(isByItself && its.standsBy && $0.onlyBy == nil)
   }

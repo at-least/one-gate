@@ -315,4 +315,40 @@ import Testing
       #expect(try one.noted().count == 1, "\(text)")
     }
   }
+
+  private let port = (path: "port/", why: "the port stands still")
+
+  extension ReviewedRepository {
+    /// The lines on `commit` that are of a part, as `reviewer` noted them.
+    fileprivate func parts(on commit: String, by reviewer: String = "fake") throws -> [String] {
+      try noted(on: commit, by: reviewer).filter { $0.contains(" read-part-") }
+    }
+  }
+
+  /// By hand, where no reviewer is named, a part of a path is given to one that stands by never, and the part of a baseline that
+  /// is noted for it is read by it, as the timer's run has it: review range read none of it before, as it asked those alone that do
+  /// not stand by.
+  @Test func aBaselineOfAnEntryThatStandsByIsReadByHandWhereNoReviewerIsNamed() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      try reviewed.haveOneThatStandsBy()
+      let opened = try reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: [])], "The port is opened")
+      try #require(try reviewed.review("range", by: findsNothing).end == .exited(0))
+      let path = try reviewed.asked(["range"])
+      #expect(path.end == .exited(0), "\(path.text)")
+      #expect(try reviewed.lines(of: "order") == ["fake"], "\(path.text)")
+      #expect(try reviewed.parts(on: opened).count == 1, "\(path.text)")
+      let tip = try reviewed.wrote("a.txt", byClaude)
+      try #require(try reviewed.review("range", by: findsNothing).end == .exited(0))
+      try #require(try reviewed.asked(["baseline", "--reviewer", "standby"]).end == .exited(0))
+      let (end, text) = try reviewed.asked(["range"])
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.lines(of: "order") == ["fake", "standby"], "\(text)")
+      #expect(!text.contains("no part is read"), "\(text)")
+      #expect(text.contains("the next due for standby at "), "\(text)")
+      #expect(
+        try reviewed.parts(on: tip, by: "standby")
+          == ["standby a-model read-part-1-of-1 ./ \(tip) 0"], "\(text)")
+    }
+  }
 #endif
