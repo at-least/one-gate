@@ -130,7 +130,8 @@ func timesSaid(of runs: [RunTimes], on kind: String) -> [String] {
   for run in last {
     lines.append(
       "  \(run.began.formatted(.iso8601)) \(run.commit?.prefix(12) ?? "of no commit") "
-        + "\(run.passed ? "passed" : "failed") after \(run.seconds) s, \(run.on)")
+        + "\(run.passed ? "passed" : "failed") after \(run.seconds) s, \(run.on)\(testsOfARunSaid(run.steps))"
+    )
   }
   let earlier = last.dropLast().flatMap(\.steps).filter(\.passed)
   lines.append(
@@ -139,11 +140,12 @@ func timesSaid(of runs: [RunTimes], on kind: String) -> [String] {
         ? ", but of none that a OneGate kept which counted a step's wait for its turn in its time"
         : ""))
   for step in newest.steps.sorted(by: { ($1.seconds, $0.name) < ($0.seconds, $1.name) }) {
-    let before = earlier.filter { $0.name == step.name && !$0.countsItsWaits }.map(\.seconds)
-      .sorted()
+    let ofIt = earlier.filter { $0.name == step.name }
+    let before = ofIt.filter { !$0.countsItsWaits }.map(\.seconds).sorted()
     let middle = before.isEmpty ? "none before" : "\(before[before.count / 2]) s before"
     lines.append(
-      "    \(step.seconds) s, \(middle): \(step.name)\(step.passed ? "" : ", which failed")"
+      "    \(step.seconds) s, \(middle): \(step.name)\(testsOfAStepSaid(step, before: ofIt))"
+        + "\(step.passed ? "" : ", which failed")"
         + (step.waits.map(saidOfWaits) ?? ", what it waited for its turn counted in, if it did"))
   }
   for step in newest.steps {
@@ -160,4 +162,23 @@ func timesSaid(of runs: [RunTimes], on kind: String) -> [String] {
 
 private func timeSaid(_ test: RunTimes.Test) -> String {
   "    \((test.seconds * 10).rounded() / 10) s: \(test.name)"
+}
+
+/// `, 437 tests (3 skipped)`: how many the steps that counted their tests ran, the skipped among them. Nothing where none did,
+/// as in the times that a OneGate kept before these, and where every step failed before its tests ended.
+private func testsOfARunSaid(_ steps: [RunTimes.Step]) -> String {
+  let counted = steps.compactMap(\.tests)
+  guard !counted.isEmpty else { return "" }
+  let skipped = counted.reduce(0) { $0 + $1.skipped }
+  return ", \(counted.reduce(0) { $0 + $1.ran }) tests"
+    + (skipped == 0 ? "" : " (\(skipped) skipped)")
+}
+
+/// ` (124 tests, 3 skipped; 124 before)`: how many the step ran, and how many the newest one before it that passed ran, where
+/// each counted them. `before` is every step of that name that passed before, the oldest first.
+private func testsOfAStepSaid(_ step: RunTimes.Step, before: [RunTimes.Step]) -> String {
+  guard let tests = step.tests else { return "" }
+  let last = before.last { $0.tests != nil }?.tests
+  return " (\(tests.ran) tests" + (tests.skipped == 0 ? "" : ", \(tests.skipped) skipped")
+    + (last.map { "; \($0.ran) before" } ?? "") + ")"
 }

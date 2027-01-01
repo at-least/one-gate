@@ -122,6 +122,10 @@ below).
 - `one-gate times` says how long the last runs of `one-gate test --all` took, for each system and kind of machine
   (`GitHub's, 4 cores`): each run, the newest one's steps beside the middle of what they took before, and its slowest
   tests, as many as `slowestKept` in Sources/OneGateSteps/RunTimer.swift, by the lines Swift Testing and XCTest end a test with.
+  A run says how many tests its steps ran, the skipped among them, and a step of the newest one how many it ran beside how
+  many the last run before it that passed did, where a runner of tests (`"swift-test"`, `"gradle-test"`, `"node-test"`,
+  `"xcodebuild-test"`) counted them once they ended; a step that failed before that, and the times a OneGate kept before
+  the counts, say none.
   A step's time is that of its work: what it waited for its turn at what the machine has one of (a simulator, the
   screen, a lock of OneGate's) stands beside it, here as in the step's own line. The times that a OneGate kept before it
   told the two apart may hold such a wait: they are left out of the middle, which the lines then say, and where the newest

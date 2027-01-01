@@ -225,6 +225,260 @@ func whatAStepWaitedForItsTurnIsToldBesideItsWorkAndIsNoneOfIt(passes: Bool) thr
   #expect(said.contains("    50 s, 20 s before: server/unit"), "\(said)")
 }
 
+/// A run whose steps `steps` name and count, each by `(name, tests)`, all of one time.
+private func runCounting(
+  _ seconds: Int64, at began: Double, passed: Bool = true, _ steps: (String, RunTimes.Tests?)...
+) -> RunTimes {
+  RunTimes(
+    began: Date(timeIntervalSince1970: began), commit: nil, on: "Linux, Swift 1",
+    machine: "own, 4 cores", passed: passed, seconds: seconds,
+    steps: steps.map { RunTimes.Step(name: $0.0, seconds: seconds, passed: passed, tests: $0.1) },
+    slowestTests: [])
+}
+
+/// As a OneGate before the counts of tests kept them wrote them, with the waits and the suites: such a step is read still, with
+/// no count.
+@Test func theTimesOfAOneGateBeforeTheCountsOfTestsAreReadWithNoCount() throws {
+  let line =
+    #"{"began": "1970-01-01T00:00:01Z", "on": "Linux, Swift 1", "machine": "own, 4 cores", "passed": true, "#
+    + #""seconds": 10, "slowestTests": [], "steps": [{"name": "server/unit", "passed": true, "seconds": 10, "#
+    + #""suites": null, "waits": []}]}"#
+  let read = RunTimes.read(line)
+  #expect(read.leftOut == 0)
+  #expect(read.runs.first?.steps.first?.tests == nil)
+  #expect(!timesSaid(of: read.runs, on: "a kind").contains { $0.contains("tests") })
+}
+
+@Test func aStepsCountOfTestsIsKeptInItsLineAndReadBack() throws {
+  let steps = [
+    RunTimes.Step(
+      name: "server/unit", seconds: 10, passed: true, tests: RunTimes.Tests(ran: 124, skipped: 3)),
+    // one that counted none writes no key, as a OneGate that knew of none wrote none
+    RunTimes.Step(name: "server/build", seconds: 10, passed: true),
+  ]
+  let counted = RunTimes(
+    began: Date(timeIntervalSince1970: 1), commit: nil, on: "Linux, Swift 1",
+    machine: "own, 4 cores",
+    passed: true, seconds: 10, steps: steps, slowestTests: [])
+  let line = try counted.line()
+  #expect(
+    line.contains(
+      #"{"name":"server/unit","passed":true,"seconds":10,"tests":{"ran":124,"skipped":3},"waits":[]}"#
+    ),
+    "\(line)")
+  #expect(
+    line.contains(#"{"name":"server/build","passed":true,"seconds":10,"waits":[]}"#), "\(line)")
+  #expect(RunTimes.read(line).runs == [counted])
+}
+
+/// Each run's line says how many tests its steps ran, the skipped among them, where any step counted them; a run whose steps
+/// counted none, as every run a OneGate before the counts kept, says no count.
+@Test func aRunSaysHowManyTestsItsStepsRanAndOneWhoseStepsCountedNoneSaysNoCount() {
+  let lines = timesSaid(
+    of: [
+      runCounting(
+        60, at: 1, ("server/unit", RunTimes.Tests(ran: 124, skipped: 3)),
+        ("app/ui", RunTimes.Tests(ran: 313, skipped: 0)), ("server/build", nil)),
+      runCounting(61, at: 2, ("server/unit", nil), ("app/ui", nil)),
+      runCounting(62, at: 3, ("server/unit", RunTimes.Tests(ran: 124, skipped: 0))),
+    ], on: "a kind")
+  #expect(
+    lines[1].hasSuffix("passed after 60 s, Linux, Swift 1, 437 tests (3 skipped)"), "\(lines)")
+  #expect(lines[2].hasSuffix("passed after 61 s, Linux, Swift 1"), "\(lines)")
+  #expect(lines[3].hasSuffix("passed after 62 s, Linux, Swift 1, 124 tests"), "\(lines)")
+}
+
+/// The newest run's step says how many tests it ran and how many the newest one before it that passed ran, where each counted
+/// them; where it counted none, or the ones before kept no count, nothing is said of tests. The count before is that of the
+/// newest run before, not a middle, as a count that changes is what is looked for.
+@Test func aStepSaysHowManyTestsItRanAndHowManyTheOneBeforeItRan() {
+  let unit = "server/unit"
+  let said = timesSaid(
+    of: [
+      runCounting(10, at: 1, (unit, RunTimes.Tests(ran: 100, skipped: 1))),
+      runCounting(10, at: 2, (unit, RunTimes.Tests(ran: 150, skipped: 2))),
+      runCounting(10, at: 3, (unit, RunTimes.Tests(ran: 124, skipped: 3))),
+    ], on: "a kind")
+  #expect(
+    said.contains("    10 s, 10 s before: server/unit (124 tests, 3 skipped; 150 before)"),
+    "\(said)")
+  let noSkipped = timesSaid(
+    of: [
+      runCounting(10, at: 1, (unit, RunTimes.Tests(ran: 100, skipped: 1))),
+      runCounting(10, at: 2, (unit, RunTimes.Tests(ran: 124, skipped: 0))),
+    ], on: "a kind")
+  #expect(
+    noSkipped.contains("    10 s, 10 s before: server/unit (124 tests; 100 before)"), "\(noSkipped)"
+  )
+  // the ones before kept no count, as a OneGate before these, or failed
+  for (second, line) in [
+    (runCounting(10, at: 1, (unit, nil)), "    10 s, 10 s before: server/unit (124 tests)"),
+    (
+      runCounting(10, at: 1, passed: false, (unit, RunTimes.Tests(ran: 12, skipped: 0))),
+      "    10 s, none before: server/unit (124 tests)"
+    ),
+  ] {
+    let said = timesSaid(
+      of: [second, runCounting(10, at: 2, (unit, RunTimes.Tests(ran: 124, skipped: 0)))],
+      on: "a kind")
+    #expect(said.contains(line), "\(said)")
+  }
+  // a step that counted none says no count, whatever the ones before counted; its seconds are compared still
+  let countedNone = timesSaid(
+    of: [
+      runCounting(10, at: 1, (unit, RunTimes.Tests(ran: 100, skipped: 0))),
+      runCounting(10, at: 2, passed: false, (unit, nil)),
+    ], on: "a kind"
+  ).filter { $0.hasPrefix("    ") }
+  #expect(countedNone == ["    10 s, 10 s before: server/unit, which failed"], "\(countedNone)")
+}
+
+/// What a step's runner counted is kept with the step's time, as its suites are; a step that counted none keeps none, and one
+/// that counted them and failed after keeps them.
+@Test func theTestsAStepRanAreKeptWithItsTime() throws {
+  try inRepository(["a": "1"]) { folder in
+    let part = Part("server") { (steps) throws(PartStopped) in
+      try steps.step("unit") { TimeOfAStep.current?.ran(tests: 124, skipped: 3) }
+      try steps.step("build") {}
+      try steps.step("broken") {
+        TimeOfAStep.current?.ran(tests: 12, skipped: 0)
+        throw Refused("no")
+      }
+    }
+    let timer = RunTimer()
+    let status = RunTimer.$current.withValue(timer) {
+      runGate([part], repository: folder, run: .all, say: { _ in })
+    }
+    #expect(status == 1)
+    let times = try #require(timer.times(commit: nil, on: "Linux, Swift 1", passed: false))
+    #expect(
+      times.steps.map(\.tests) == [
+        RunTimes.Tests(ran: 124, skipped: 3), nil, RunTimes.Tests(ran: 12, skipped: 0),
+      ],
+      "\(times.steps)")
+    #expect(try RunTimes.read(times.line()).runs.map(\.steps) == [times.steps])
+    let said = timesSaid(of: [times], on: "a kind")
+    #expect(said.contains { $0.hasSuffix(", Linux, Swift 1, 136 tests (3 skipped)") }, "\(said)")
+    #expect(said.contains { $0.hasSuffix(": server/unit (124 tests, 3 skipped)") }, "\(said)")
+    #expect(said.contains { $0.hasSuffix(": server/broken (12 tests), which failed") }, "\(said)")
+    #expect(said.contains { $0.hasSuffix(": server/build") }, "\(said)")
+  }
+}
+
+/// Runs the gate `folder`'s one-gate.json describes, every step, with its times kept; nil where no step ran.
+private func timesOfTheGate(in folder: String) throws -> (
+  status: Int32, said: [String], times: RunTimes?
+) {
+  let made = try description(
+    reading: Data(contentsOf: URL(fileURLWithPath: "\(folder)/\(descriptionFile)")),
+    files: try Repository(holding: folder).files())
+  var said: [String] = []
+  let timer = RunTimer()
+  let status = RunTimer.$current.withValue(timer) {
+    runGate(made.gateParts(), repository: folder, run: .all) { said.append("\($0)") }
+  }
+  return (status, said, timer.times(commit: nil, on: "Linux, Swift 1", passed: status == 0))
+}
+
+/// The tests of the steps, as `steps` names them and their counts, in the order they ran.
+private func testsOfSteps(_ times: RunTimes?, named names: [String]) -> [RunTimes.Tests?] {
+  names.map { name in times?.steps.first { $0.name == name }?.tests }
+}
+
+/// Each runner of tests counts what it ran where it says so, the skipped among them, and the count is kept with the step's time.
+@Test func aSwiftTestsCountIsKeptWithItsStepsTime() throws {
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(
+      name: "Kite", targets: [.testTarget(name: "KiteTests"), .testTarget(name: "OtherTests")])
+    """,
+    "Tests/KiteTests/KiteTests.swift":
+      "import Testing\n\n@Test func flies() {}\n@Test(.disabled(\"later\")) func waits() {}\n",
+    "Tests/OtherTests/OtherTests.swift": "import Testing\n\n@Test func other() {}\n",
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "mend the errors"}],
+      "steps": [{"step": "unit", "stops-when-silent": 60, "swift-test": {"package": ".", "targets": ["KiteTests"]}, "reads": ["Package.swift", "Tests"]},
+        {"step": "none-skipped", "stops-when-silent": 60, "swift-test": {"package": ".", "targets": ["OtherTests"]}, "reads": ["Package.swift", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    let (status, said, times) = try timesOfTheGate(in: folder)
+    #expect(status == 0, "\(said)")
+    #expect(
+      said.contains {
+        $0.contains(
+          "unit: 2 tests ran, as swift test list lists them, 1 of them skipped: KiteTests.waits() (the reason given: later)"
+        )
+      }, "\(said)")
+    #expect(
+      said.contains { $0.contains("none-skipped: 1 tests ran, as swift test list lists them") },
+      "\(said)")
+    // the list of the tests is a check, which counts none
+    #expect(
+      testsOfSteps(times, named: ["p/test-list", "p/unit", "p/none-skipped"])
+        == [nil, RunTimes.Tests(ran: 2, skipped: 1), RunTimes.Tests(ran: 1, skipped: 0)], "\(said)")
+  }
+}
+
+@Test func aNodesTestsCountIsKeptWithItsStepsTime() throws {
+  try inRepository([
+    "web/a.test.ts":
+      "import { test } from 'node:test';\ntest('one', () => {});\ntest('away', { skip: 'no server' }, () => {});\n",
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "steps": [{"step": "web", "node-test": {"among": ["web"]}, "reads": ["web"]}]}]}
+    """,
+  ]) { folder in
+    let (status, said, times) = try timesOfTheGate(in: folder)
+    #expect(status == 0, "\(said)")
+    #expect(
+      said.contains { $0.contains("web: 2 tests of 1 files ran, 1 of them skipped") }, "\(said)")
+    #expect(
+      testsOfSteps(times, named: ["p/web"]) == [RunTimes.Tests(ran: 2, skipped: 1)], "\(said)")
+  }
+}
+
+#if os(Linux)  // as the acceptance test of it: Gradle is on the Linux machines alone
+  /// A step that passed counts none skipped, as a report that holds one is refused; one refused before it counted keeps none.
+  @Test func aGradleTestsCountIsKeptWithItsStepsTime() throws {
+    let gradlew = """
+      #!/bin/sh
+      mkdir -p app/build/test-results/test
+      cp report app/build/test-results/test/TEST-a.xml
+
+      """
+    func report(_ tests: Int, skipped: Int) -> String {
+      "<testsuite name=\"A\" tests=\"\(tests)\" skipped=\"\(skipped)\" failures=\"0\" errors=\"0\"></testsuite>\n"
+    }
+    try inRepository([
+      "sdk/gradlew": gradlew, "sdk/report": report(2, skipped: 0), ".gitignore": "build/\n",
+      "sdk/app/src/test/ATest.kt": "@Test fun a() {}\n",
+      "sdk/app/src/test/BTest.java": "class BTest {\n  @Test\n  public void b() {}\n}\n",
+      "one-gate.json": """
+      {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+        "steps": [{"step": "unit", "gradle-test": {"project": "sdk", "task": ":app:test", "sources": ["sdk/app/src/test"]}, "reads": ["sdk"]}]}]}
+      """,
+    ]) { folder in
+      try makeExecutable("\(folder)/sdk/gradlew")
+      let (status, said, times) = try timesOfTheGate(in: folder)
+      #expect(status == 0, "\(said)")
+      #expect(
+        said.contains { $0.contains("unit: 2 tests ran, as sdk/app/src/test declare") }, "\(said)")
+      #expect(
+        testsOfSteps(times, named: ["p/unit"]) == [RunTimes.Tests(ran: 2, skipped: 0)], "\(said)")
+      try write(["sdk/report": report(2, skipped: 1)], in: folder)
+      let (failed, saidOfFailure, timesOfFailure) = try timesOfTheGate(in: folder)
+      #expect(failed == 1, "\(saidOfFailure)")
+      #expect(saidOfFailure.contains { $0.contains("1 skipped") }, "\(saidOfFailure)")
+      #expect(testsOfSteps(timesOfFailure, named: ["p/unit"]) == [nil], "\(saidOfFailure)")
+    }
+  }
+#endif
+
 @Test func aStepCheckedWithSwiftTestsPassedKeepsItsTestsTimes() throws {
   try inRepository(["a": "1"]) { folder in
     let repository = try Repository(holding: folder)

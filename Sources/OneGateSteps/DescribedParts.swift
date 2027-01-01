@@ -471,6 +471,7 @@ private final class DescribedRun {
         "\(entry.name) passed no test, \(skipped.count) were skipped: \(namedWithReasons(skipped, noReason: noReasonGiven)): mend what they were "
           + "skipped for")
     }
+    TimeOfAStep.current?.ran(tests: chosen.count, skipped: skipped.count)
     steps.say(
       "\(entry.name): \(chosen.count) tests ran, as swift test list lists them\(source)\(saidSkipped(skipped, noReason: noReasonGiven))\(atOnce)"
     )
@@ -505,6 +506,8 @@ private final class DescribedRun {
       }
       try refuseKotlinTestsOtherThan(declared, end: end, output: output, reports: reports)
     }
+    // none skipped, as a report that holds one is refused above
+    TimeOfAStep.current?.ran(tests: declared, skipped: 0)
     steps.say(
       "\(running.entry.name): \(declared) tests ran, as \(tests.sources.joined(separator: " ")) declare"
     )
@@ -540,6 +543,7 @@ private final class DescribedRun {
         failure(output, why: why(output, marks: failureMarks + ["not ok "]), said: refusal),
         end: end == .exited(0) ? nil : end)
     }
+    TimeOfAStep.current?.ran(tests: ran.tests, skipped: ran.skipped.count)
     steps.say(
       "\(running.entry.name): \(ran.tests) tests of \(files.count) files ran\(saidSkipped(ran.skipped, noReason: noReasonGiven))"
     )
@@ -808,6 +812,7 @@ private final class DescribedRun {
     let off = Set(listed.off.filter(tests.holds)).union(
       tests.heldByNone(listed.off, others: others)
     ).sorted()
+    TimeOfAStep.current?.ran(tests: ran.ends.count, skipped: ran.skipped.count)
     steps.say(
       "\(name): \(ran.ends.count) tests ran, as xcodebuild lists them"
         + saidSkipped(ran.skipped, noReason: XcodeTestsRan.noReason)

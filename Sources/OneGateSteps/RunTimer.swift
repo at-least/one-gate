@@ -13,16 +13,20 @@ package struct RunTimes: Codable, Equatable {
     package let waits: [Wait]?
     /// Nil for a step whose record tells of no suite.
     package let suites: SlowestSuites?
+    /// Nil for a step that is no test's, for one that failed before its runner counted them, and in the times that a OneGate
+    /// before these kept.
+    package let tests: Tests?
 
     package init(
       name: String, seconds: Int64, passed: Bool, waits: [Wait] = [],
-      suites: SlowestSuites = SlowestSuites()
+      suites: SlowestSuites = SlowestSuites(), tests: Tests? = nil
     ) {
       self.name = name
       self.seconds = seconds
       self.passed = passed
       self.waits = waits
       self.suites = suites.slowest.isEmpty ? nil : suites
+      self.tests = tests
     }
 
     /// Whether `seconds` hold what it waited for its turn too, if it did, as a OneGate kept them that told no wait apart.
@@ -36,6 +40,12 @@ package struct RunTimes: Codable, Equatable {
   package struct Test: Codable, Equatable, Sendable {
     package let name: String
     package let seconds: Double
+  }
+  /// How many tests a step ran, as its runner counted them once they ended: the skipped are among the ran, as each
+  /// runner's own line says.
+  package struct Tests: Codable, Equatable, Sendable {
+    package let ran: Int
+    package let skipped: Int
   }
 
   package let began: Date
@@ -100,7 +110,8 @@ package final class RunTimer: Sendable {
   func step(_ name: String, took time: TimeOfAStep, passed: Bool) {
     add(
       RunTimes.Step(
-        name: name, seconds: time.worked, passed: passed, waits: time.waits, suites: time.suites))
+        name: name, seconds: time.worked, passed: passed, waits: time.waits, suites: time.suites,
+        tests: time.tests))
   }
 
   private func add(_ step: RunTimes.Step) { taken.withLock { $0.steps.append(step) } }

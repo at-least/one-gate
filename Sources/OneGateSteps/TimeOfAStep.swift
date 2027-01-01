@@ -11,6 +11,7 @@ final class TimeOfAStep: Sendable {
     /// In the order they began.
     var waits: [(what: String, time: Duration)] = []
     var suites = SlowestSuites()
+    var tests: RunTimes.Tests?
     var ended: ContinuousClock.Instant?
   }
 
@@ -42,6 +43,11 @@ final class TimeOfAStep: Sendable {
 
   func ran(_ suites: SlowestSuites) { taken.withLock { $0.suites = suites } }
 
+  /// How many tests it ran, as its runner counted them once they ended; told where the runner says its count too.
+  func ran(tests: Int, skipped: Int) {
+    taken.withLock { $0.tests = RunTimes.Tests(ran: tests, skipped: skipped) }
+  }
+
   /// Whole seconds, those that took none left out.
   var waits: [RunTimes.Wait] {
     taken.withLock { $0.waits }.compactMap { what, time in
@@ -51,6 +57,9 @@ final class TimeOfAStep: Sendable {
   }
 
   var suites: SlowestSuites { taken.withLock { $0.suites } }
+
+  /// Nil where its runner counted none, as it failed before they ended.
+  var tests: RunTimes.Tests? { taken.withLock { $0.tests } }
 
   /// The seconds of its work so far.
   var worked: Int64 { workedSoFar.components.seconds }
