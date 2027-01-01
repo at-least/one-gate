@@ -405,4 +405,75 @@ import Testing
       #expect(!second.text.contains("the next due for standby at"), "\(second.text)")
     }
   }
+
+  extension ReviewedRepository {
+    /// The machine's file with the reviews of `name` given to the home's program `give`, which does what `script` says, and its
+    /// entry first of "reviewers".
+    fileprivate func givenFirst(_ name: String, to script: String = "exit 9") throws {
+      try give(name, to: script)
+      try change { machine in
+        var reviewers = try #require(machine["reviewers"] as? [[String: Any]])
+        let at = try #require(reviewers.firstIndex { $0["name"] as? String == name })
+        reviewers.insert(reviewers.remove(at: at), at: 0)
+        machine["reviewers"] = reviewers
+      }
+    }
+  }
+
+  /// A review that the named reviewer may not make is refused with the command that has another make it, and that names one that
+  /// reviews here before one whose reviews are given to a command, which review one would give on for ever where it is started.
+  @Test func aRefusalNamesAReviewerThatReviewsHereBeforeOneGivenToACommand() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      try reviewed.have([("standby", standingBy), ("fake", itsWriters), ("other", [:])])
+      try reviewed.givenFirst("standby")
+      let plan = try reviewed.wrote("plans/a.md", byAgy)
+      let (end, text) = try reviewed.asked(["one", "--reviewer", "fake", "plan", plan])
+      #expect(end == .exited(1), "\(text)")
+      #expect(
+        text.contains(
+          "have it reviewed by other, which may: one-gate review one --reviewer other plan \(plan)"),
+        "\(text)")
+      #expect(!text.contains("have it reviewed by standby"), "\(text)")
+      let made = try reviewed.asked(["one", "--reviewer", "other", "plan", plan])
+      #expect(made.end == .exited(0), "\(made.text)")
+      #expect(try reviewed.lines(of: "order") == ["other"], "\(made.text)")
+    }
+  }
+
+  /// Where the only entry that may have it gives its reviews to a command, the refusal names that one and the machine where its
+  /// command is to run, as review one on this machine gives such a review on for ever: the command by hand has it made here all the
+  /// same, as it gives it to that program.
+  @Test func aRefusalNamesTheMachineOfAReviewerThatIsOnlyGivenToACommand() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      try reviewed.haveOneThatStandsBy()
+      let plan = try reviewed.wrote("plans/a.md", byAgy)
+      try reviewed.givenFirst(
+        "standby",
+        to: """
+          git --git-dir "\(reviewed.folder)/kite.git" -c user.name=other -c user.email=other@example.com notes \
+            --ref refs/notes/commit-review/standby append --message "standby a-model plan \(plan)^..\(plan) 0" \(plan)
+          echo 'Points raised: 0'; exit 0
+          """)
+      let (end, text) = try reviewed.asked(["one", "--reviewer", "fake", "plan", plan])
+      #expect(end == .exited(1), "\(text)")
+      #expect(
+        text.contains(
+          "have it reviewed by standby, which may, on a machine whose file has standby review there: one-gate review one "
+            + "--reviewer standby plan \(plan)"), "\(text)")
+      #expect(!text.contains("nor may another entry"), "\(text)")
+      // which this machine is not
+      let here = try reviewed.asked(["one", "--reviewer", "standby", "plan", plan])
+      #expect(here.end == .exited(77), "\(here.text)")
+      #expect(here.text.contains("gives the reviews of standby to a command"), "\(here.text)")
+      let given = try reviewed.review("plan", plan, "--reviewer", "standby")
+      #expect(given.end == .exited(0), "\(given.text)")
+      #expect(
+        try reviewed.lines(of: "given") == [
+          "kite one-gate review one --reviewer standby plan \(plan)"
+        ], "\(given.text)")
+      #expect(
+        try reviewed.noted(on: plan, by: "standby") == ["standby a-model plan \(plan)^..\(plan) 0"],
+        "\(given.text)")
+    }
+  }
 #endif

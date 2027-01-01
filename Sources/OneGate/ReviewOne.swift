@@ -345,7 +345,8 @@ extension NamedReview {
 extension NamedReview {
   /// Refuses a review that the machine's file does not let `reviewer` make, by the writers of its commits, which are the same
   /// whatever became of the branch since. A part is of files and of no writer. Of commits that origin does not have any more
-  /// it says nothing, as the review is to be made no longer.
+  /// it says nothing, as the review is to be made no longer. The command it gives for another names a machine where that one
+  /// reviews where its reviews are given to a command, as this command would give the review on for ever here.
   private func refuseWhatIsNotItsToReview(
     by reviewer: Reviewer, among all: [Reviewer], in clone: String, say: (Line) -> Void
   ) throws {
@@ -369,7 +370,8 @@ extension NamedReview {
       instead: {
         NamedReview(reviewer: $0, kind: kind).command
           + (isOfABranch ? " < <the task>" : "")
-      })
+      },
+      whereGivenTo: { "on a machine whose file has \($0) review there" })
   }
 
   private var isOfABranch: Bool { if case .branch = kind { true } else { false } }

@@ -170,17 +170,28 @@ func withoutThoseThatStandBy(_ reviewers: [Reviewer]) -> [Reviewer] {
 struct NotItsToReview: Error, CustomStringConvertible {
   let description: String
 
-  /// Of `what` by `reviewer`. `instead` is the command that has it made by another, for the name of that one.
+  /// Of `what` by `reviewer`. `instead` is the command that has it made by another, for the name of that one. Of those that
+  /// may, one that reviews here is named before one whose reviews are given to a command, and where there is none but such a
+  /// one and `whereGivenTo` is given, that says, for its name, where its command is to run, which stands before the command:
+  /// `one-gate review one` gives such a review on for ever where it is started (`reviewOne`), so that is a machine where the
+  /// other reviews.
   init(
     _ what: String, by reviewer: Reviewer, _ why: WhyNotItsToReview, _ commits: [AttributedCommit],
-    among all: [Reviewer], instead: (_ another: String) -> String
+    among all: [Reviewer], instead: (_ another: String) -> String,
+    whereGivenTo: ((_ another: String) -> String)? = nil
   ) {
     let refused = "\(reviewer.name) does not review \(what), as \(why.said)"
-    if let another = all.first(where: { $0.whyNotIts(commits) == nil }) {
+    let may = all.filter { $0.whyNotIts(commits) == nil }
+    guard let another = may.first(where: { $0.agent != nil }) ?? may.first else {
+      description = "\(refused), nor may another entry: \(mendOfWhatNobodyMayReview)"
+      return
+    }
+    if another.agent == nil, let whereGivenTo {
+      description =
+        "\(refused): have it reviewed by \(another.name), which may, \(whereGivenTo(another.name)): \(instead(another.name))"
+    } else {
       description =
         "\(refused): have it reviewed by \(another.name), which may: \(instead(another.name))"
-    } else {
-      description = "\(refused), nor may another entry: \(mendOfWhatNobodyMayReview)"
     }
   }
 
