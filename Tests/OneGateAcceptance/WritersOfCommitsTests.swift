@@ -630,11 +630,13 @@ import Testing
     }
   }
 
-  /// one-gate review range with no --reviewer notes the start by the first that does not stand by, cuts the range by the writers
-  /// of its commits, and refuses where no entry may review what waits first, with why each may not.
+  /// one-gate review range with no --reviewer notes the start by the first that does not stand by, though one that stands by comes
+  /// first in the file, cuts the range by the writers of its commits, and refuses where no entry may review what waits first, with
+  /// why each may not.
   @Test func aRangeByHandWithNoReviewerNamedIsCutByTheWritersAndRefusedWhereNoneMay() throws {
     try withAReviewedRepository { reviewed in
-      try reviewed.haveOneThatStandsBy()
+      // standby first, so that the start is noted by the first that does not stand by and not by the first of the file
+      try reviewed.have([("standby", standingBy), ("fake", itsWriters)])
       let checkout = reviewed.checkout
       let start = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
       let begun = try reviewed.asked(["range"])
