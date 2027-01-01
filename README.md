@@ -1169,6 +1169,21 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     builds stands too: the systems are `appleSystems` in Sources/OneGate/SwiftRules.swift and the conditions it reads
     are `value(of:on:)`'s there, and any other condition counts as built. The Mac builds iOS's as well as its own, so
     the `#else` of an `#if os(macOS)` is refused.
+  - `failure-says-why`, which is coming, as `one-owner` is: `Issue.record("…")` and `XCTFail("…")`, `Testing.` or
+    `XCTest.` before them or not, in any Swift file, as the call itself names the framework, whose message is a string
+    literal whose own words are whitespace alone: `Issue.record("\(value)")`, `XCTFail("\(error)")`,
+    `Issue.record("\(a)\n\t\(b)")`, and a multiline or a raw literal too (`"""\n\(value)\n"""`, `#"\#(value)"#`).
+    What is printed says neither what was called nor what was wanted, and whoever reads the run has to find the line to
+    know either. The words are read as Swift reads them, an escaped `\n` or `\t` and the indentation of a multiline
+    literal included, by the parser's `appendUnescapedLiteralValue`, so a call over several lines and an interpolation
+    that holds brackets, quotes or another interpolation are read as they stand (`failuresThatPrintAValueAlone` in
+    Sources/OneGate/FailureSaysWhy.swift). A literal of whitespace alone with no interpolation (`Issue.record("")`) is
+    refused too, as it says as little; no other rule reads an empty `Issue.record`. Passed over: a message that is no
+    literal (`Issue.record(message)`, `Issue.record(try words())`) or is joined to another (`"a: " + "\(value)"`), as
+    its words are not known here; a call whose first argument is labelled (`Issue.record(sourceLocation: …)`) or has
+    none; and what stands inside an interpolation, which is not read, so `Issue.record("\("decode failed")")` is
+    refused all the same: its words are written outside. The finding writes the mend, with the callee as the file spells
+    it: `Issue.record("<call> gave \(value), wanted <result>")`.
 - Kotlin (`.kt`, `.kts`) that ktfmt in the Kotlin coding conventions' style would change, on Linux, where Java and
   Android's builds run; on macOS no Kotlin's layout is checked. A suppression written in a file, `@Suppress`,
   `@SuppressWarnings` or `@kotlin.Suppress` of any use-site target, its names on one line or more, is refused on every
