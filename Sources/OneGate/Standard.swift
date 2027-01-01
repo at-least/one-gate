@@ -1008,7 +1008,7 @@ func swiftTargetsOffTheStandard(
   let shared = targetsOfLibraries(described["products"] as? [[String: Any]] ?? [], targets: targets)
   off += try systemsOffTheStandard(
     described["platforms"] as? [[String: Any]] ?? [], targets: targets, package: package,
-    isForLinuxAlone: systems == [.linux] && shared.isEmpty)
+    gateRunsOnLinuxAlone: systems == [.linux])
   return try off
     + targets.compactMap { target -> String? in
       let name = target["name"] as? String ?? "?"
@@ -1075,12 +1075,15 @@ private func targetsOfLibraries(_ products: [[String: Any]], targets: [[String: 
 let lowestSystems: KeyValuePairs = ["macOS": 15, "iOS": 18]
 
 /// Why a package's `platforms` are off the standard. One not written is the oldest system the toolchain knows, so macOS,
-/// which every package is built on, is always written, but of a program whose gate runs on Linux alone, which may not
-/// build there; and iOS where a target's Swift is written for it.
+/// which every package is built on, is always written, but where the gate runs on Linux alone, which never builds it there:
+/// nothing holds what `platforms` then says of macOS, so one older than the lowest is no fault either; and iOS where a
+/// target's Swift is written for it.
 private func systemsOffTheStandard(
-  _ platforms: [[String: Any]], targets: [[String: Any]], package: String, isForLinuxAlone: Bool
+  _ platforms: [[String: Any]], targets: [[String: Any]], package: String,
+  gateRunsOnLinuxAlone: Bool
 ) throws -> [String] {
   try lowestSystems.compactMap { system, lowest in
+    if system == "macOS", gateRunsOnLinuxAlone { return nil }
     let written = platforms.first {
       ($0["platformName"] as? String)?.lowercased() == system.lowercased()
     }
@@ -1090,9 +1093,7 @@ private func systemsOffTheStandard(
         : "the package is for \(system) \(version): write .\(system)(.v\(lowest)) or newer in its place in platforms"
     }
     let fix = "add .\(system)(.v\(lowest)) or newer to its platforms: [ … ]"
-    if system == "macOS" {
-      return isForLinuxAlone ? nil : "the package names no macOS it is for: \(fix)"
-    }
+    if system == "macOS" { return "the package names no macOS it is for: \(fix)" }
     guard let file = try firstFileForIOS(targets, package: package) else { return nil }
     return "the package names no iOS it is for, and \(file) is written for it: \(fix)"
   }
