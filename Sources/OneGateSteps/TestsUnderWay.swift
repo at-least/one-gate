@@ -20,9 +20,9 @@ struct TestsUnderWay: Equatable {
 
   /// The tests begun and not ended, by the ID the stream writes for them.
   private(set) var tests: [String: Test] = [:]
-  /// The records that tell of a test and were not read, as they are not of the event's form or, too long to be held, are of a
-  /// kind whose whole is needed; the step is ended from the first of them. From it is not known whether a test ended, so the
-  /// step is ended rather than held to the silence of its tests.
+  /// The records that may tell of a test and were not read: torn, not of the event's form, or too long to be held and of a kind
+  /// whose whole is needed; the step is ended from the first of them. From it is not known whether a test ended, so the step is
+  /// ended rather than held to the silence of its tests.
   private(set) var notRead = 0
   /// When a test or a case of one last began or ended, by the clock of the bounds: nil before the first did, and from a run's
   /// end until a test of the next product begins.
@@ -32,15 +32,25 @@ struct TestsUnderWay: Equatable {
 
   /// Reads the records of a look, a line of JSON each, in the order of the instants they carry: those of several streams come
   /// by their files, which is no order in time, and a run's end is to end the counting where it came, before or after the next
-  /// product's first test. A record of a kind nothing is taken from is passed over unread where it is whole; one that is not,
-  /// as a process ended within it and another's follows on the same line, or one cut within its kind, may tell of a test, and
-  /// is counted where it cannot be read. Of a case nothing is taken but that it began or ended, so its record is not decoded,
-  /// and one too long to be held, which `EventStreamFollowed` gives out as its beginning, is taken as a whole one is: a case's
-  /// arguments stand in the message of its start and are of any length. Of the other kinds the whole is needed, the test's ID
-  /// or the instant, so one too long to be held is counted with the torn ones.
+  /// product's first test. A record of a kind nothing is taken from is passed over unread where it is whole. One that begins as a
+  /// record does and is not whole is torn, as a process ended within it and another's follows on the same line, or it is cut within
+  /// it, before its payload's kind too: whatever kinds the line holds may be another's, so it is counted and never passed over nor
+  /// taken as a case's beginning. Of a case nothing is taken but that it began or ended, so its record is not decoded, and one too
+  /// long to be held, which `EventStreamFollowed` gives out as its beginning, that many bytes, is taken as a whole one is, as its
+  /// kind stands in the beginning: a case's arguments stand in the message of its start and are of any length. Of the other kinds
+  /// the whole is needed, the test's ID or the instant, so one too long to be held is counted with the torn ones.
   mutating func read(_ records: [Data]) {
     var events: [(at: Double, event: EventRecord.Payload)] = []
     for record in records {
+      // the beginning of one too long to be held, as many bytes as the bound, which `EventStreamFollowed` gives out
+      let isTheBeginningOfOneTooLong = record.count == EventStreamOfARun.mostBytesOfARecord
+      let isTorn =
+        !isTheBeginningOfOneTooLong && !EventStreamOfARun.isOneWholeRecord(record)
+        && record.starts(with: EventStreamOfARun.beginningOfARecord)
+      if isTorn {
+        notRead += 1
+        continue
+      }
       let kinds = EventStreamOfARun.kindsNamed(in: record)
       // the empty kind is one cut within its kind, or longer than every kind that is known: none of those that are passed over
       guard !kinds.isEmpty, !kinds.isDisjoint(with: Self.kindsRead) || kinds.contains("") else {
@@ -302,13 +312,14 @@ func saidOfSilentTests(_ silent: TestsSilent) -> String {
   }
 }
 
-/// Why a step is ended where a record of the stream that tells of a test could not be read as the run went on: one torn, or too
-/// long to be held and of a kind whose whole is needed, as a test's end is for its ID. A record of a case's start, which holds
-/// the case's arguments, is read as far as its kind, so a long argument ends no step.
+/// Why a step is ended where a record of the stream that may tell of a test could not be read as the run went on: one torn, as a
+/// process ended within it and another's follows on the same line or it is cut within it, not of the event's form, or too long to be
+/// held and of a kind whose whole is needed, as a test's end is for its ID. A record of a case's start, which holds the case's
+/// arguments, is read as far as its kind, so a long argument ends no step.
 func saidOfARecordOfTheStreamNotRead(_ count: Int) -> String {
-  "\(count) records of Swift Testing's event stream that tell of a test were not read as the run went on: longer than "
-    + "\(EventStreamOfARun.mostBytesOfARecord) bytes, or not of the event's form. From then whether a test ended is not known, "
-    + "so the step was ended rather than held to the silence of its tests: where a test's name is that long, shorten it; "
-    + "where the records are of another form, Swift Testing's stream of version "
+  "\(count) records of Swift Testing's event stream that may tell of a test were not read as the run went on: torn, as the "
+    + "process of the tests ended within it, longer than \(EventStreamOfARun.mostBytesOfARecord) bytes, or not of the event's "
+    + "form. From then whether a test ended is not known, so the step was ended rather than held to the silence of its tests: "
+    + "where a test's name is that long, shorten it; where the records are of another form, Swift Testing's stream of version "
     + "\(versionOfTheEventStream) is not what it was: tell OneGate's session"
 }

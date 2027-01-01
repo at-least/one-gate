@@ -76,13 +76,23 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "26013651d9dbee520990bd2e7402e5b0f67168b445ae8e45fecd7c5eb30e7078"
+package let hashOfWhatRunsAStep = "a13ca32e7e2dc795c8a849f3de80b7558c19eeaaf26195111618a8385c3722d3"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "26013651: "
+  "a13ca32e: "
+  + "TestsUnderWay.read counts a record that begins as one does and is neither whole nor the beginning of one too long to be "
+  + "held as torn, so as not read, whatever kinds it holds, where by their kinds alone it passed over one that a process ended "
+  + "within before its payload's kind, with another's whole record after it on the same line, took one of a case's start cut "
+  + "within it, with the beginning of another's after it, as the case's beginning, and passed over one cut before its payload's "
+  + "kind as a line of no record; whether a record is whole is asked of EventStreamOfARun.isOneWholeRecord, which "
+  + "LineOfTheStream keeps for the reader after the run, and what is said of such an end names a torn record. Such a record is "
+  + "the last a process wrote, and without its newline it is not given out to the read while the run goes on, as 2d4e3e27 "
+  + "below says, and every record Swift Testing writes of the version asked for is whole, so no step that passed before could "
+  + "fail now nor runs otherwise; and since the hash before that, "
+  + "26013651: "
   + "detekt's configuration gives ElseCaseInsteadOfExhaustiveWhen ignoredSubjectTypes: "
   + "['kotlinx.serialization.descriptors.SerialKind'], a sealed class, which kotlinx.serialization ships, so that a `when` "
   + "over it with an `else` case is no longer refused: code generated or shipped as source is compiled against whichever "
