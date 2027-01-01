@@ -449,7 +449,7 @@ func gitHubsRunIsOfTheOneGateThatIsReleased(workflow: String, refusal: String?) 
 
 /// Its clones made before the rename have the address owner/app.
 private let renamedFromApp = PrivateRepository(
-  "owner/heron", description: "(formerly app)", nameMayBeSaid: false)
+  "owner/heron", description: "(formerly app)")
 
 /// A private repository's full gate runs on the machines alone: its workflow is refused, by what GitHub lists, and
 /// where GitHub lists nothing the check says so and passes.
@@ -590,7 +590,7 @@ func aWorkflowThatMayNotBeLookedForIsNotTakenForNone() throws {
   }
 }
 
-/// The gate asks GitHub once in a run, for the workflow and for the private repositories' names alike.
+/// The gate asks GitHub once in a run, for the workflow alone: the look for keys behind it asks for no repository.
 @Test func aRunAsksGitHubOnceForThePrivateRepositories() throws {
   try inRepository(["src": "1\n"]) { folder in
     try setOriginOnGitHub("git@github.com:owner/app.git", in: folder)
@@ -613,8 +613,10 @@ func aWorkflowThatMayNotBeLookedForIsNotTakenForNone() throws {
     try write([".github/workflows/gate.yml": gateWorkflowToWrite], in: folder)
     let standing = end(["owner/other"])
     #expect(!standing.said.contains("write .github/workflows/gate.yml, as"), "\(standing.said)")
-    // the look for names asked too, and stopped only after it
-    #expect(standing.said.contains("name was looked for, as origin"), "\(standing.said)")
+    // the look for keys was come to
+    #expect(
+      standing.said.contains("no secret in plaintext was looked for, as origin"), "\(standing.said)"
+    )
     #expect(standing.asked == 1)
   }
 }

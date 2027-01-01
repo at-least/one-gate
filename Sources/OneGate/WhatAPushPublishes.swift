@@ -1,28 +1,23 @@
 import Foundation
 
-/// What one commit publishes, or what is not committed yet, that is a key or a private name.
+/// What one commit publishes, or what is not committed yet, that is a key.
 struct FoundToBePublished {
   /// The commit's id and its short one, nil for what is not committed.
   let commit: (id: String, short: String)?
   /// Each key, by the words of `KindOfKey`.
   fileprivate(set) var keys = PlacesOfFinds()
-  fileprivate(set) var names = PlacesOfFinds()
   /// The files that git takes for binary as they are published, whose lines are not read, by their paths.
   fileprivate(set) var binary: Set<String> = []
   /// Whether it has more of them, which stood behind `mostBinaryFilesKept`.
   fileprivate(set) var hasMoreBinary = false
 
-  var holdsNothing: Bool { keys.isEmpty && names.isEmpty }
   /// Each as `<place>: <kind>`, the place with its commit.
   var keysTold: [String] { keys.told(of: commit?.short) }
-  /// Each as `<place>: <name>`.
-  var namesTold: [String] { names.told(of: commit?.short) }
 }
 
-/// How many places are kept of the keys of one commit, or of what is not committed, how many of its names and how many of
-/// its files in plaintext. Nothing bounds how many it holds, so what stands behind the first is counted and its place let
-/// go: what is told of the commit ends with `<n> places more: <what>` for each kind of key, each name and the files, and
-/// it is refused as it is for the first.
+/// How many places are kept of the keys of one commit, or of what is not committed, and how many of its files in plaintext.
+/// Nothing bounds how many it holds, so what stands behind the first is counted and its place let go: what is told of the
+/// commit ends with `<n> places more: <what>` for each kind of key and the files, and it is refused as it is for the first.
 let mostPlacesKept = 20
 
 /// How many files that git takes for binary are told apart in one look, a file that several commits change being one: past
@@ -32,7 +27,7 @@ let mostBinaryFilesKept = 1000
 /// The places of what was found of one kind in a commit, the first `mostPlacesKept` of them and the count of the rest.
 struct PlacesOfFinds {
   private(set) var first: [(place: PlaceOfAFind, what: String)] = []
-  /// By what stands there, one of the names looked for or of the kinds of key, which are few.
+  /// By what stands there, one of the kinds of key, which are few.
   private var more: [String: Int] = [:]
 
   var isEmpty: Bool { first.isEmpty }
@@ -57,8 +52,7 @@ struct PlacesOfFinds {
 
 /// Where in a commit, or in what is not committed, something was found.
 enum PlaceOfAFind {
-  /// The line is nil where a find is told once for the message.
-  case message(line: Int?)
+  case message(line: Int)
   case path(String)
   case line(file: String, Int)
   /// A file as a whole.
@@ -69,7 +63,7 @@ enum PlaceOfAFind {
   /// For a line that names the commit once, before all its places.
   var inItsCommit: String {
     switch self {
-    case .message(let line): "its message" + (line.map { ":\($0)" } ?? "")
+    case .message(let line): "its message:\(line)"
     case .path(let path): "\(path), its path"
     case .line(let file, let line): "\(file):\(line)"
     case .file(let path): path
@@ -79,8 +73,7 @@ enum PlaceOfAFind {
 
   func told(of commit: String?) -> String {
     switch (self, commit) {
-    case (.message(let line), let commit?):
-      "commit \(commit)'s message" + (line.map { ":\($0)" } ?? "")
+    case (.message(let line), let commit?): "commit \(commit)'s message:\(line)"
     case (_, let commit?): "commit \(commit), \(inItsCommit)"
     case (.path(let path), nil): "\(path), not committed, its path"
     case (_, nil): "\(inItsCommit), not committed"
@@ -88,12 +81,12 @@ enum PlaceOfAFind {
   }
 }
 
-/// The look for keys and private names in what a push would publish: of each commit its message, the paths of the files
-/// it adds, then the lines it adds, a merge's to every parent, and the same of what is not committed. All of it is read as
-/// git prints it and nothing of it is kept but the first places of what is found (`mostPlacesKept`), so that memory
-/// follows neither a file's size nor a commit's, nor how much is found in it: held is what may still be of a key (`KeysInAText`) and the word a line stands in (`NamesInALine`), and of
-/// each commit its id and its tree's, and of the .gitattributes files of each tree that has others than the one before it
-/// the paths and ids. The lines added to one file are looked at for keys as one text, as the body of a private key
+/// The look for keys in what a push would publish: of each commit its message, the paths of the files it adds, then the
+/// lines it adds, a merge's to every parent, and the same of what is not committed. All of it is read as git prints it and
+/// nothing of it is kept but the first places of what is found (`mostPlacesKept`), so that memory follows neither a file's
+/// size nor a commit's, nor how much is found in it: held is what may still be of a key (`KeysInAText`), of each commit
+/// its id and its tree's, and of the .gitattributes files of each tree that has others than the one before it the paths
+/// and ids. The lines added to one file are looked at for keys as one text, as the body of a private key
 /// stands on the line after its first, but where so many lines stand between two hunks that no key goes over them
 /// (`mostLinesBeforeABodyInPEM`).
 ///
@@ -104,9 +97,6 @@ enum PlaceOfAFind {
 /// else, whatever commit it prints.
 struct LookAtWhatIsPublished {
   private let repository: String
-  private let names: Set<String>
-  /// Whether a name in a commit's message is told at each of its lines, and once for the message else.
-  private let tellsLinesOfAMessage: Bool
   /// Each commit read, in the order they were given.
   private var commitsRead: [String] = []
   /// Of the commits read, by their id: those in which something was found, or a binary file.
@@ -115,10 +105,7 @@ struct LookAtWhatIsPublished {
   /// How many binary files are kept, of all commits.
   private var binaryKept = 0
 
-  init(repository: String, names: Set<String>, tellsLinesOfAMessage: Bool) {
-    (self.repository, self.names) = (repository, names)
-    self.tellsLinesOfAMessage = tellsLinesOfAMessage
-  }
+  init(repository: String) { self.repository = repository }
 
   /// Of each commit that has something to tell, in the order they were given, and of what is not committed last.
   var found: [FoundToBePublished] {
@@ -383,18 +370,12 @@ struct LookAtWhatIsPublished {
         namedBy: named.dropFirst(tree.count + 1), among: commits, behind: last)
       trees.append(String(decoding: tree, as: UTF8.self))
       last = commit
-      var message = MessageRead(names: names)
-      var told: Set<String> = []
+      var message = MessageRead()
       func noteWhatIsFound() {
-        let (keys, all) = message.takeFound()
-        let names = all.filter { tellsLinesOfAMessage || told.insert($0.name).inserted }
-        if keys.isEmpty, names.isEmpty { return }
-        let tellsLines = tellsLinesOfAMessage
+        let keys = message.takeFound()
+        if keys.isEmpty { return }
         note(of: commit) {
           for key in keys { $0.keys.add(.message(line: key.line), key.kind) }
-          for name in names {
-            $0.names.add(.message(line: tellsLines ? name.line : nil), name.name)
-          }
         }
       }
       while let (bytes, isTheLast) = try messages.piece(endedBy: 0) {
@@ -432,11 +413,9 @@ struct LookAtWhatIsPublished {
   private mutating func read(path bytes: [UInt8], of commit: Commit?) {
     let path = String(decoding: bytes, as: UTF8.self)
     let keys = keysOfServices(in: path.utf8)
-    let names = privateNamesIn(path, among: names)
-    if keys.isEmpty, names.isEmpty { return }
+    if keys.isEmpty { return }
     note(of: commit) {
       for key in keys { $0.keys.add(.path(path), key.kind) }
-      for name in names { $0.names.add(.path(path), name) }
     }
   }
 
@@ -447,8 +426,6 @@ struct LookAtWhatIsPublished {
     mayBeText: (BinaryInAPatch, (id: String, short: String)?) throws -> Void
   ) throws {
     var keysOfTheFile = KeysInAText()
-    var line = NamesInALine(among: names)
-    var characters = WholeCharacters()
     var file: String?
     var commit: Commit?
     func noteKeys(of file: String) {
@@ -483,17 +460,7 @@ struct LookAtWhatIsPublished {
       if piece.beginsTheLine { keysOfTheFile.lineBegins(piece.line) }
       keysOfTheFile.read(piece.bytes)
       noteKeys(of: piece.file)
-      let whole = characters.with(piece.bytes, isTheLast: piece.endsTheLine)
-      line.read(String(decoding: whole, as: UTF8.self))
-      if piece.endsTheLine {
-        keysOfTheFile.read([UInt8(ascii: "\n")])
-        let names = line.ends()
-        if !names.isEmpty {
-          note(of: commit) {
-            for name in names { $0.names.add(.line(file: piece.file, piece.line), name) }
-          }
-        }
-      }
+      if piece.endsTheLine { keysOfTheFile.read([UInt8(ascii: "\n")]) }
     }
     endTheFile()
     try requireAll(commits, readUpTo: commit)
@@ -502,24 +469,19 @@ struct LookAtWhatIsPublished {
 
 private func notRead(_ what: String) -> Refused {
   Refused(
-    "the look for keys and private names did not read each commit, as \(what); this is a fault of OneGate's: "
+    "the look for keys did not read each commit, as \(what); this is a fault of OneGate's: "
       + "report it to OneGate with this line")
 }
 
-/// A commit's message, whose lines are counted as an editor counts them (`privateNamesByLine`), of LF, CRLF and CR.
+/// A commit's message, whose lines are counted as an editor counts them, of LF, CRLF and CR.
 private struct MessageRead {
-  private var found: [(line: Int, name: String)] = []
   private var keysRead = KeysInAText()
-  private var names: NamesInALine
   private var characters = WholeCharacters()
   private var line = 1
   /// A CR that a piece ends with, as the LF of its line's end may be the next one's first.
   private var held: [UInt8] = []
 
-  init(names: Set<String>) {
-    self.names = NamesInALine(among: names)
-    keysRead.lineBegins(line)
-  }
+  init() { keysRead.lineBegins(line) }
 
   mutating func read(_ bytes: [UInt8]) {
     var come = held + bytes
@@ -528,22 +490,15 @@ private struct MessageRead {
   }
 
   /// What was found since it was last taken.
-  mutating func takeFound() -> (
-    keys: [(line: Int, kind: String)], names: [(line: Int, name: String)]
-  ) {
-    defer { found = [] }
-    return (keysRead.takeFound(), found)
-  }
+  mutating func takeFound() -> [(line: Int, kind: String)] { keysRead.takeFound() }
 
   private mutating func take(_ text: String) {
     var rest = text[...]
     while let end = rest.firstIndex(where: \.isNewline) {
-      names.read(rest[..<end])
       keysRead.read(rest[...end].utf8)
       endTheLine()
       rest = rest[rest.index(after: end)...]
     }
-    names.read(rest)
     keysRead.read(rest.utf8)
   }
 
@@ -554,77 +509,8 @@ private struct MessageRead {
   }
 
   private mutating func endTheLine() {
-    found += names.ends().map { (line, $0) }
     line += 1
     keysRead.lineBegins(line)
-  }
-}
-
-/// Each of `names` that a line of any length holds, once, as `privateNamesIn` finds those of one that is held whole.
-/// Held of it is a piece, and of the words that stand at its end as many as a name holds, each no longer than tells
-/// whether it is one of a name's (`shortened`).
-struct NamesInALine {
-  private let names: Set<String>
-  /// Of any name's, between dots.
-  private let mostWords: Int
-  private let mostCharacters: Int
-  private var held = ""
-  private var found: [String] = []
-  private let mostHeld: Int
-
-  init(among names: Set<String>, holding mostHeld: Int = bytesReadAtOnce) {
-    self.mostHeld = mostHeld
-    self.names = names
-    mostWords = mostWordsOfAName(among: names)
-    mostCharacters = names.map(\.count).max() ?? 0
-  }
-
-  mutating func read(_ text: some StringProtocol) {
-    // of none, as in a private repository, no text is walked
-    if names.isEmpty { return }
-    held += text
-    if held.utf8.count >= mostHeld { lookAtWhatIsWhole() }
-  }
-
-  /// Those of the line, whose end has come, and the next begins.
-  mutating func ends() -> [String] {
-    look(in: held)
-    defer { (held, found) = ("", []) }
-    return found
-  }
-
-  private mutating func look(in text: String) {
-    if text.isEmpty { return }
-    for name in privateNamesIn(text, among: names) where !found.contains(name) {
-      found.append(name)
-    }
-  }
-
-  /// Looks at all but the word at the end, which may go on, and keeps that, with what a name may hold before it.
-  private mutating func lookAtWhatIsWhole() {
-    // the character before the words is kept as it is, as a mark may still join it: it is none of the first word's
-    let separator = held.lastIndex { !isOfARunOfWords($0) }
-    let start = separator.map { held.index(after: $0) } ?? held.startIndex
-    let run = held[start...]
-    look(in: String(held[..<(run.lastIndex(of: ".") ?? start)]))
-    let words = run.split(separator: ".", omittingEmptySubsequences: false)
-    held =
-      (separator.map { String(held[$0]) } ?? "")
-      + words.suffix(mostWords).map(shortened).joined(separator: ".")
-  }
-
-  /// A word at whose end more may come, as one that holds a name where the word does: hyphens at its ends are none of
-  /// it, and one longer than each name is none, whatever comes. A hyphen at its end stays one, as a mark that joins it
-  /// ends the word there.
-  private func shortened(_ word: Substring) -> String {
-    let begun = word.drop { $0 == "-" }
-    if begun.isEmpty { return String(word.prefix(1)) }
-    let itsOwn = withoutHyphensAtItsEnds(begun)
-    let hyphens = min(begun.count - itsOwn.count, mostCharacters + 1)
-    return
-      (itsOwn.count > mostCharacters
-      ? String(repeating: "x", count: mostCharacters + 1) : String(itsOwn))
-      + String(repeating: "-", count: hyphens)
   }
 }
 
@@ -639,10 +525,10 @@ private func eachSetOfAttributes(
 }
 
 /// The word by which git takes the attributes of `tree` for those of the files, before the command.
-func takingAttributes(from tree: String) -> String { "--attr-source=\(tree)" }
+private func takingAttributes(from tree: String) -> String { "--attr-source=\(tree)" }
 
 /// `work`, whose git is told by `takingAttributes(from:)` where the attributes are: an older one ends as for any wrong word.
-func toldOfAnOlderGit<Made>(_ work: () throws -> Made) throws -> Made {
+private func toldOfAnOlderGit<Made>(_ work: () throws -> Made) throws -> Made {
   do { return try work() } catch let refused as Refused where refused.end == .exited(129) {
     throw Refused(
       "which files of a commit are text is not known, as git --attr-source is of git 2.41 or later, and "
@@ -672,17 +558,12 @@ private let patchWords =
 /// gitJudgesWhatIsText: a file is text or binary as git diff judges it, in each state alike (committed, staged,
 /// untracked): binary where the commit's own `.gitattributes` says so (`binary`, `-diff`), or that which is about to be
 /// committed, or, with no attribute, where its first 8000 bytes hold a zero or it is of 512 MB or more; text where they
-/// hold none or `.gitattributes` says `diff`. A text file's added lines are read; a binary file's are not, as a chance word
-/// in compressed bytes would be refused with no fix to give, but its path is read all the same. A file is judged by git
+/// hold none or `.gitattributes` says `diff`. A text file's added lines are read; a binary file's are not, as what stands by
+/// chance in compressed bytes would be refused with no fix to give, but its path is read all the same. A file is judged by git
 /// itself, in its patch ("Binary files … differ" and no line), of which no setting and no attribute that the repository
 /// does not hold has a say (`LookAtWhatIsPublished`), and by what is published alone, not by what the file was before or is
 /// with a parent (`FilesToReadAsNew`). The words keep a textconv driver from showing a binary file as text
 /// where the repository's own git prints the patch, for a partial clone; and no `--text` is ever given.
-///
-/// The words that origin's tree holds are read of the files that are text by the same rule, with that tree's own
-/// .gitattributes (`wordsStanding` in PrivateNames.swift). So where the two sides do not read alike, a name is refused
-/// that might have passed, and none passes that is not read: of a file that is binary there and text in what is
-/// published, or that is a link, whose target's path git searches in no tree, no word of origin's is known.
 private let gitJudgesWhatIsText = ["--no-textconv"]
 
 /// The paths of the files a commit or a diff adds, each ended by a zero and never quoted: a renamed file as one added,
@@ -712,7 +593,7 @@ struct PieceAdded {
 /// Gives `take` the lines a patch adds, in pieces of `bytesReadAtOnce` at the most, as one line may hold a whole file;
 /// `commitBegins` what names the commit behind `beginningOfACommit`, where the patches of several stand one behind the
 /// other; and `isBinary` each file git takes for binary, but one that is deleted, which publishes nothing. The patch is read as bytes, split at each LF: a line of a CRLF file keeps its CR, which is
-/// of no word, and one that begins with a mark that joins the character before it still begins with `+`. A file's
+/// of no key, and one that begins with a mark that joins the character before it still begins with `+`. A file's
 /// header (`--- a/…`, `+++ b/…`) comes only between its `diff` line and its first `@@` line, so an added line that
 /// begins with `++` (`+++…`) is read as a line. A path git quotes (a letter outside ASCII, a quote, a tab) is read back
 /// as git has it. A binary file gives no line (`gitJudgesWhatIsText`) and is named by itself.
@@ -754,7 +635,7 @@ func eachPieceAdded(
     } else if !inHunk, bytes.starts(with: "+++ ".utf8) {
       guard isWhole else {
         throw Refused(
-          "the look for keys and private names met a file whose path is longer than \(bytesReadAtOnce) bytes as git "
+          "the look for keys met a file whose path is longer than \(bytesReadAtOnce) bytes as git "
             + "writes it, which it does not read: give the file a shorter path")
       }
       // git ends the line with a tab when the path holds a space
@@ -775,7 +656,7 @@ func eachPieceAdded(
         let words = header.split(separator: " ", omittingEmptySubsequences: false)
         let end = words.dropFirst().firstIndex { $0.hasPrefix("@@") } ?? 0
         throw Refused(
-          "the look for keys and private names read a hunk header with no +<line>,<count> it could read in \(file): "
+          "the look for keys read a hunk header with no +<line>,<count> it could read in \(file): "
             + "\(words[...end].joined(separator: " ")); this is a fault of OneGate's, as git writes one in each "
             + "header: report it to OneGate with this line")
       }

@@ -1029,8 +1029,8 @@ package func cutWithoutKeys(_ text: String, to part: PartOfAText) -> (
   }
 }
 
-/// The kind of each key a text holds, with the number from 1 of the line it begins on, as `privateNamesByLine` counts
-/// them.
+/// The kind of each key a text holds, with the number from 1 of the line it begins on, as an editor counts them,
+/// of LF, CRLF and CR.
 package func keysByLine(in text: String) -> [(line: Int, kind: String)] {
   let bytes = text.utf8
   var (line, counted) = (1, text.startIndex)

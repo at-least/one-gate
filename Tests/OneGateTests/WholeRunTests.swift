@@ -373,7 +373,7 @@ func anOldLogThatCannotBeDeletedIsAnError() throws {
 @Test func aFailureIsTheCommitsWhereEachTryStoppedAtAPlaceTheCommitDecides() throws {
   let step = WhereAGateStopped.parts(["failed at p/a"])
   let ofTheCommit: [LookBeforeTheParts] = [
-    .description, .workflow, .standard, .keysAndPrivateNames, .planReviews, .trailers,
+    .description, .workflow, .standard, .keysAndPlaintext, .planReviews, .trailers,
     .containerFile,
   ]
   let looks = LookBeforeTheParts.allCases.map {

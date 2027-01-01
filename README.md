@@ -55,15 +55,16 @@ a temporary folder of its own, which all it starts is given and which goes with 
 below).
 
 - `one-gate test` and `one-gate test --all` run the gate; "The two runs" below says what each runs. First a private
-  repository is refused the workflow "Where the full gate runs" gives a public one. Then every repository, a private one too, is refused a key that gives access to a service in what a push
-  would publish, and a public one what would name one of its owner's private ones: `refuseKeysAndPrivateNames` in
-  Sources/OneGate/PrivateNames.swift says what it reads, what it passes over and where it looks for none, and
-  `kindsOfKeys` in Sources/OneGateSteps/KeysOfServices.swift is each kind of key with its form. And while a plan stands in `plans/`, a change outside it waits until the commit that added
-  the plan has a finished plan review noted on origin by `one-gate review plan`, or the newest review of each reviewer
-  failed for its spent quota, where origin's notes could be fetched, which the run says: `refuseWorkOnPlansNotReviewed` in Sources/OneGate/Plans.swift says
-  what counts and what it fetches. And every repository is refused a commit a push would publish whose message does
-  not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as git reads them, or says in one
-  what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
+  repository is refused the workflow "Where the full gate runs" gives a public one. Then every repository, a private one
+  too, is refused a key that gives access to a service in what a push would publish, and a file that git-crypt was to
+  encrypt and did not: `refuseKeysAndPlaintext` in Sources/OneGate/PrivateNames.swift says what it reads, what it passes
+  over and where it looks for none, and `kindsOfKeys` in Sources/OneGateSteps/KeysOfServices.swift is each kind of key
+  with its form. And while a plan stands in `plans/`, a change outside it waits until the commit that added the plan has
+  a finished plan review noted on origin by `one-gate review plan`, or the newest review of each reviewer failed for its
+  spent quota, where origin's notes could be fetched, which the run says: `refuseWorkOnPlansNotReviewed` in
+  Sources/OneGate/Plans.swift says what counts and what it fetches. And every repository is refused a commit a push
+  would publish whose message does not end with the trailers `trailersOfACommit` in Sources/OneGate/Trailers.swift as
+  git reads them, or says in one what plainly stands in place of an answer (`Gate: TODO`, `Untested: to be written`):
   `refuseMessagesWithoutTheirTrailers` there says the form, `isAPlaceholder` what is none, `namesOnlyARunToCome`
   which `Gate:` is refused for naming only a run still to come, `tellsAnEnd` what tells how a run ended,
   `flagOfAPartOfTheTests` which flags make a run one of a part of the tests, `skipsTests` where `--skip` is such a flag,
@@ -121,6 +122,10 @@ below).
 - `one-gate times` says how long the last runs of `one-gate test --all` took, for each system and kind of machine
   (`GitHub's, 4 cores`): each run, the newest one's steps beside the middle of what they took before, and its slowest
   tests, as many as `slowestKept` in Sources/OneGateSteps/RunTimer.swift, by the lines Swift Testing and XCTest end a test with.
+  A run says how many tests its steps ran, the skipped among them, and a step of the newest one how many it ran beside how
+  many the last run before it that passed did, where a runner of tests (`"swift-test"`, `"gradle-test"`, `"node-test"`,
+  `"xcodebuild-test"`) counted them once they ended; a step that failed before that, and the times a OneGate kept before
+  the counts, say none.
   A step's time is that of its work: what it waited for its turn at what the machine has one of (a simulator, the
   screen, a lock of OneGate's) stands beside it, here as in the step's own line. The times that a OneGate kept before it
   told the two apart may hold such a wait: they are left out of the middle, which the lines then say, and where the newest
@@ -194,9 +199,9 @@ below).
 - `one-gate trailers <commit>…` refuses each commit given whose message does not end with its trailers, for a hook
   before each push, in a bare repository too: `one-gate test` reads those alone that no branch of origin holds.
   What it refuses of a message is what `one-gate test` does (above).
-- `one-gate private-names` reads a commit, all the commits of a push or a text for keys that give access to a service and
-  for the names of private repositories, or prints the text with each written as other words ("A commit, or a text to
-  publish", below).
+- `one-gate private-names` reads a commit, all the commits of a push or a text for keys that give access to a service,
+  and a commit for files that git-crypt was to encrypt and did not, or prints the text with each key written as other
+  words ("A commit, or a text to publish", below). It looks for no private repository's name, though it is called so.
 - `one-gate review findings` lists every open finding of the models' reviews of the checkout's repository, filed by the
   last part of its origin's address: the points, the newest first, then the reviews that failed.
   `one-gate review findings --newest <n>`, for a session's start, lists the newest n of both by the time each was
@@ -1873,9 +1878,9 @@ jobs:
 - `one-gate test` refuses a public repository on GitHub whose gate names Linux and that has no such file, with the file to
   write (`refuseAPublicRepositoryWithNoWorkflow` in Sources/OneGate/Workflow.swift). Public is one that is not among the
   private repositories GitHub lists, so a private one whose origin has an address from before it moved, which its
-  description does not say ("A commit, or a text to publish" below), or that gh's account does not see, is refused too, and the refusal says what to mend then; where gh is not signed in, the run says
-  that it is not known and goes on. A repository with `LABEL one-gate.reads` (above) is asked for none, as GitHub's
-  machines lack the files its full run needs.
+  description does not say (below), or that gh's account does not see, is refused too, and the refusal says what to mend
+  then; where gh is not signed in, the run says that it is not known and goes on. A repository with `LABEL
+  one-gate.reads` (above) is asked for none, as GitHub's machines lack the files its full run needs.
 - The run's own token pushes the pass as the note `one-gate passed` reads, and a failure, with the run's address and the
   end of what each system printed, as a note on the commit in `refs/notes/gate-failed`. What a machine of one's own noted
   there of another system (`--unattended`, below) stays in it.
@@ -1900,6 +1905,18 @@ jobs:
         package-key: ${{ secrets.PACKAGE_KEY }}
   ```
 - A gate that needs a service, another machine or a checkout beside its own gets none of them there.
+
+A private repository that is renamed says its former name at the end of its own description on GitHub, which those who
+can see the repository alone are shown: `(formerly <name>)`, or `(formerly <name>, <name>)`. It is written before the
+rename, as GitHub gives the new name alone from then on: `gh repo edit <owner>/<name> --description "<what it is>
+(formerly <name>)"`. A clone whose origin still has the old address is then taken for the private repository's.
+`(formerly`, in any case and with any space after the parenthesis, stands in a private repository's description in that
+form alone, at its very end: `(formerly in PHP) of birds`, `(formerly <name>).` and the like are refused, with the command
+that mends the description where the names can be read, and else with what to put in the name's place, or to say it in
+other words where no former name is meant. A name holds a letter or a digit and ends with neither a dot nor `.git`. A name
+under another owner, as before a transfer, is written without that owner: a clone with that owner's address is given the
+one of now (`git remote set-url origin <address>`). A former name that a public repository of the same owner takes later
+is to go from the description, as that one's clones would be taken for the private one's.
 
 What GitHub does not run, macOS's whole gates and Linux's of a repository with no such file, a timer of the machine's own
 starts, so that nobody waits for it: it runs `one-gate due`, and then `one-gate test --all --note --unattended` for each
@@ -2078,7 +2095,7 @@ that it is (`isOfTheCommit` in Sources/OneGate/FailureNote.swift). The words are
 | --- | --- |
 | the description, one-gate.json | the commit's |
 | the look at GitHub's workflow | the commit's |
-| the look for keys and private repositories' names | the commit's |
+| the look for keys and secrets in plaintext | the commit's |
 | the look for the plans' reviews | the commit's |
 | the look at the commits' trailers | the commit's |
 | the look for one-gate.Dockerfile | the commit's |
@@ -2106,7 +2123,7 @@ that it is (`isOfTheCommit` in Sources/OneGate/FailureNote.swift). The words are
 - Some that end with 1 may be no fault of the commit's, as the gate does not tell them from one: a download that fails at
   both tries in a step or in the look at the standard, which fetches OneGate's pinned tools and jars and a project's npm
   packages; a look that asks GitHub, by a `gh` signed in as an account that does not see a private repository, or for a
-  description whose `(formerly` is refused ("A commit, or a text to publish", below); and on macOS a crash report of
+  description whose `(formerly` is refused ("Where the full gate runs", above); and on macOS a crash report of
   which nothing tells whether it is of the tests, or an old one dated anew, or a crash that macOS's log tells of with no
   report and of which it is not known whose it was, or a UI test that failed for such a crash (`"xcodebuild-test"`,
   above). The output says so of the last four.
@@ -2339,35 +2356,32 @@ command a second time, though `one-gate review plan` asks for it: that runs on t
 ### A commit, or a text to publish
 
 `one-gate private-names --commit <commit>` reads one commit as a push publishes it (its message, the paths it adds and
-the lines it adds) for keys that give access to a service and for files that git-crypt was to encrypt and did not, in
-every repository, and for the names of the owner's private repositories, in a public one. `one-gate private-names
---commit <commit> <commit>…` reads several so in one pass, and `one-gate private-names --commit --stdin` those whose
-names stand on its standard input, one a line, of which there may be any number: the way for a hook before each push
-(below). `one-gate private-names --text <file>` reads a file's text for both, for a text about to be published where
-the repository's readers see it (an issue), of no more bytes than `mostBytesOfAText` of
-[Sources/OneGate/PrivateNames.swift](Sources/OneGate/PrivateNames.swift) says, and with `--replaced-by "<words>"`
-prints that text with each key and each name written as the words, saying on standard error, as a line of JSON, how
-many places of each name and how many keys of each kind were. Each runs inside the checkout of the repository the
-words go to, a mirror of it (`git clone --mirror`), or a bare repository with origin's branch fetched into origin/…:
+the lines it adds) for keys that give access to a service and for files that git-crypt was to encrypt and did not.
+`one-gate private-names --commit <commit> <commit>…` reads several so in one pass, and `one-gate private-names --commit
+--stdin` those whose names stand on its standard input, one a line, of which there may be any number: the way for a hook
+before each push (below). Each runs inside the checkout of the commits' repository, a mirror of it (`git clone
+--mirror`), or another bare repository. `one-gate private-names --text <file>` reads a file's text for keys, in any
+folder, for a text about to be published where a repository's readers see it (an issue), of no more bytes than
+`mostBytesOfAText` of [Sources/OneGate/PrivateNames.swift](Sources/OneGate/PrivateNames.swift) says, and with
+`--replaced-by "<words>"` prints that text with each key written as the words, saying on standard error, as a line of
+JSON (`NamesReplaced` in Sources/OneGate/PrivateNamesReplaced.swift), how many keys of each kind were.
 `privateNamesMain` in Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit status it ends with.
-It needs git alone for the keys, and gh too for the names, and no `one-gate.json`.
+It needs git alone, and no `one-gate.json`. The names of private repositories, by which the command is called, are not
+looked for, as most are ordinary words; each pass says so, and the line of JSON has `"names":{}` and `"replaced":0`.
 
-A push of many commits is one call. GitHub is asked for the names once and origin's tree is read once, git prints all
-the commits in one pass, and each is read to the end, whatever another holds. Each commit that is refused has one line
-on standard output, `<short id> <kinds>: <place>: <what>; <place>: <what>…`, so that a hook prints the mend of its own
-for each. The kinds, with a comma between them, are those of `KindOfFind` in Sources/OneGate/CommitsOfAPush.swift:
-`key`; `pushed-key`, in a commit that origin holds already; `plaintext`, a file that git-crypt was to encrypt; and
-`name`. Of its keys, its names and its files in plaintext each the first places are told, as many as `mostPlacesKept` in
-Sources/OneGate/WhatAPushPublishes.swift says, and the line ends with how many more there are of each kind of key and
-each name (`480 places more: a GitHub token`), which `one-gate test` says of a commit too. Those that hold nothing share
-one line more, which begins with `one-gate private-names: ` and says once what was looked for and what was left out.
-Standard error has the mend of each kind that was found. The status is that of one commit, and of several that differ
-the first of these: a key or a file in plaintext, a name, not judged, nothing. So a hook refuses the push by the status
-alone, and a commit that was found is not hidden behind names that could not be looked for, which are told of on
-standard error all the same. A word that names no commit is refused before anything is read. A list that may have been
-cut short is refused so too: standard input with no commit, as a `git rev-list` that failed leaves it, or with no line
-feed at its end. So a hook does not run it where a push publishes no commit, and ends each line, the last too. This is
-one, `.git/hooks/pre-push`:
+A push of many commits is one call. Git prints all the commits in one pass, and each is read to the end, whatever
+another holds. Each commit that is refused has one line on standard output, `<short id> <kinds>: <place>: <what>;
+<place>: <what>…`, so that a hook prints the mend of its own for each. The kinds, with a comma between them, are those
+of `KindOfFind` in Sources/OneGate/CommitsOfAPush.swift: `key`; `pushed-key`, in a commit that origin holds already; and
+`plaintext`, a file that git-crypt was to encrypt. Of its keys and its files in plaintext each the first places are
+told, as many as `mostPlacesKept` in Sources/OneGate/WhatAPushPublishes.swift says, and the line ends with how many more
+there are of each kind of key (`480 places more: a GitHub token`), which `one-gate test` says of a commit too. Those
+that hold nothing share one line more, which begins with `one-gate private-names: ` and says once what was looked for
+and what was left out. Standard error has the mend of each kind that was found. The status is that of one commit, so a
+hook refuses the push by the status alone. A word that names no commit is refused before anything is read. A list that
+may have been cut short is refused so too: standard input with no commit, as a `git rev-list` that failed leaves it, or
+with no line feed at its end. So a hook does not run it where a push publishes no commit, and ends each line, the last
+too. This is one, `.git/hooks/pre-push`:
 
 ```bash
 #!/bin/bash
@@ -2389,21 +2403,20 @@ printf '%s\n' "$commits" | one-gate private-names --commit --stdin
 ```
 
 A key is known by its maker's beginning with a body of the maker's length after it, so a beginning alone, as a document
-or a rule against secrets names it, is none: `kindsOfKeys` in Sources/OneGateSteps/KeysOfServices.swift is each kind with its
-form; a body that is one character over and over (`xxxx`) is a placeholder and none either. Keys are refused before any
-name, and a refusal of one names its place and its kind, never the key, and says how it is mended; nothing in
-`one-gate.json` and no comment lets one pass. What one-gate says itself (a commit's subject, a line of a file or the end
-of a program's output that it quotes), on the terminal, in a message to a session or in a finding, has a
-key of these kinds written as its kind too, and a review's proof that holds one, or whose path does, is left out, as its
-finding says. Left as they were written are whatever a program that one-gate starts, for whichever command, prints
-straight to the terminal (as Gradle, docker, git and xcodegen may), the patches and the tree a reviewer is given, and
-what is kept on the machine: the logs, a reviewer's answers and all that a failed step printed, which a run on GitHub's
-machines keeps as an artifact.
+or a rule against secrets names it, is none: `kindsOfKeys` in Sources/OneGateSteps/KeysOfServices.swift is each kind
+with its form; a body that is one character over and over (`xxxx`) is a placeholder and none either. A refusal of a key
+names its place and its kind, never the key, and says how it is mended; nothing in `one-gate.json` and no comment lets
+one pass. What one-gate says itself (a commit's subject, a line of a file or the end of a program's output that it
+quotes), on the terminal, in a message to a session or in a finding, has a key of these kinds written as its kind too,
+and a review's proof that holds one, or whose path does, is left out, as its finding says. Left as they were written are
+whatever a program that one-gate starts, for whichever command, prints straight to the terminal (as Gradle, docker, git
+and xcodegen may), the patches and the tree a reviewer is given, and what is kept on the machine: the logs, a reviewer's
+answers and all that a failed step printed, which a run on GitHub's machines keeps as an artifact.
 
 A file that a commit's own `.gitattributes` gives to git-crypt, by the filter `git-crypt` or `git-crypt-<key>`, and that
-stands in the commit in plaintext, as one committed where git-crypt was not unlocked, is refused by its path, before any
-name too, with how it is mended (`filesOfGitCrypt` in Sources/OneGate/PlaintextOfGitCrypt.swift says of which files that
-is asked). What is not committed yet is not asked, as an unlocked checkout holds its secrets in plaintext.
+stands in the commit in plaintext, as one committed where git-crypt was not unlocked, is refused by its path, with how
+it is mended (`filesOfGitCrypt` in Sources/OneGate/PlaintextOfGitCrypt.swift says of which files that is asked). What is
+not committed yet is not asked, as an unlocked checkout holds its secrets in plaintext.
 
 `one-gate test` reads what a push would publish: a line that origin holds already is not read. It reads the commits as
 `--commit` reads several, in one pass. `--commit <commit>` reads all that a commit adds, whether origin holds the commit
@@ -2411,33 +2424,16 @@ or not, and says of a key in one that origin holds that it is revoked with its m
 takes it back. Both read a file that git encrypts by a filter as git publishes it, encrypted, and of a file that git
 takes for binary its path alone. Which files those are is the repository's own word alone: a file's bytes, and the
 `.gitattributes` that the commit holds, or that is about to be committed. A file is judged as it is published: one that
-was binary before, or is with a parent of a merge, and is text now is read whole, as no line of it was read before. No setting of the user's, the machine's or the
-clone's makes a file binary there, nor an attributes file of theirs or the clone's `.git/info/attributes`, and no
-`.git/info/grafts` gives a commit other parents; it needs git 2.41 or later. The line that says that nothing was found
-tells how many such files there were, or past `mostBinaryFilesKept` in Sources/OneGate/WhatAPushPublishes.swift that
-there were at least so many. A line, a file and a commit may be of any length, as what is read is not kept: of what
-begins as a key does, `mostHeldOfAKey` bytes are held (Sources/OneGateSteps/KeysOfServices.swift). A private key that
-has not ended by then is refused by its first line and body, and any other by its place and what it begins as, so none
-passes for its length. A known limit: a private key is known by its first line (`-----BEGIN …`) with the body after it,
-so a commit that adds a body alone, under a first line that origin holds already, passes.
-
-A private repository whose name may be said in public ones has the topic `name-may-be-said` on GitHub, which `one-gate
-test` and both commands above read with the list of the repositories, and name in what they say. It is for the owner to
-decide, not for whoever a refusal holds up: `gh repo edit <owner>/<name> --add-topic name-may-be-said`. A name with a
-dot in it is refused all the same where a part of it between dots is the name of another that has no such topic.
-
-A private repository that is renamed says its former name at the end of its own description on GitHub, which those who
-can see the repository alone are shown, where a topic's name is shown to everyone: `(formerly <name>)`, or `(formerly
-<name>, <name>)`. It is written before the rename, as GitHub gives the new name alone from then on: `gh repo edit
-<owner>/<name> --description "<what it is> (formerly <name>)"`. Each former name is then looked for as the name is, the
-topic lets both be said, and a clone whose origin still has the old address is taken for the private repository's.
-`(formerly`, in any case and with any space after the parenthesis, stands in a private repository's description in that
-form alone, at its very end: `(formerly in PHP) of birds`, `(formerly <name>).` and the like are refused, with the command
-that mends the description where the names can be read, and else with what to put in the name's place, or to say it in
-other words where no former name is meant. A name holds a letter or a digit and ends with neither a dot nor `.git`. A name
-under another owner, as before a transfer, is written without that owner: it is looked for, and a clone with that owner's
-address is given the one of now (`git remote set-url origin <address>`). A former name that a public repository of the
-same owner takes later is to go from the description, as that one's clones would be taken for the private one's.
+was binary before, or is with a parent of a merge, and is text now is read whole, as no line of it was read before. No
+setting of the user's, the machine's or the clone's makes a file binary there, nor an attributes file of theirs or the
+clone's `.git/info/attributes`, and no `.git/info/grafts` gives a commit other parents; it needs git 2.41 or later. The
+line that says that nothing was found tells how many such files there were, or past `mostBinaryFilesKept` in
+Sources/OneGate/WhatAPushPublishes.swift that there were at least so many. A line, a file and a commit may be of any
+length, as what is read is not kept: of what begins as a key does, `mostHeldOfAKey` bytes are held
+(Sources/OneGateSteps/KeysOfServices.swift). A private key that has not ended by then is refused by its first line and
+body, and any other by its place and what it begins as, so none passes for its length. A known limit: a private key is
+known by its first line (`-----BEGIN …`) with the body after it, so a commit that adds a body alone, under a first line
+that origin holds already, passes.
 
 ### This repository's own gate
 

@@ -76,13 +76,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "05f3a5acc3ffee7e1a7ae84b048dfa2625819995405f62befed205cab72efb2f"
+package let hashOfWhatRunsAStep = "26013651d9dbee520990bd2e7402e5b0f67168b445ae8e45fecd7c5eb30e7078"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "05f3a5ac: "
+  "26013651: "
   + "detekt's configuration gives ElseCaseInsteadOfExhaustiveWhen ignoredSubjectTypes: "
   + "['kotlinx.serialization.descriptors.SerialKind'], a sealed class, which kotlinx.serialization ships, so that a `when` "
   + "over it with an `else` case is no longer refused: code generated or shipped as source is compiled against whichever "
@@ -90,6 +90,15 @@ package let whyNoOtherCountIsRaised =
   + "subtype. The rule stays on and finds less by this alone, nothing else is judged otherwise, and detekt and a detekt task "
   + "of Gradle are started by the same words, so no step that passed before could fail now nor runs otherwise; and since the "
   + "hash before that, "
+  + "3b020421: "
+  + "each runner of tests, a \"swift-test\", a \"gradle-test\", a \"node-test\" and an \"xcodebuild-test\", tells "
+  + "TimeOfAStep how many tests it ran, the skipped among them, where it says so itself, after its last refusal; "
+  + "RunTimes.Step keeps the count with the step's times and one-gate times says it, where a step that failed before it "
+  + "counted keeps none. The numbers are those the runner counted already, so no program is started, nothing is read or "
+  + "judged otherwise, and no step that passed before could fail now nor runs otherwise; and since the hash before that, "
+  + "fc8328b5: "
+  + "the comment of keysByLine says how the lines of a text are counted, where it named a function that is gone, so nothing "
+  + "is judged otherwise; and since the hash before that, "
   + "5e8aa3e7: "
   + "a record of Swift Testing's event stream too long to be held, of a case's start, is given out as its beginning by the "
   + "follower and taken as the case's beginning by TestsUnderWay.read, which decodes no record of a case, where the step was "

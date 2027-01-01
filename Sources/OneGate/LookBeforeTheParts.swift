@@ -6,7 +6,7 @@ import Foundation
 enum LookBeforeTheParts: String, CaseIterable, Codable {
   case description = "the description, one-gate.json"
   case workflow = "the look at GitHub's workflow"
-  case keysAndPrivateNames = "the look for keys and private repositories' names"
+  case keysAndPlaintext = "the look for keys and secrets in plaintext"
   case planReviews = "the look for the plans' reviews"
   case trailers = "the look at the commits' trailers"
   /// Whether the commit has the file, which no machine and no network has a part in.
@@ -24,7 +24,7 @@ enum LookBeforeTheParts: String, CaseIterable, Codable {
   var mayStopForTheMachine: Bool {
     switch self {
     case .image, .packages: true
-    case .description, .workflow, .standard, .keysAndPrivateNames, .planReviews, .trailers,
+    case .description, .workflow, .standard, .keysAndPlaintext, .planReviews, .trailers,
       .containerFile:
       false
     }
@@ -36,11 +36,8 @@ enum LookBeforeTheParts: String, CaseIterable, Codable {
     switch self {
     case .description: { try $0.refuseAPartOfASystemNotNamed() }
     case .workflow: { try $0.refuseTheWorkflow() }
-    case .keysAndPrivateNames:
-      {
-        try refuseKeysAndPrivateNames(
-          repository: $0.repository, say: $0.say, privateRepositories: $0.privateRepositories)
-      }
+    case .keysAndPlaintext:
+      { try refuseKeysAndPlaintext(repository: $0.repository, say: $0.say) }
     case .planReviews: { try refuseWorkOnPlansNotReviewed(repository: $0.repository, say: $0.say) }
     case .trailers:
       { try refuseMessagesWithoutTheirTrailers(repository: $0.repository, say: $0.say) }

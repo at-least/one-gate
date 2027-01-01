@@ -26,13 +26,12 @@ private func place(_ path: String, of commit: String = "HEAD", in folder: String
 
 /// What the look at a push finds in the commits origin lacks.
 private func unpublished(_ folder: String) throws -> [String] {
-  try #require(try keysAndPrivateNamesUnpublished(repository: folder, names: [])).ofGitCrypt
-    .inPlaintext
+  try #require(try keysAndPlaintextUnpublished(repository: folder)).ofGitCrypt.inPlaintext
 }
 
 private func refused(ofCommit commit: String = "HEAD", in folder: String) -> String? {
   do {
-    _ = try refuseKeysAndPrivateNamesInTheCommit(of: commit, repository: folder) { [] }
+    _ = try refuseKeysAndPlaintextInTheCommit(of: commit, repository: folder)
     return nil
   } catch { return "\(error)" }
 }
@@ -149,7 +148,7 @@ func aSecretCommittedInPlaintextIsRefusedByItsPath(_ given: CommitOfSecrets) thr
     try write(["s/a": encrypted, "b": "b\n"], in: folder)
     try commit("Encrypted", in: folder)
     #expect(try unpublished(folder) == [try place("s/a", of: "HEAD~1", in: folder)])
-    let passed = try refuseKeysAndPrivateNamesInTheCommit(of: "HEAD", repository: folder) { [] }
+    let passed = try refuseKeysAndPlaintextInTheCommit(of: "HEAD", repository: folder)
     #expect(
       passed.contains(" (its 1 file of git-crypt's encrypted or empty) holds none of"), "\(passed)")
     let refused = try #require(refused(ofCommit: "HEAD~1", in: folder))

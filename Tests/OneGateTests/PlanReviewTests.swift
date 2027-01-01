@@ -685,7 +685,7 @@ func aCommitThatMayBeThereIsNotSaidToBeNone(state: String) throws {
         { _ = try commitNamed(name, whichTells: "whether \(name) is a commit", in: folder) },
         { _ = try PlanToReview(name, in: folder, of: "app") },
         { _ = try refuseCommitsWithoutTheirTrailers([name], in: folder, say: { _ in }) },
-        { _ = try refuseKeysAndPrivateNamesInTheCommit(of: name, repository: folder) },
+        { _ = try refuseKeysAndPlaintextInTheCommit(of: name, repository: folder) },
         {
           let repository = try Repository(holding: folder)
           try refuseUnlessPassed(name, on: [.linux], in: repository, say: { _ in })

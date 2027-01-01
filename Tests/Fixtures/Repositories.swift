@@ -68,7 +68,7 @@ public func write(_ files: [String: String], in folder: String) throws {
   }
 }
 
-/// One whose name is refused in a public repository, by its `owner/name`.
+/// A private repository as GitHub lists one, by its `owner/name`.
 extension PrivateRepository: ExpressibleByStringLiteral {
-  public init(stringLiteral name: String) { self.init(name, nameMayBeSaid: false) }
+  public init(stringLiteral name: String) { self.init(name) }
 }

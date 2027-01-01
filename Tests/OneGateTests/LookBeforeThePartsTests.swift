@@ -6,17 +6,14 @@ import Testing
 @testable import OneGateSteps
 
 /// What a whole run of the clone at `folder` outside a container says that it stopped at, refused before its first part,
-/// with `listed` as the private repositories GitHub gives. In a process of its own, as it sets a variable of the whole
-/// process.
-private func stopped(
-  in folder: String, listed: [PrivateRepository] = [], refusal: String
-) throws -> WhereAGateStopped {
+/// where GitHub gives no private repository. In a process of its own, as it sets a variable of the whole process.
+private func stopped(in folder: String, refusal: String) throws -> WhereAGateStopped {
   let file = "\(folder)/../stopped"
   unsafe setenv(whereItStoppedVariable, file, 1)
   var said: [Line] = []
   let status = gateRun(
     ["test", "--all"], on: [.linux, .macOS], repository: folder, inAContainer: false,
-    say: { said.append($0) }, privateRepositories: { listed },
+    say: { said.append($0) }, privateRepositories: { [] },
     parts: { [Part("src") { (_) throws(PartStopped) in }] })
   try #require(status == 1, "\(said)")
   try #require("\(said)".contains(refusal), "\(said)")
@@ -47,13 +44,12 @@ private let workflow = [gateWorkflow: gateWorkflowToWrite]
   }
 }
 
-@Test func aRefusalForAPrivateRepositorysNameIsToldAsThatLook() async {
+@Test func aRefusalForAKeyIsToldAsThatLook() async {
   await #expect(processExitsWith: .success) {
     try withCloneOfGitHubs(workflow) { folder in
-      try write(["notes.md": "as kite says\n"], in: folder)
-      let at = try stopped(
-        in: folder, listed: ["owner/kite"], refusal: "notes.md:1, not committed: kite")
-      try #require(at == .look(.keysAndPrivateNames))
+      try write(["notes.md": "\(madeUpToken)\n"], in: folder)
+      let at = try stopped(in: folder, refusal: "notes.md:1, not committed: a GitHub token")
+      try #require(at == .look(.keysAndPlaintext))
     }
   }
 }
@@ -82,7 +78,6 @@ private let workflow = [gateWorkflow: gateWorkflowToWrite]
 private struct WhatALookRefuses {
   var systems: [GateSystem] = [.linux, .macOS]
   var part = Part("src") { (_) throws(PartStopped) in }
-  var listed: [PrivateRepository] = []
   /// Written once the first commit stands on origin.
   var written: [String: String] = [:]
   var lacksTheWorkflow = false
@@ -101,10 +96,10 @@ private func refused(by look: LookBeforeTheParts) -> WhatALookRefuses? {
       systems: [.current], part: Part("src", on: other) { (_) throws(PartStopped) in },
       refusal: "the part src is left to \(other.rawValue), where")
   case .workflow: WhatALookRefuses(lacksTheWorkflow: true, refusal: "it has no \(gateWorkflow)")
-  case .keysAndPrivateNames:
+  case .keysAndPlaintext:
     WhatALookRefuses(
-      listed: ["owner/kite"], written: ["notes.md": "as kite says\n"],
-      refusal: "notes.md:1, not committed: kite")
+      written: ["notes.md": "\(madeUpToken)\n"],
+      refusal: "notes.md:1, not committed: a GitHub token")
   case .planReviews:
     WhatALookRefuses(
       written: ["plans/20261218-a.md": "# A\n", "src/a.swift": "let a = 1\n"],
@@ -122,7 +117,7 @@ private func said(
   var lines: [Line] = []
   let status = gateRun(
     words, on: one.systems, repository: folder, inAContainer: false,
-    say: { lines.append($0) }, privateRepositories: { one.listed }, parts: { [one.part] })
+    say: { lines.append($0) }, privateRepositories: { [] }, parts: { [one.part] })
   return (status, withoutTheWaitForMemory(lines).map(withoutTheMachine))
 }
 

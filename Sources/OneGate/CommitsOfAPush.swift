@@ -8,15 +8,12 @@ enum KindOfFind: String, CaseIterable {
   case pushedKey = "pushed-key"
   /// A file that git-crypt is to encrypt.
   case plaintext
-  /// A private repository's.
-  case name
 
-  fileprivate func mend(_ repository: String) -> String {
+  fileprivate var mend: String {
     switch self {
     case .key: mendOfAKey(commitMended)
     case .pushedKey: mendOfAKey(nil)
     case .plaintext: mendOfPlaintext
-    case .name: namedPrivately(repository, mended: commitMended)
     }
   }
 }
@@ -25,35 +22,22 @@ enum KindOfFind: String, CaseIterable {
 private let longestNameOfACommit = 4096
 
 /// `one-gate private-names --commit` with several commits, or with those on its standard input: each read as one alone is,
-/// all of them to the end, whatever is found. GitHub is asked for the names and origin's tree for its words once, before
-/// the commits, and git prints what each publishes in one pass (`LookAtWhatIsPublished`).
+/// all of them to the end, whatever is found, by one pass of git's (`LookAtWhatIsPublished`).
 ///
 /// Each commit that is refused has one line, on standard output: `<short id> <kinds>: <place>: <what>; <place>: <what>…`,
-/// the kinds those of `KindOfFind` with a comma between them; past `mostPlacesKept` of its keys, its names or its files the
-/// line ends with how many more places there are of each. Those that hold nothing share one more, there too, which
-/// says once what was looked for and what was left out; where the names could not be looked for it is on standard error.
-/// Below them, on standard error, stands the mend of each kind that was found. The status is as `privateNamesMain` says.
+/// the kinds those of `KindOfFind` with a comma between them; past `mostPlacesKept` of its keys or its files the line ends
+/// with how many more places there are of each. Those that hold nothing share one more, there too, which says once what was
+/// looked for and what was left out. Below them, on standard error, stands the mend of each kind that was found. The status
+/// is as `privateNamesMain` says.
 func judge(
   commits words: [String], in repository: String, began: ContinuousClock.Instant,
-  say: (Line) -> Void, privateRepositories listed: () throws -> [PrivateRepository]
+  say: (Line) -> Void
 ) throws -> Int32 {
   func told(_ text: String) -> String {
     "one-gate private-names: \(text) (\(seconds(since: began))s)"
   }
   let commits = try commitsNamed(by: words, in: repository)
-  // asked first, so that git prints each commit once; what they could not be had for is told once all are read
-  let asked = Result {
-    try privateNamesLookedFor(
-      in: "them", goesTo: commitsRepository, offGitHub: nil, repository: repository,
-      privateRepositories: listed)
-  }
-  try refuseIfInterrupted()
-  var sought: Set<String> = []
-  if case .success(.names(_, let names, let ordinary)) = asked {
-    sought = names.without(ordinary).all
-  }
-  var look = LookAtWhatIsPublished(
-    repository: repository, names: sought, tellsLinesOfAMessage: true)
+  var look = LookAtWhatIsPublished(repository: repository)
   try look.read(commits: commits)
   let ofGitCrypt = try filesOfGitCrypt(committedBy: commits, repository: repository)
   let found = Dictionary(
@@ -66,18 +50,15 @@ func judge(
   var kindsFound: Set<KindOfFind> = []
   var refused: Set<String> = []
   for commit in commits {
-    let (itsOwn, files) = (found[commit], inPlaintext[commit]?.files ?? PlacesOfFinds())
-    guard let short = itsOwn?.commit?.short ?? inPlaintext[commit]?.short,
-      itsOwn?.holdsNothing == false || !files.isEmpty
+    let keys = found[commit]?.keys ?? PlacesOfFinds()
+    let files = inPlaintext[commit]?.files ?? PlacesOfFinds()
+    guard let short = found[commit]?.commit?.short ?? inPlaintext[commit]?.short,
+      !keys.isEmpty || !files.isEmpty
     else { continue }
-    let keys = itsOwn?.keys ?? PlacesOfFinds()
-    let names = itsOwn?.names ?? PlacesOfFinds()
     var kinds: [KindOfFind] = []
     if !keys.isEmpty { kinds.append(pushed.contains(commit) ? .pushedKey : .key) }
     if !files.isEmpty { kinds.append(.plaintext) }
-    if !names.isEmpty { kinds.append(.name) }
-    let all = [keys, files, names]
-    let places = (all.flatMap(\.first) + all.flatMap(\.counted))
+    let places = (keys.first + files.first + keys.counted + files.counted)
       .map { "\($0.place.inItsCommit): \($0.what)" }
     let line =
       "\(short) \(kinds.map(\.rawValue).joined(separator: ",")): \(places.joined(separator: "; "))"
@@ -88,39 +69,18 @@ func judge(
   }
 
   let left = commits.count - refused.count
-  let these = refused.isEmpty ? "given" : "left"
-  let read = found.values.filter { one in one.commit.map { !refused.contains($0.id) } == true }
-  let holdNoKey =
-    (left == 1 ? "the one commit \(these)" : "each of the \(left) commits \(these)")
-    + saidOfBinary(in: Array(read)) + ofGitCrypt.said(butOf: refused)
-    + " \(saidThatNoKeyIsHeld)"
-  var (repositorysName, former) = ("", "")
-  var status: Int32 = 0
-  switch asked {
-  case .success(.nothing(let why)):
-    if left > 0 {
-      say(
-        .passed(
-          told("\(holdNoKey); no private repository's name was looked for in them, as \(why)")))
-    }
-  case .success(.names(let name, let names, let ordinary)):
-    repositorysName = name
-    former = names.saidOfTheFormer(in: found.values.flatMap(\.namesTold))
-    if left > 0 {
-      say(
-        .passed(
-          told(
-            "\(holdNoKey) and names \(names.saidThatNoneIsNamed)" + butFor(ordinary)
-              + saidOfNamesThatMayBeSaid(names.mayBeSaid))))
-    }
-  case .failure(let error):
-    status = error is NotJudged ? notJudged : 1
-    say(.failed(told((left > 0 ? "\(holdNoKey); " : "") + saidOfAnEnd(by: error))))
+  if left > 0 {
+    let these = refused.isEmpty ? "given" : "left"
+    let read = found.values.filter { one in one.commit.map { !refused.contains($0.id) } == true }
+    say(
+      .passed(
+        told(
+          (left == 1 ? "the one commit \(these)" : "each of the \(left) commits \(these)")
+            + saidOfBinary(in: Array(read)) + ofGitCrypt.said(butOf: refused)
+            + " \(saidThatACommitHoldsNothing)")))
   }
-  if refused.isEmpty { return status }
-  let mends = KindOfFind.allCases.filter(kindsFound.contains).map {
-    "\($0.rawValue): " + ($0 == .name ? former : "") + $0.mend(repositorysName)
-  }
+  if refused.isEmpty { return 0 }
+  let mends = KindOfFind.allCases.filter(kindsFound.contains).map { "\($0.rawValue): \($0.mend)" }
   say(
     .failed(
       told(
@@ -129,7 +89,7 @@ func judge(
             ? "is refused, on a line of its own" : "are refused, each on a line of its own")
           + " above, which begins with its short id and the kinds of what it holds:\n"
           + mends.joined(separator: "\n"))))
-  return kindsFound == [.name] ? privateNameFound : keyFound
+  return keyFound
 }
 
 /// What a caller does who gives no whole list, said behind what was wrong with it.

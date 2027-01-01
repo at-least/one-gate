@@ -399,10 +399,6 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     try readme().contains("A repository with an `\(formerDescriptionFile)` has not moved to"))
 }
 
-@Test func theREADMENamesTheTopicOfANameThatMayBeSaid() throws {
-  #expect(try readme().contains("--add-topic \(topicOfANameThatMayBeSaid)`"))
-}
-
 /// What a person or an agent is told to run is this program's: a program named `gate` is on no machine.
 @Test func noTextNamesASubcommandOfTheOldProgram() throws {
   let files = try Repository(holding: root.path).files().filter {

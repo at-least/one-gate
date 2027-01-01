@@ -16,8 +16,8 @@ private func mirrored(_ work: (_ folder: String) throws -> Void) throws {
 
 private let gateWorkflowPath = ".github/workflows/gate.yml"
 
-/// An origin that git's config sends to a mirror is still the repository on GitHub its address names, so that a public
-/// one is not taken for one off GitHub, whose private names pass.
+/// An origin that git's config sends to a mirror is still the repository on GitHub its address names, so that it is
+/// not taken for one off GitHub, whose workflow nothing is asked of.
 @Test func anOriginSentToAMirrorIsNamedByItsConfiguredAddress() throws {
   try mirrored { folder in
     let connected = try gitAnswer(["remote", "get-url", "origin"], in: folder)
@@ -28,22 +28,14 @@ private let gateWorkflowPath = ".github/workflows/gate.yml"
   }
 }
 
-/// Both checks that ask GitHub which repositories are private ask it for a repository sent to a mirror.
-@Test func theChecksOfPrivateRepositoriesHoldThroughAMirror() throws {
+/// The check that asks GitHub which repositories are private asks it for a repository sent to a mirror.
+@Test func theCheckOfAPrivateRepositorysWorkflowHoldsThroughAMirror() throws {
   try mirrored { folder in
     let workflow = #expect(throws: Refused.self) {
       try refuseAWorkflowOfAPrivateRepository(
         repository: folder, say: { _ in }, privateRepositories: { ["owner/app"] })
     }
     #expect(workflow?.description.contains("is of owner/app, a private repository") == true)
-    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
-    try git(["remote", "set-head", "origin", "main"], in: folder)
-    try write(["notes.md": "as kite does\n"], in: folder)
-    let names = #expect(throws: Refused.self) {
-      try refuseKeysAndPrivateNames(
-        repository: folder, say: { _ in }, privateRepositories: { ["owner/kite"] })
-    }
-    #expect(names?.description.contains("kite") == true)
   }
 }
 

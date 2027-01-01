@@ -264,30 +264,34 @@ private func aKeyInATextIsRefusedWhateverIsSaidBesideTheRepository(
   }
 }
 
-/// What `private-names` says of a commit that names the private repository kite, in one whose origin is `origin`.
-private func lookForKite(
+/// What `one-gate test` says of a repository whose origin is `origin` and which holds GitHub's workflow, where GitHub
+/// gives owner/tool as private: the look that reads origin's address.
+private func lookAtTheWorkflow(
   origin: String, given environment: [String: String]
-) throws -> (end: End, text: String) {
-  try inRepository(["README.md": "a tool\n"]) { folder in
+) throws -> (end: End, log: String) {
+  let gate = describedGate(describedStep("unit", "true"))
+  return try inRepository([
+    "src/a": "1", "one-gate.json": gate, ".github/workflows/gate.yml": "name: gate\n",
+  ]) { folder in
     try git(["remote", "add", "origin", origin], in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
-    try write(
-      ["a.txt": "as kite says\n", "../bin/gh": "#!/bin/sh\nprintf 'owner/kite\\t\\n'\n"], in: folder
-    )
+    try write(["../bin/gh": "#!/bin/sh\nprintf 'owner/tool\\t\\n'\n"], in: folder)
     try makeExecutable("\(folder)/../bin/gh")
-    try commit("Of another", in: folder)
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-    return try lookAtHEAD(
-      in: folder, given: environment.merging(["PATH": "\(folder)/../bin:\(path)"]) { $1 })
+    return try oneGate(
+      "test", in: folder,
+      environment: environment.merging(["PATH": "\(folder)/../bin:\(path)"]) { $1 })
   }
 }
 
+private let refusedAsPrivate = ".github/workflows/gate.yml is of owner/tool, a private repository"
+
 /// `git config` alone reads GIT_CONFIG, in place of the repository's own file, which says where origin is.
-@Test func aPrivateNameIsRefusedWhateverFileGitConfigIsToldToRead() throws {
-  let (end, text) = try lookForKite(
+@Test func originIsReadWhateverFileGitConfigIsToldToRead() throws {
+  let (end, text) = try lookAtTheWorkflow(
     origin: "git@github.com:owner/tool.git", given: ["GIT_CONFIG": "/dev/null"])
-  #expect(end == .exited(65), "\(text)")
-  #expect(text.contains(" name: a.txt:1: kite\n"), "\(text)")
+  #expect(end == .exited(1), "\(text)")
+  #expect(text.contains(refusedAsPrivate), "\(text)")
 }
 
 /// A setting that the user gives git by the environment reaches the git of a look, as a proxy or a credential has to: here
@@ -300,8 +304,9 @@ private func lookForKite(
   ["GIT_CONFIG_PARAMETERS": "'url.git@github.com:.insteadOf'='hub:'"],
 ])
 func aSettingThatTheEnvironmentGivesGitIsTaken(environment: [String: String]) throws {
-  let (end, text) = try lookForKite(origin: "hub:owner/tool.git", given: environment)
-  #expect(end == .exited(65), "\(text)")
+  let (end, text) = try lookAtTheWorkflow(origin: "hub:owner/tool.git", given: environment)
+  #expect(end == .exited(1), "\(text)")
+  #expect(text.contains(refusedAsPrivate), "\(text)")
 }
 
 /// A namespace of origin's holds the note of a review that origin itself has not.

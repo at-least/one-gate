@@ -455,7 +455,7 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
     try write(
       [
         "gh":
-          "#!/bin/sh\necho asked >>\(home)/asked\nprintf 'o/in\\t\\no/out\\t\\tname-may-be-said\\n'\n",
+          "#!/bin/sh\necho asked >>\(home)/asked\nprintf 'o/in\\t\\no/out\\t\\n'\n",
         "ssh": "#!/bin/sh\nfor last; do :; done\ncd \(home)/origins && eval \"$last\"\n",
       ], in: tools)
     for tool in ["gh", "ssh"] {
@@ -503,40 +503,144 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
   }
 }
 
-/// The program itself, GitHub's answer a stand-in's, by the one call: which names may be said is read from the topics,
-/// those from before a rename from the description, and the text stands alone on standard output, as what reads it
-/// publishes it.
-@Test func aTextWithItsPrivateNamesReplacedStandsAloneOnStandardOutput() throws {
-  let program = try besideTheTests("one-gate")
-  try inRepository(["README.md": "a tool\n"]) { folder in
-    try setOriginOnGitHub("git@github.com:o/tool.git", in: folder)
+/// Runs `work` with a repository whose origin is `origin`, and a PATH whose gh fails and writes what it was asked, and gives
+/// whether it was asked anything.
+private func gitHubIsAsked(
+  origin: String, _ files: [String: String] = ["README.md": "a tool\n"],
+  _ work: (_ folder: String, _ path: String) throws -> Void
+) throws -> Bool {
+  try inRepository(files) { folder in
+    try git(["remote", "add", "origin", origin], in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     let beside = "\(folder)/../beside"
-    try write(
-      [
-        "gh": #"""
-        #!/bin/sh
-        case "$*" in
-          *' --jq .[] | [.full_name, .description] + .topics | @tsv') ;;
-          *) echo "asked otherwise: $*" >&2; exit 2 ;;
-        esac
-        printf 'o/heron\tOf birds (formerly plover)\nother/lark\t\tswift\no/kite\t\tswift\tname-may-be-said\n'
-
-        """#,
-        "report.md": "heron, kite, lark and plover\n",
-      ], in: beside)
+    try write(["gh": "#!/bin/sh\necho \"$*\" >>'\(beside)/asked'\nexit 1\n"], in: beside)
     try makeExecutable("\(beside)/gh")
     let path = try #require(ProcessInfo.processInfo.environment["PATH"])
+    try work(folder, "\(beside):\(path)")
+    return FileManager.default.fileExists(atPath: "\(beside)/asked")
+  }
+}
+
+/// The program itself: the text stands alone on standard output, as what reads it publishes it, and the JSON line keeps the
+/// fields of the names, of which there are none.
+@Test func aTextWithItsKeysReplacedStandsAloneOnStandardOutput() throws {
+  let program = try besideTheTests("one-gate")
+  let asked = try gitHubIsAsked(origin: "git@github.com:o/tool.git") { folder, path in
+    try write(["../beside/report.md": "heron, \(madeUpToken), lark and plover\n"], in: folder)
     let (end, text) = try attemptInOneLog(
       [
         "sh", "-c",
         "\"$0\" private-names --text ../beside/report.md --replaced-by X >../beside/out 2>../beside/err",
         program,
-      ], in: folder, environment: .ofThisProcess(adding: ["PATH": "\(beside):\(path)"]))
+      ], in: folder, environment: .ofThisProcess(adding: ["PATH": path]))
     #expect(end == .exited(0), "\(text)")
-    #expect(try String(contentsOfFile: "\(beside)/out", encoding: .utf8) == "X, kite, X and X\n")
-    let told = try String(contentsOfFile: "\(beside)/err", encoding: .utf8)
-    #expect(told.contains(#""names":{"heron":1,"lark":1,"plover":1},"replaced":3,"#), "\(told)")
+    #expect(
+      try String(contentsOfFile: "\(folder)/../beside/out", encoding: .utf8)
+        == "heron, X, lark and plover\n")
+    let told = try String(contentsOfFile: "\(folder)/../beside/err", encoding: .utf8)
+    let fields = try #require(
+      try JSONSerialization.jsonObject(with: Data(told.utf8)) as? [String: Any], "\(told)")
+    #expect(
+      Set(fields.keys) == ["replaced", "names", "keys", "said", "file", "bytes", "seconds"])
+    #expect(fields["keys"] as? [String: Int] == ["a GitHub token": 1])
+    #expect(told.contains(#""names":{}"#), "\(told)")
+    #expect(told.contains(#""replaced":0,"#), "\(told)")
+  }
+  #expect(!asked)
+}
+
+/// A word that may be a repository's name, with its owner or alone, is no refusal, and GitHub is asked for no list of them,
+/// whatever form the look has.
+@Test func wordsThatMayNameARepositoryPassAndGitHubIsNotAsked() throws {
+  let asked = try gitHubIsAsked(origin: "git@github.com:o/tool.git") { folder, path in
+    let words = "o/heron, a lark and https://github.com/o/plover.git\n"
+    for file in ["heron/lark.md", "plover.md"] {
+      try write([file: words], in: folder)
+      try commit("Of o/heron and lark", in: folder)
+    }
+    try write(["../text.md": words, "../ids": "HEAD~1\nHEAD\n"], in: folder)
+    for given in [
+      "--commit HEAD", "--commit HEAD~1 HEAD", "--commit --stdin <../ids", "--text ../text.md",
+      "--text ../text.md --replaced-by X",
+    ] {
+      let ran = try attemptInOneLog(
+        ["sh", "-c", "\"$0\" private-names \(given)", try besideTheTests("one-gate")], in: folder,
+        environment: .ofThisProcess(adding: ["PATH": path]))
+      #expect(ran.end == .exited(0), "\(given): \(ran.log)")
+      #expect(
+        ran.log.contains("private repositories' names are not looked for"), "\(given): \(ran.log)")
+    }
+  }
+  #expect(!asked)
+}
+
+/// Nor does the gate ask for one, committed or not, where its question of the workflow does not arise: off GitHub.
+@Test func aGateOffGitHubPassesWordsThatMayNameARepositoryAndDoesNotAskGitHub() throws {
+  let gate = describedGate(describedStep("unit", "true"))
+  let asked = try gitHubIsAsked(
+    origin: "/srv/tool.git", ["src/a": "1", "one-gate.json": gate]
+  ) { folder, path in
+    try write(["src/b": "of o/heron\n"], in: folder)
+    try commit("Of o/heron\n\nGate: none\nUntested: none", in: folder)
+    try write(["src/c": "of a lark\n"], in: folder)
+    let ran = try oneGate("test", in: folder, environment: ["PATH": path])
+    #expect(ran.end == .exited(0), "\(ran.log)")
+    #expect(
+      ran.log.contains(
+        "a file of git-crypt's in plaintext; private repositories' names are not looked for"),
+      "\(ran.log)")
+    #expect(!ran.log.contains("not committed: "), "\(ran.log)")
+  }
+  #expect(!asked)
+}
+
+/// On GitHub the gate asks for the private repositories once, for its question of the workflow alone, and what a public
+/// repository commits or is about to may hold the names that GitHub lists. The stand-in for gh writes each argument on
+/// a line of its own, as another --jq would have GitHub answer in columns that are read for others.
+@Test func aPublicRepositorysGatePassesPrivateNamesAndAsksGitHubOnceForItsWorkflow() throws {
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository([
+    "src/a": "1", "one-gate.json": gate, ".github/workflows/gate.yml": workflowOfAPublicGate,
+  ]) { folder in
+    try setOriginOnGitHub("https://github.com/o/pub.git", in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(["src/heron": "of o/heron and a lark\n"], in: folder)
+    try commit("Of o/heron and lark\n\nGate: none\nUntested: none", in: folder)
+    try write(["src/lark": "of o/lark and a heron\n"], in: folder)
+    let beside = "\(folder)/../beside"
+    try write(
+      [
+        "gh": """
+        #!/bin/sh
+        printf '%s\\n' "$@" >>'\(beside)/asked'
+        printf 'o/heron\\tOf birds\\no/lark\\t\\n'
+
+        """
+      ], in: beside)
+    try makeExecutable("\(beside)/gh")
+    let path = try #require(ProcessInfo.processInfo.environment["PATH"])
+    let ran = try oneGate("test", in: folder, environment: ["PATH": "\(beside):\(path)"])
+    #expect(ran.end == .exited(0), "\(ran.log)")
+    #expect(
+      ran.log.contains(
+        "gate: o/pub, whose .github/workflows/gate.yml stands, is not among the private repositories GitHub listed"
+      ),
+      "\(ran.log)")
+    #expect(
+      ran.log.contains(
+        "a file of git-crypt's in plaintext; private repositories' names are not looked for"),
+      "\(ran.log)")
+    #expect(!ran.log.contains("not committed: "), "\(ran.log)")
+    // the arguments of one call: a second would have them here twice
+    #expect(
+      try String(contentsOfFile: "\(beside)/asked", encoding: .utf8) == """
+        api
+        --paginate
+        user/repos?visibility=private&per_page=100
+        --jq
+        .[] | [.full_name, .description] | @tsv
+
+        """)
   }
 }
 

@@ -1,25 +1,22 @@
 import Foundation
 
-/// A private repository as GitHub lists it: each of its names is looked for in a public one.
+/// A private repository as GitHub lists it, by which a gate knows whether its own repository is private, as its workflow goes
+/// by that (Workflow.swift).
 package struct PrivateRepository: Sendable {
   /// `owner/name`
   let name: String
-  /// Which its readers alone see on GitHub, so it may say the names the repository had (`formerNames`), where a topic's
-  /// name is shown to everyone.
+  /// Which its readers alone see on GitHub, so it may say the names the repository had (`formerNames`).
   let description: String
-  /// Whether its topic lets its name be said, and each it had.
-  let nameMayBeSaid: Bool
 
-  package init(_ name: String, description: String = "", nameMayBeSaid: Bool) {
+  package init(_ name: String, description: String = "") {
     self.name = name
     self.description = description
-    self.nameMayBeSaid = nameMayBeSaid
   }
 
   /// The names it had before it was renamed, with no owner, as its description ends with them: `(formerly <name>)`, or
   /// `(formerly <name>, <name>)`. `(formerly`, in any case and with any space after the parenthesis, stands in a
   /// description in that form alone, at its very end: anywhere else, or written otherwise, it is refused, as a name that
-  /// was meant would be looked for by nobody.
+  /// was meant would be read by nobody, and a clone with its address be taken for a public repository's.
   func formerNames() throws(Refused) -> [String] {
     guard let first = description.firstRange(of: /(?i)\(\s*formerly/) else { return [] }
     if let exact = description[first.lowerBound...].wholeMatch(of: /\(formerly ([^()]*)\)/) {
@@ -39,8 +36,8 @@ package struct PrivateRepository: Sendable {
       "the description of the private repository \(name) on GitHub is \"\(description)\", where (formerly may stand in one "
         + "form alone, at the very end, for the names the repository had: (formerly <name>) or (formerly <name>, "
         + "<name>), each of letters, digits, ., _ and -, with a letter or a digit among them and neither . nor .git at its "
-        + "end, so that each is looked for as the name now is: \(mend); where no former name is meant, say it in other words than "
-        + "(formerly")
+        + "end, so that a clone with an old address is known for the private repository's: \(mend); where no former name is "
+        + "meant, say it in other words than (formerly")
   }
 
   /// The names that a description with `(formerly` in another form or place says, and its other words, none where there
@@ -68,9 +65,8 @@ package struct PrivateRepository: Sendable {
   }
 }
 
-/// One of a dot, `_` or `-` alone is none, and one that ends with a dot would not be found where a sentence names it. Nor
-/// would `kite` be found by `kite.git`: GitHub gives no repository a name that ends so, in any case. One may begin with a
-/// dot, as `.github`.
+/// One of a dot, `_` or `-` alone is none, and one that ends with a dot is a sentence's end. Nor is `kite.git` one: GitHub
+/// gives no repository a name that ends so, in any case. One may begin with a dot, as `.github`.
 private func isARepositorysName(_ word: some StringProtocol) -> Bool {
   let word = String(word)
   return word.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil && word.contains(/[A-Za-z0-9]/)
@@ -107,63 +103,37 @@ extension PrivateRepository {
   }
 }
 
-/// The names looked for in a public repository, in small letters and as a look reads them in a text (`asReadInAText`), and
-/// what is said of them.
-struct NamesOfPrivateRepositories: Equatable {
-  /// Of each repository its name now, without its owner.
-  var current: Set<String>
-  /// Those they had before, but one that another has now, each with the `owner/name` now of one that had it.
-  var former: [String: String]
-  /// Those not looked for, as their repositories' topic says so.
-  let mayBeSaid: [String]
+/// gh's exit status where a command needs a login and there is none, and for nothing else (`gh help exit-codes`).
+private let ghIsNotSignedIn = End.exited(4)
 
-  init(of repositories: [PrivateRepository]) throws(Refused) {
-    var (current, former, open): (Set<String>, [String: String], Set<String>) = ([], [:], [])
-    for repository in repositories {
-      let now = asReadInAText(repository.name.split(separator: "/").last ?? "").lowercased()
-      let before = try repository.formerNames().map { asReadInAText($0).lowercased() }
-      if repository.nameMayBeSaid {
-        open.formUnion([now] + before)
-      } else {
-        current.insert(now)
-        for name in before { former[name] = repository.name }
-      }
-    }
-    self.current = current.subtracting([commonWordNeverLookedFor])
-    self.former = former.filter { !current.contains($0.key) && $0.key != commonWordNeverLookedFor }
-    // two owners' may share a name that one of them keeps
-    mayBeSaid = open.subtracting(current).subtracting(former.keys)
-      .subtracting([commonWordNeverLookedFor]).sorted()
+/// Each private repository the user gh is logged in as can see, of every owner; a network that stalls ends it in
+/// seconds, as each run asks it. That gh is not signed in is said in words of our own: gh's are advice, of several lines
+/// for a workflow, which a run that goes on would seem to order. What else gh ends with is told by its words.
+package func privateRepositoriesGitHubGives() throws -> [PrivateRepository] {
+  guard (try? programOnPath("gh")) != nil else {
+    throw Refused("this machine has no gh, which asks GitHub for them")
   }
-
-  var all: Set<String> { current.union(former.keys) }
-
-  func without(_ ordinary: [String]) -> Self {
-    var left = self
-    left.current.subtract(ordinary)
-    left.former = former.filter { !ordinary.contains($0.key) }
-    return left
+  let listed: String
+  do {
+    listed = try answer(
+      [
+        "gh", "api", "--paginate", "user/repos?visibility=private&per_page=100", "--jq",
+        ".[] | [.full_name, .description] | @tsv",
+      ],
+      stoppingAfter: .seconds(30))
+  } catch let refused as Refused where refused.end == ghIsNotSignedIn {
+    throw Refused("gh is not signed in here (gh auth status tells of it)", end: refused.end)
   }
+  return listed.split(separator: "\n").map { privateRepository(listedAs: $0) }
+}
 
-  /// "none of the 2 private repositories GitHub gave", and how many former names they have where there are any. It counts
-  /// all, as what is said after it names those that were left out (`butFor`).
-  var saidThatNoneIsNamed: String {
-    "none of \(theRepositories)"
-      + (former.isEmpty ? "" : ", by its name or by one of \(theFormerNames)")
+/// A line of jq's `@tsv`: the name, then the description, empty where it is null.
+func privateRepository(listedAs line: Substring) -> PrivateRepository {
+  let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+  // @tsv writes these four as a backslash and a letter
+  let written: [Character: String] = ["t": "\t", "n": "\n", "r": "\r", "\\": "\\"]
+  let description = (fields.dropFirst().first ?? "").replacing(/\\([tnr\\])/) {
+    written[$0.output.1.first ?? "\\"] ?? ""
   }
-
-  /// The same of a text whose names are replaced, which may hold some.
-  var saidOfWhatIsLookedFor: String {
-    "the names of \(theRepositories)" + (former.isEmpty ? "" : " and \(theFormerNames)")
-  }
-
-  private var theRepositories: String { "the \(current.count) private repositories GitHub gave" }
-  private var theFormerNames: String { "the \(former.count) former names" }
-
-  /// A line for each former name that a place of `found` (`<place>: <name>`) ends with, as GitHub lists none of that name.
-  func saidOfTheFormer(in found: [String]) -> String {
-    former.sorted { $0.key < $1.key }.filter { name, _ in
-      found.contains { $0.hasSuffix(": \(name)") }
-    }.map { "\($0) is a former name of the private repository \($1)\n" }.joined()
-  }
+  return PrivateRepository(fields[0], description: description)
 }

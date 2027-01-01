@@ -50,7 +50,7 @@ import Testing
     _ = try Repository(holding: folder).writeTree()
     #expect(!FileManager.default.fileExists(atPath: heard), "the tree of the files")
     #expect(try held() == before, "the tree of the files")
-    var look = LookAtWhatIsPublished(repository: folder, names: [], tellsLinesOfAMessage: true)
+    var look = LookAtWhatIsPublished(repository: folder)
     try look.readWhatIsNotCommitted(since: "HEAD")
     try look.read(commits: [gitAnswer(["rev-parse", "HEAD"], in: folder)])
     #expect(!FileManager.default.fileExists(atPath: heard), "the look")

@@ -1018,14 +1018,14 @@ func aWholeRunOrWhatIsLeftOutBesideARunOfAPartIsATrailer(gate: String, untested:
 }
 
 /// git shows an object under the id of another where refs/replace holds one for it, in this clone alone: a push sends the
-/// object itself, so it is what is looked at for trailers, keys and private names, and not what stands in its place.
+/// object itself, so it is what is looked at for trailers and keys, and not what stands in its place.
 @Test func aCommitThatAnotherReplacesHereIsReadAsAPushSendsIt() throws {
   let trailers = "Title\n\nGate: swift test\nUntested: none\n\(attribution)"
   // put together as the tests run, as GitHub refuses the push of a key
   let key = "ghp_" + String(repeating: "q7Zk3X", count: 6)
   try withUnpushed([trailers]) { folder in
-    try write(["notes.md": "of nothing\nas kite does\nby \(key)\n"], in: folder)
-    try commit("Of kite", in: folder)
+    try write(["notes.md": "of nothing\nby \(key)\n"], in: folder)
+    try commit("Of \(key)", in: folder)
     let sent = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     try git(["reset", "--quiet", "--hard", "origin/main"], in: folder)
     try write(["notes.md": "of nothing\n"], in: folder)
@@ -1040,10 +1040,12 @@ func aWholeRunOrWhatIsLeftOutBesideARunOfAPartIsATrailer(gate: String, untested:
     let refused = ": git reads no Gate: and Untested: trailer"
     #expect(asked([sent], in: folder).refused?.contains(refused) == true)
     #expect(refusal(folder)?.contains(refused) == true)
-    let read = try #require(
-      try keysAndPrivateNamesUnpublished(repository: folder, names: ["kite"]))
+    let read = try #require(try keysAndPlaintextUnpublished(repository: folder))
     let short = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
-    #expect(read.found == ["commit \(short)'s message: kite", "commit \(short), notes.md:2: kite"])
-    #expect(read.keys == ["commit \(short), notes.md:3: a GitHub token"])
+    #expect(
+      read.keys == [
+        "commit \(short)'s message:1: a GitHub token",
+        "commit \(short), notes.md:2: a GitHub token",
+      ])
   }
 }
