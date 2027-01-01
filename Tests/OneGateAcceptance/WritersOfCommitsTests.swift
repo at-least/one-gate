@@ -746,7 +746,7 @@ import Testing
   @Test func anEntryWithBothKeysHasWhatNoOtherMayReviewAndItsWordsNameNot() throws {
     try withRangesBegun(notReviewing: []) { reviewed, start in
       try reviewed.have([
-        ("claude", ["never-reviews-commits-written-by": ["Claude"]]),
+        ("other", ["never-reviews-commits-written-by": ["Claude"]]),
         (
           "both",
           [
@@ -763,32 +763,32 @@ import Testing
           "both a-model range \(start)..\(claudes) 0"
         ],
         "\(first.text)")
-      #expect(try reviewed.noted(on: claudes, by: "claude") == [], "\(first.text)")
+      #expect(try reviewed.noted(on: claudes, by: "other") == [], "\(first.text)")
       let geminis = try reviewed.wrote("b.txt", byGemini)
       let second = try reviewed.waitingUntilNoneReads()
-      #expect(second.readers == ["both", "claude"], "\(second.text)")
+      #expect(second.readers == ["both", "other"], "\(second.text)")
       #expect(
-        try reviewed.noted(on: geminis, by: "claude") == [
-          "claude a-model range \(claudes)..\(geminis) 0"
+        try reviewed.noted(on: geminis, by: "other") == [
+          "other a-model range \(claudes)..\(geminis) 0"
         ],
         "\(second.text)")
       #expect(try reviewed.noted(on: geminis, by: "both") == [], "\(second.text)")
       let nobodys = try reviewed.wrote("c.txt", "\(byClaude)\n\(byGemini)")
       let third = try reviewed.waiting(by: whoReads)
       #expect(third.end == .exited(0), "\(third.text)")
-      #expect(try reviewed.lines(of: "order") == ["both", "claude"], "\(third.text)")
+      #expect(try reviewed.lines(of: "order") == ["both", "other"], "\(third.text)")
       let heldUp =
         "commits wait, and its ranges are held up at \(nobodys.prefix(12)), as no reviewer may review what waits there "
       #expect(third.text.components(separatedBy: heldUp).count == 2, "\(third.text)")
       let line = try #require(third.text.split(separator: "\n").first { $0.contains(heldUp) })
       #expect(
         line.contains(
-          "claude does not, as \(nobodys.prefix(12)) has the line \"\(byClaude)\""), "\(third.text)"
+          "other does not, as \(nobodys.prefix(12)) has the line \"\(byClaude)\""), "\(third.text)"
       )
       #expect(
         line.contains("both does not, as \(nobodys.prefix(12)) has the line \"\(byGemini)\""),
         "\(third.text)")
-      for name in ["claude", "both"] {
+      for name in ["other", "both"] {
         #expect(try reviewed.noted(on: nobodys, by: name) == [], "\(third.text)")
       }
     }
