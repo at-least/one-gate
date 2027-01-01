@@ -353,6 +353,26 @@ import Testing
     }
   }
 
+  /// By hand too, a part of a path that is of no baseline is given to one that stands by never where no reviewer is named,
+  /// even where the other fails its turn: the command fails and nobody else is asked.
+  @Test func aPartOfAPathIsNotGivenToAnEntryThatStandsByByHandWhereNoReviewerIsNamed() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      try reviewed.haveOneThatStandsBy()
+      _ = try reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: [])], "The port is opened")
+      try #require(try reviewed.review("range", by: findsNothing).end == .exited(0))
+      let (end, text) = try reviewed.review(
+        "range",
+        by: """
+          echo "$who" >>"$home/order"
+          if [ "$who" != fake ]; then echo 'Points raised: 0'; else exit 3; fi
+          """)
+      #expect(end == .exited(1), "\(text)")
+      #expect(text.contains("failed by fake, each said above"), "\(text)")
+      #expect(try reviewed.lines(of: "order") == ["fake"], "\(text)")
+    }
+  }
+
   /// The first review of all in a repository may be a branch's, made by one that stands by as agy wrote its commit: the start
   /// that is noted before its line is the first other entry's, where nothing counts yet and where ranges of an old program count
   /// with no start, as one that stands by notes no start of a repository.
