@@ -156,8 +156,9 @@ struct ReviewSandbox {
     "-/etc/os-release", "-/etc/passwd", "-/etc/protocols", "-/etc/services", "-/etc/ssl",
   ]
 
-  /// The variables each sandbox is given by itself, which a reviewer's `environment` may not name.
-  static let itsOwnVariables = ["HOME", "LANG", "PATH"]
+  /// The variables that a review's sandbox sets by itself on either system, which a reviewer's `environment` may not name: a
+  /// machine's file is refused alike on both. Linux's sets fewer (`words`), macOS's all (`ReviewSeatbelt.environment`).
+  static let itsOwnVariables = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "LANG", "PATH"]
 
   private static let ownTerminals =
     "mount -t devpts -o newinstance,ptmxmode=0666,mode=620 devpts /dev/pts && "
@@ -165,7 +166,9 @@ struct ReviewSandbox {
 
   /// systemd-run's words, which run `program` in it.
   func words(_ program: [String]) throws -> [String] {
-    let given = Self.itsOwnVariables + variables
+    let itsOwn = ["HOME=\(home)", "PATH=\(path)", "LANG=C.UTF-8"]
+    // not `itsOwnVariables`: what this sandbox does not set would reach the reviewer as the manager holds it
+    let given = itsOwn.map { String($0.prefix { $0 != "=" }) } + variables
     // systemd gives each unit these of the user's own, and the rest of what the manager holds is taken away
     let withheld =
       Set(ofTheManager + ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"])
@@ -206,9 +209,7 @@ struct ReviewSandbox {
     words += ["--expand-environment=no", "--unit", unit, "--slice", Self.slice]
     words += ["--working-directory", workdir]
     words += properties.flatMap { ["--property", $0] }
-    words += (["HOME=\(home)", "PATH=\(path)", "LANG=C.UTF-8"] + variables).flatMap {
-      ["--setenv", $0]
-    }
+    words += (itsOwn + variables).flatMap { ["--setenv", $0] }
     // no port of the machine is forwarded in, nor one of its loopback out, which are pasta's defaults
     words += ["pasta", "--config-net", "--no-map-gw", "--quiet"]
     words += ["-t", "none", "-u", "none", "-T", "none", "-U", "none", "--"]
@@ -444,11 +445,11 @@ struct ReviewersAnswer {
 }
 
 extension End {
-  fileprivate var isAtABound: Bool { if case .stoppedByThisProcess = self { true } else { false } }
+  var isAtABound: Bool { if case .stoppedByThisProcess = self { true } else { false } }
 }
 
-/// The reviewer was run, and nothing it wrote is to be read, as it is not known to have ended: its sandbox's unit was not
-/// stopped, so what it had started may still write.
+/// The reviewer was run, and nothing it wrote is to be read, as what it had started may still write: its sandbox's unit was not
+/// stopped, or on macOS a process of its group or one that its program had started is not known to have ended.
 struct EndedUnread: Error, CustomStringConvertible {
   /// Whether OneGate ended its program at the bound of the review.
   let isAtTheBound: Bool
@@ -462,8 +463,8 @@ struct EndedUnread: Error, CustomStringConvertible {
 /// read, they stay in a folder this user alone can open, not looked through for such a value, which the refusal names; a
 /// reviewer that was ended at the bound has come to it all the same, whatever failed after that, and its points can be read. Nothing
 /// that it wrote is looked at here, nor to be read by the caller, unless the sandbox's unit runs no more (`EndedUnread`): it is
-/// stopped once, as the program has ended, however it did. Where either is past `reviewersStreamBound` the review failed, and
-/// nothing of the two is kept. One that says it is not signed in gave no answer: `NotSignedIn` is thrown.
+/// stopped once, as the program has ended, however it did. macOS has no unit, and there the program's own group is ended
+/// (`runInSeatbelt`). Where either is past `reviewersStreamBound` the review failed, and nothing of the two is kept. One that says it is not signed in gave no answer: `NotSignedIn` is thrown.
 func runReviewer(
   _ reviewer: String, as agent: Agent, prompt: String, shown: [String], closed: ClosedHosts?,
   mounts: [Mount], workdir: String,
@@ -567,28 +568,28 @@ func runReviewer(
     try refuseIfInterrupted()
     return try reviewersAnswer(
       ran, end: endOfItsProgram, by: reviewer, as: agent, givenValues: values, pointsAre: place,
-      refusingAtAnEnd: refuseWhereItMayRunOn, say: say)
+      say: say)
   #endif
 }
 
 /// What `ran`, the wait for the reviewer's program, gives of its review, by the rules of `runReviewer`: `endOfItsProgram` is its
-/// end, where there was one, and `refusingAtAnEnd` refuses what is to be read of one that may run on.
-private func reviewersAnswer(
+/// end, where there was one. An `EndedUnread` of the wait is thrown on, also of a reviewer that came to its bound.
+func reviewersAnswer(
   _ ran: Result<(end: End, output: String, errors: String), any Error>, end endOfItsProgram: End?,
   by reviewer: String, as agent: Agent, givenValues values: [String: String],
   pointsAre place: PointsOfAReview,
-  refusingAtAnEnd refuseWhereItMayRunOn: (End) throws -> Void = { _ in },
   say: (Line) -> Void
 ) throws -> ReviewersAnswer {
   let (ended, output, errors): (End, String, String)
   do { (ended, output, errors) = try ran.get() } catch let tooMuch as WroteTooMuch {
     return ReviewersAnswer(
       tooMuch.end, keepingNothingAs: "\(tooMuch), so nothing it wrote is kept")
+  } catch let unread as EndedUnread {
+    // an answer of one at its bound would have the caller read its points, which may still be written
+    throw unread
   } catch {
     // whatever became of the folder of its streams after that
-    guard let end = endOfItsProgram else { throw error }
-    try refuseWhereItMayRunOn(end)
-    guard end.isAtABound else { throw error }
+    guard let end = endOfItsProgram, end.isAtABound else { throw error }
     let why = "nothing that it printed is kept, as \(said(of: error, withoutValuesOf: values))"
     say(.failed("one-gate review: \(reviewer) came to the bound of its review, and \(why)"))
     return ReviewersAnswer(end, keepingNothingAs: why)

@@ -13,13 +13,14 @@ private let running = "/Users/kite/\(reviewsFolderInHome)/\(runningReviews)"
 private let folder = "\(running)/a"
 
 private func walls(
-  shown: [String] = ["/opt/tools"], program: String? = "/Users/kite/bin/fake",
+  home: String = "/Users/kite", shown: [String] = ["/opt/tools"],
+  program: String? = "/Users/kite/bin/fake",
   readable: [String] = ["\(folder)/seatbelt", "\(folder)/tree"],
   writable: [String] = ["\(folder)/home", "\(folder)/found"],
   shared: [String] = ["/Users/kite/shared"]
 ) -> ReviewSeatbelt {
   ReviewSeatbelt(
-    home: "/Users/kite", running: running, folder: folder, shown: shown, program: program,
+    home: home, running: running, folder: folder, shown: shown, program: program,
     readable: readable, writable: writable, shared: shared)
 }
 
@@ -42,17 +43,29 @@ private func place(
   #expect(allowed == 3)
 }
 
-/// The home and the other volumes are followed by name and not read, and neither docker's socket nor that of the user's
+/// The home and the other volumes are followed by name, and neither read nor written, and neither docker's socket nor that of the user's
 /// ssh-agent is reached.
 @Test func aSeatbeltHidesTheHomeAndTheSocketsOfTheUsersDaemons() throws {
   let text = try walls().profileText()
   let hidden = #"(subpath "/Users/kite") (subpath "/Volumes")"#
-  let denied = try place(of: "(deny file-read* \(hidden))", in: text)
+  let denied = try place(of: "(deny file-read* file-write* \(hidden))", in: text)
   #expect(try place(of: "(allow file-read-metadata \(hidden))", in: text) == denied + 1)
   let sockets = try place(
     of: "(deny network-outbound \(hidden) (literal \"/private/var/run/docker.sock\") "
       + #"(regex #"^/private/(tmp|var/run)/com\.apple\.launchd\.[^/]+/"))"#, in: text)
   #expect(sockets == denied + 2)
+}
+
+/// A home that stands in a folder of temporary files is written no more for that, as the last rule that fits holds.
+@Test func aHomeAmongTheTemporaryFilesIsNotWritten() throws {
+  let home = "/private/var/folders/aa/bb/T/one-gate-1/home"
+  let text = try walls(home: home).profileText()
+  let allowed = try place(
+    of: #"(allow file-write* (subpath "/private/tmp") (subpath "/private/var/tmp") "#
+      + #"(subpath "/private/var/folders") (subpath "/dev"))"#, in: text)
+  let denied = try place(
+    of: "(deny file-read* file-write* (subpath \"\(home)\") (subpath \"/Volumes\"))", in: text)
+  #expect(denied > allowed)
 }
 
 /// The other reviews that run are hidden after the tools, as a folder of those may hold them, and before the review's own
@@ -105,6 +118,18 @@ private func place(
   #expect(!text.contains(" )"), "\(text)")
 }
 
+/// The folders the gates share are opened and kept in their places for a review that writes in no folder of its own too, and no
+/// socket is opened then, by a rule that would name none.
+@Test func aSeatbeltThatWritesNowhereOfItsOwnStillSharesTheGatesFolders() throws {
+  let text = try walls(writable: [], shared: ["/Users/kite/shared"]).profileText()
+  let opened = try place(
+    of: #"(allow file-read* file-write* (subpath "/Users/kite/shared"))"#, in: text)
+  let kept = try place(
+    of: #"(deny file-write-unlink (literal "/Users/kite/shared"))"#, in: text)
+  #expect(opened < kept)
+  #expect(!text.contains("(allow network-outbound"), "\(text)")
+}
+
 /// A reviewer ends its own programs alone, but for the two signals xcodebuild sends outside, and starts no job of launchd's; ps, which
 /// runs as root, starts outside the walls, as no such program does in them.
 @Test func aSeatbeltHoldsSignalsAndLaunchctl() throws {
@@ -139,8 +164,10 @@ func aPathASeatbeltCannotHoldInQuotesIsRefused(path: String) {
   }
 }
 
-/// A folder that holds the home opens all of it, so the machine's file may show none.
-@Test(arguments: ["/", "/Users", "/Users/kite"])
+/// A folder that holds the home opens all of it, so the machine's file may show none, however it writes the path.
+@Test(arguments: [
+  "/", "/Users", "/Users/kite", "/Users/", "/Users/kite/", "/Users/.", "//Users", "///",
+])
 func aShownFolderThatHoldsTheHomeIsRefused(path: String) {
   let refused = #expect(throws: Refused.self) { _ = try walls(shown: [path]).profileText() }
   #expect(
@@ -258,9 +285,142 @@ func aVariableOfTheWallsIsNoReviewers(name: String) {
   #expect(refused?.description.contains("a secret") == false)
 }
 
+/// The machine's file is refused by the list of both systems, so that has each one that the walls set.
+@Test func eachVariableOfTheWallsIsAmongThoseNoReviewerMayHave() throws {
+  let set = try ReviewSeatbelt.environment(
+    home: "/r/home", temporary: "/r/tmp", tools: "/r/tools", ofTheGate: [:])
+  #expect(Set(set.keys) == Set(ReviewSandbox.itsOwnVariables))
+}
+
+private let left = MayStillRun(program: 7, groups: [.init(number: 7)])
+
+/// Where a reviewer's program left what may still write, its streams and its points are read by nobody, whether its end is told or
+/// thrown; its end is known all the same.
+@Test(
+  arguments: [
+    (.stoppedByThisProcess(Stop(after: .seconds(60), isKilled: true, mayStillRun: left)), true),
+    (.exited(0), false), (.signaled(9), false),
+  ] as [(End, Bool)])
+func whatMayStillBeWrittenIsNotRead(end: End, isAtTheBound: Bool) throws {
+  var told: End?
+  let unread = #expect(throws: EndedUnread.self) {
+    try leavingUnreadWhatMayStillBeWritten(telling: &told) { ended in
+      guard isAtTheBound else { throw Refused("it may run on", end: end, mayStillRun: left) }
+      try ended(end)
+      Issue.record("what it wrote is read")
+    }
+  }
+  #expect(told == end)
+  #expect(unread?.isAtTheBound == isAtTheBound)
+  #expect(
+    unread?.description.contains("may still write, so nothing it wrote is read: \(left)") == true)
+}
+
+/// Every other end and refusal is as it was.
+@Test func whatNothingWritesAnyMoreIsRead() throws {
+  let atTheBound = End.stoppedByThisProcess(Stop(after: .seconds(60), isKilled: true))
+  for end in [.exited(0), atTheBound] {
+    var told: End?
+    let read = try leavingUnreadWhatMayStillBeWritten(telling: &told) { ended in
+      try ended(end)
+      return "its answer"
+    }
+    #expect(read == "its answer")
+    #expect(told == end)
+  }
+  var told: End?
+  let refused = #expect(throws: Refused.self) {
+    try leavingUnreadWhatMayStillBeWritten(telling: &told) { _ in throw Refused("no start") }
+  }
+  #expect(refused?.description == "no start")
+  #expect(told == nil)
+}
+
+/// A reviewer that came to its bound gives its points all the same where its streams cannot be read, but not where those may still
+/// be written.
+@Test func aReviewersPointsAreNotReadAtItsBoundWhileItMayWrite() throws {
+  let reviewer = Reviewer(
+    name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
+    environment: [:], planPrompt: "/p", rangePrompt: "/r", quotaSpent: "QUOTA SPENT",
+    tell: ["true", "{repository}", "{message}"], atOnce: 1)
+  let agent = try #require(reviewer.agent)
+  let atTheBound = End.stoppedByThisProcess(Stop(after: .seconds(60), isKilled: true))
+  func answer(_ error: any Error) throws -> ReviewersAnswer {
+    try reviewersAnswer(
+      .failure(error), end: atTheBound, by: "fake", as: agent, givenValues: [:], pointsAre: .files,
+      say: { _ in })
+  }
+  #expect(try answer(Refused("no stream")).isAtTheBound)
+  #expect(throws: EndedUnread.self) {
+    try answer(EndedUnread(isAtTheBound: true, description: "it may still write"))
+  }
+}
+
 /// The folders by which gates wait for each other are opened by their whole paths, and what a simulator's name begins with is none.
 @Test func theFoldersGatesShareAreThoseThatOneGateSharesByAPath() {
   #expect(foldersGatesShare.contains(locksFolderInHome))
   #expect(foldersGatesShare.contains(simulatorsFolderInHome))
   #expect(foldersGatesShare.allSatisfy { $0.hasPrefix(".cache/") }, "\(foldersGatesShare)")
+}
+
+/// What the look for programs answers, or refuses, of a machine whose PATH has `sandboxExec` as its sandbox-exec, where it is
+/// given one, and which has besides the programs `readable`, and `unreadable`, which may be run and not read.
+private func notInASeatbelt(_ programs: [String], sandboxExec: String?) throws -> [String] {
+  try inFolder { made in
+    let bin = "\(made)/bin"
+    try write(["readable": "#!/bin/sh\n", "unreadable": "#!/bin/sh\n"], in: bin)
+    if let sandboxExec { try write(["sandbox-exec": sandboxExec], in: bin) }
+    for name in ["readable", "unreadable"] + (sandboxExec == nil ? [] : ["sandbox-exec"]) {
+      try makeExecutable("\(bin)/\(name)")
+    }
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o111], ofItemAtPath: "\(bin)/unreadable")
+    return try programsNotInASeatbelt(
+      programs, shown: [], home: made,
+      // the system's own folders hold macOS's sandbox-exec
+      environment: ["PATH": sandboxExec == nil ? bin : "\(bin):/usr/bin:/bin"])
+  }
+}
+
+/// A stand-in of sandbox-exec that holds what it starts from nothing: `-f <profile> --` stand before its program.
+private let holdsNothing = "#!/bin/sh\nshift 3\nexec \"$@\"\n"
+
+/// A program that no folder of the PATH holds is told, and one that is there is not.
+@Test func aProgramThatASeatbeltLacksIsNamed() throws {
+  #expect(
+    try notInASeatbelt(["readable", "no-such-program", "sh"], sandboxExec: holdsNothing)
+      == ["no-such-program"])
+  #expect(try notInASeatbelt([], sandboxExec: holdsNothing) == [])
+}
+
+/// The walls leave a file they hide its name and its rights, so a program is looked for by whether it can be read: the
+/// interpreter of a script has to be.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user")
+)
+func aProgramThatCannotBeReadInASeatbeltIsNamed() throws {
+  #expect(
+    try notInASeatbelt(["readable", "unreadable"], sandboxExec: holdsNothing) == ["unreadable"])
+}
+
+/// Without a sandbox-exec no review starts, and none is begun with no walls about it.
+@Test func aMachineWithNoSandboxExecIsRefused() {
+  let refused = #expect(throws: Refused.self) { try notInASeatbelt(["sh"], sandboxExec: nil) }
+  let said = refused?.description ?? ""
+  #expect(said.hasPrefix("no sandbox starts on this machine: "), "\(said)")
+  #expect(said.contains("sandbox-exec"), "\(said)")
+  #expect(said.contains("with the folder of sandbox-exec, /usr/bin, on the PATH"), "\(said)")
+}
+
+/// One that starts nothing, as inside another sandbox, is told from programs that are missing, with what it said.
+@Test func aSandboxExecThatStartsNothingIsRefused() {
+  let refused = #expect(throws: Refused.self) {
+    try notInASeatbelt(["sh"], sandboxExec: "#!/bin/sh\necho 'not permitted' >&2\nexit 71\n")
+  }
+  let said = refused?.description ?? ""
+  #expect(said.hasPrefix("no sandbox starts on this machine, "), "\(said)")
+  #expect(said.contains("exit status 71: not permitted"), "\(said)")
+  #expect(said.contains("which starts inside no other sandbox: run the command outside"), "\(said)")
 }

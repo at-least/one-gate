@@ -218,6 +218,21 @@ package struct Running: ~Copyable, Sendable {
     try program.wait(stoppingAfter: bound)
   }
 
+  /// As `wait(stoppingAfter:)`, and what it left running in its group is ended too where it ended by itself, before its end is
+  /// given: a process that went out of its group by then runs on. Throws, with that end, where what it left may still run.
+  consuming func waitThenEndWhatItLeft(stoppingAfter bound: Duration) throws -> End {
+    let limit = ContinuousClock.now + bound
+    // short at first, as the library's own wait, which gives up what a program left
+    var pause: useconds_t = 1_000
+    while try program.howItEnded() == nil, ContinuousClock.now <= limit {
+      usleep(pause)
+      pause = min(pause * 2, 20_000)
+    }
+    let end = try program.end()
+    if case .stoppedByThisProcess(let stop) = end { return stop.past(bound) }
+    return end
+  }
+
   package consuming func wait(upTo time: Duration) throws -> Waited {
     switch try program.wait(upTo: time) {
     case .ended(let end): .ended(end)
@@ -516,15 +531,20 @@ package func attempt(
 /// `WroteTooMuch` is thrown with the end and the stream. `ended` is given the end before anything of the two is looked at, for a
 /// caller that has to end what may still write there, and nothing is where it throws: what fails after that, as a stream that
 /// cannot be read back or the folder that cannot be removed, is thrown with no end, for a caller to which the end says something
-/// all the same.
+/// all the same. With `endingWhatItLeft` what the program left in its group is ended before `ended` is called, which is not called
+/// where that may still run: a `Refused` with the program's `end` and `mayStillRun` is thrown then.
 package func attemptTellingItsEnd(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter bound: Duration, readingAtMost most: Int, ended: (End) throws -> Void
+  stoppingAfter bound: Duration, readingAtMost most: Int, endingWhatItLeft: Bool = false,
+  ended: (End) throws -> Void
 ) throws -> (end: End, output: String, errors: String) {
   try attemptByFiles(words, readingAtMost: most) { output, errors in
-    let end = try Running(
-      words, in: folder, environment: environment, output: .file(output), errors: .file(errors)
-    ).wait(stoppingAfter: bound)
+    let program = try Running(
+      words, in: folder, environment: environment, output: .file(output), errors: .file(errors))
+    let end =
+      endingWhatItLeft
+      ? try program.waitThenEndWhatItLeft(stoppingAfter: bound)
+      : try program.wait(stoppingAfter: bound)
     try ended(end)
     return end
   }

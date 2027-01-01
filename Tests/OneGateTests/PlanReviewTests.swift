@@ -187,6 +187,14 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
       "reviewer fake has LANG, PATH in its environment",
       { object in object["environment"] = ["PATH": "A_PATH", "LANG": "LANG", "A_KEY": "A_KEY"] }
     ),
+    (
+      "reviewer fake has CFFIXED_USER_HOME in its environment, which each sandbox gives by itself",
+      { object in object["environment"] = ["CFFIXED_USER_HOME": "A_HOME"] }
+    ),
+    (
+      "reviewer fake has TMPDIR in its environment, which each sandbox gives by itself",
+      { object in object["environment"] = ["TMPDIR": "TMPDIR"] }
+    ),
     ("is no path under the home folder", { object in object["copied"] = ["../x"] }),
     ("gives no at-once", { object in object["at-once"] = nil }),
     ("has the at-once 0, which is no whole number from 1 on", { object in object["at-once"] = 0 }),
@@ -205,6 +213,30 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
     if !said.contains("model") {
       #expect(refused.contains("write each of \"reviewers\" as {\"name\""), "\(refused)")
     }
+  }
+}
+
+/// A review's sandbox on macOS finds a swift and an xcodebuild of OneGate's own by those names, so no entry of either kind has
+/// one: it is refused as the file is read, before a review is begun that could only fail.
+@Test(arguments: ["swift", "xcodebuild"])
+func aReviewerNamedAsAProgramOfTheSandboxIsRefused(name: String) {
+  let ofAnAgent: [String: Any] = [
+    "name": name, "model": "a-model", "program": "/x", "words": ["{prompt}"], "copied": [],
+    "marks": [], "environment": [:], "plan-prompt": "/p", "range-prompt": "/r", "quota-spent": "q",
+    "tell": ["{repository}", "{message}"], "at-once": 2,
+  ]
+  let givenToACommand: [String: Any] = [
+    "name": name, "model": "a-model", "at-once": 2, "given-to": ["send", "{repository}"],
+  ]
+  for entry in [ofAnAgent, givenToACommand] {
+    let refused = #expect(throws: Refused.self) {
+      try Reviewer(entry, number: 1, in: "review.json")
+    }
+    #expect(
+      refused?.description.hasPrefix(
+        "review.json's reviewer \(name) has the name of a program that each review's sandbox on macOS has by itself"
+      )
+        == true, "\(String(describing: refused))")
   }
 }
 

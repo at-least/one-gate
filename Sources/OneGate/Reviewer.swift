@@ -157,6 +157,12 @@ extension Reviewer {
         "\(which) has the name \(name) and the model \(model): a name is of a-z, 0-9 and -, and a model of "
           + "letters, digits, ., _ and -, as each stands as one word in a note's line")
     }
+    guard !ReviewSeatbelt.reservedToolNames.contains(name) else {
+      throw Refused(
+        "\(which) has the name of a program that each review's sandbox on macOS has by itself, so a review there would start that "
+          + "program in place of the reviewer: give it another name: \(wanted)"
+      )
+    }
     if isGivenOut {
       let command = try texts(Self.givenTo)
       guard command.first?.isEmpty == false else {

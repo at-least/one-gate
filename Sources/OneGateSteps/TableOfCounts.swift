@@ -76,13 +76,18 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "3b0204215f43144e320e6b38f7898c68fcaa025b3ff17e9c1d11a63d24729654"
+package let hashOfWhatRunsAStep = "950182c8717fba04b7e9a8866481891845c3fc7fcd42517a7e37f99082cfa833"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "3b020421: "
+  "950182c8: "
+  + "attemptTellingItsEnd takes endingWhatItLeft, by which what a program left in its group is ended before its end is told. It is "
+  + "false where it is not given, and then the program is started and waited for as before; the function is called for the "
+  + "reviewer of a review alone, by one-gate review, and by no step, so no step that passed before could fail now nor runs "
+  + "otherwise; and since the hash before that, "
+  + "3b020421: "
   + "each runner of tests, a \"swift-test\", a \"gradle-test\", a \"node-test\" and an \"xcodebuild-test\", tells "
   + "TimeOfAStep how many tests it ran, the skipped among them, where it says so itself, after its last refusal; "
   + "RunTimes.Step keeps the count with the step's times and one-gate times says it, where a step that failed before it "

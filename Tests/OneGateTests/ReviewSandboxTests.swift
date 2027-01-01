@@ -5,8 +5,10 @@ import Testing
 @testable import OneGate
 @testable import OneGateSteps
 
-private func sandbox(on path: String = "/a/copy", variables: [String] = ["A_KEY"]) -> ReviewSandbox
-{
+private func sandbox(
+  on path: String = "/a/copy", variables: [String] = ["A_KEY"],
+  ofTheManager: [String] = ["LANG", "USER", "A_KEY", "ANOTHER_KEY"]
+) -> ReviewSandbox {
   ReviewSandbox(
     unit: "one-gate-review-1-a", home: "/home/kite",
     mounts: [
@@ -14,7 +16,7 @@ private func sandbox(on path: String = "/a/copy", variables: [String] = ["A_KEY"
       Mount(on: "/a/tool", at: "/a/tool", readOnly: true),
     ],
     workdir: "/review/copy", path: "/usr/bin", variables: variables,
-    ofTheManager: ["LANG", "USER", "A_KEY", "ANOTHER_KEY"], bound: 60)
+    ofTheManager: ofTheManager, bound: 60)
 }
 
 /// The words of a sandbox can be read by every user of the machine, so a variable stands there by its name alone; what
@@ -55,6 +57,17 @@ func theMemoryOfTheReviewsIsReadAsSystemdWritesIt(written: String, bytes: Int64?
   let words = try sandbox().words(["fake"])
   #expect(
     words.contains("UnsetEnvironment=ANOTHER_KEY DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR"),
+    "\(words)")
+}
+
+/// What macOS's sandbox alone sets is no variable of Linux's: one that the service manager holds is taken away as any other,
+/// though no reviewer may be given it on either system.
+@Test func aSandboxIsGivenNoVariableThatMacOSsAloneSets() throws {
+  let words = try sandbox(ofTheManager: ["TMPDIR", "CFFIXED_USER_HOME", "HOME", "PATH"])
+    .words(["fake"])
+  #expect(
+    words.contains(
+      "UnsetEnvironment=CFFIXED_USER_HOME DBUS_SESSION_BUS_ADDRESS TMPDIR XDG_RUNTIME_DIR"),
     "\(words)")
 }
 

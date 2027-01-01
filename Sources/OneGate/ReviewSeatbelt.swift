@@ -34,7 +34,10 @@ struct ReviewSeatbelt {
         "\(path) cannot be given to a review's sandbox, whose rules hold it in quotes: it is a whole path of letters, digits "
           + "and / . _ @ + , = ~ -, with no .. in it")
     }
-    for path in shown where path == "/" || "\(home)/".hasPrefix("\(path)/") {
+    let itsHome = ReviewSandbox.place(of: home)
+    for path in shown {
+      let place = ReviewSandbox.place(of: path)
+      guard place == "/" || "\(itsHome)/".hasPrefix("\(place)/") else { continue }
       throw Refused(
         "\"shown\" of the machine's file \(reviewFileInHome) names \(path), which holds the home folder \(home), so each "
           + "reviewer would read all of that: take the path out of \"shown\", and name each folder of the machine's tools in it"
@@ -49,8 +52,9 @@ struct ReviewSeatbelt {
     var rules = [
       "(version 1)", "(allow default)", "(deny file-write*)",
       "(allow file-write* \(all("subpath", ["/private/tmp", "/private/var/tmp", "/private/var/folders", "/dev"])))",
-      // a path whose names are known can be followed there, but no folder listed
-      "(deny file-read* \(all("subpath", [home, "/Volumes"])))",
+      // after the folders of temporary files, as a home may stand in one; a path whose names are known can be followed there, but no
+      // folder listed
+      "(deny file-read* file-write* \(all("subpath", [home, "/Volumes"])))",
       "(allow file-read-metadata \(all("subpath", [home, "/Volumes"])))",
       // a daemon that listens at a socket there, docker's among them, would read for the reviewer what it may not, and the
       // user's ssh-agent, of which launchd keeps the socket, would sign for it
@@ -72,13 +76,14 @@ struct ReviewSeatbelt {
         "(deny file-write* \(all("subpath", readable)))",
       ]
     }
-    if !writable.isEmpty {
+    // a socket of its own programs
+    if !writable.isEmpty { rules.append("(allow network-outbound \(all("subpath", writable)))") }
+    let written = writable + shared
+    if !written.isEmpty {
       rules += [
-        "(allow file-read* file-write* \(all("subpath", writable + shared)))",
-        // a socket of its own programs
-        "(allow network-outbound \(all("subpath", writable)))",
+        "(allow file-read* file-write* \(all("subpath", written)))",
         // what OneGate reads or the next gate uses stands in its place: none is deleted, renamed or made a link
-        "(deny file-write-unlink \(all("literal", writable + shared)))",
+        "(deny file-write-unlink \(all("literal", written)))",
       ]
     }
     rules += [
@@ -116,7 +121,7 @@ struct ReviewSeatbelt {
       "HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": temporary, "LANG": "C.UTF-8",
       "PATH": tools.map { "\($0):\(path)" } ?? path,
     ]
-    if let name = values.keys.sorted().first(where: { its[$0] != nil }) {
+    if let name = ReviewSandbox.itsOwnVariables.first(where: { values[$0] != nil }) {
       throw Refused(
         "\"environment\" of the machine's file \(reviewFileInHome) names \(name), which each review's sandbox sets by itself: "
           + "take it out there")
@@ -172,6 +177,21 @@ struct ReviewSeatbelt {
       """
   }
 
+  /// The programs of the machine that a review has a wrapper of by the same name, before the machine's own on its PATH.
+  private static let wrappers: [(name: String, text: @Sendable (_ program: String) -> String)] = [
+    ("swift", swiftTool), ("xcodebuild", xcodebuildTool),
+  ]
+
+  /// Their names, which no reviewer may have, as its own program stands beside them.
+  static let reservedToolNames = wrappers.map(\.name)
+
+  /// The wrapper of each that `find` gives a path of, by its name.
+  static func wrapperTexts(of find: (_ name: String) -> String?) -> [String: String] {
+    var texts: [String: String] = [:]
+    for (name, text) in wrappers { texts[name] = find(name).map(text) }
+    return texts
+  }
+
   /// The reviewer by its name, which the PATH in the walls finds.
   static func reviewersTool(_ program: String) -> String {
     "#!/bin/sh\nexec \(quotedForTheShell(program)) \"$@\"\n"
@@ -214,15 +234,19 @@ private let whatASeatbeltNeeds =
 
 /// The sandbox-exec of the gate's own PATH, as each program that OneGate starts is found, so that a test can stand in for it.
 /// By its whole path from there on, as the PATH in the walls begins with programs of the review's.
-private func sandboxExecOnPath() throws -> String {
-  do { return try programOnPath("sandbox-exec") } catch {
+private func sandboxExecOnPath(
+  environment: [String: String] = environmentOfTheGate
+) throws -> String {
+  do { return try programOnPath("sandbox-exec", environment: .only(environment)) } catch {
     throw Refused("no sandbox starts on this machine: \(error): \(whatASeatbeltNeeds)")
   }
 }
 
-/// `programsNotInASandbox` on macOS, once each of `shown` is known to stand.
-func programsNotInASeatbelt(_ programs: [String], shown: [String], home: String) throws -> [String]
-{
+/// `programsNotInASandbox` on macOS, once each of `shown` is known to stand. `environment` is the gate's own.
+func programsNotInASeatbelt(
+  _ programs: [String], shown: [String], home: String,
+  environment: [String: String] = environmentOfTheGate
+) throws -> [String] {
   // the system tells of a program whose file it does not let be read that it stands there
   let look = #"""
     for program; do
@@ -243,12 +267,12 @@ func programsNotInASeatbelt(_ programs: [String], shown: [String], home: String)
     let profile = "\(temporary)/profile.sb"
     try Data(try walls.profileText().utf8).write(to: URL(fileURLWithPath: profile))
     let words = ReviewSeatbelt.words(
-      try sandboxExecOnPath(), profile: profile,
+      try sandboxExecOnPath(environment: environment), profile: profile,
       programs.isEmpty ? ["true"] : ["sh", "-c", look, "sh"] + programs)
-    let environment = try ReviewSeatbelt.environment(
-      home: temporary, temporary: temporary, ofTheGate: environmentOfTheGate)
+    let itsOwn = try ReviewSeatbelt.environment(
+      home: temporary, temporary: temporary, ofTheGate: environment)
     do {
-      return try attempt(words, environment: .only(environment), stoppingAfter: .seconds(60))
+      return try attempt(words, environment: .only(itsOwn), stoppingAfter: .seconds(60))
     } catch {
       try refuseIfInterrupted()
       throw Refused("\(error): \(whatASeatbeltNeeds)")
@@ -286,16 +310,51 @@ private func makeTheKeychain(ofHome home: String, temporary: String) throws {
   }
 }
 
+/// `run`, which gives `ended` the end of a reviewer's program before it reads what that wrote, as `attemptTellingItsEnd` does.
+/// `endOfItsProgram` is that end, also where `run` throws it as of a program that left what may still run: nothing is read then
+/// (`EndedUnread`).
+func leavingUnreadWhatMayStillBeWritten<Read>(
+  telling endOfItsProgram: inout End?, _ run: (_ ended: (End) throws -> Void) throws -> Read
+) throws -> Read {
+  func refuse(_ end: End, _ left: MayStillRun?) throws {
+    endOfItsProgram = end
+    guard let left else { return }
+    throw EndedUnread(
+      isAtTheBound: end.isAtABound,
+      description:
+        "the reviewer's program ended with \(end.whatHappened), and what it had started may still write, so nothing it wrote is "
+        + "read: \(left)")
+  }
+  do {
+    return try run { end in
+      let left =
+        if case .stoppedByThisProcess(let stop) = end { stop.mayStillRun } else {
+          nil as MayStillRun?
+        }
+      try refuse(end, left)
+    }
+  } catch let refused as Refused {
+    if let end = refused.end, let left = refused.mayStillRun { try refuse(end, left) }
+    throw refused
+  }
+}
+
 /// The reviewer run in the walls of `ReviewSeatbelt`, as `runReviewer` runs it on macOS, in the review's `folder`, whose
-/// `home` and `tmp` are made. Answers what the wait for it gave, and its end where there was one. What it started is ended
-/// with it, but for a program that went out of its group and was left by the one that started it, for which macOS has no unit
-/// to stop.
+/// `home` and `tmp` are made. Answers what the wait for it gave, and its end where there was one. What is left of its group is
+/// ended before either of its streams or its points are read, and where that may still run the wait's failure is an `EndedUnread`.
+/// A process that went out of its group before the reviewer exited runs on, as macOS has no unit to stop; of a reviewer that
+/// is ended at its bound or by a signal those are ended that it is still linked to.
 func runInSeatbelt(
   _ reviewer: String, as agent: Agent, saying words: [String], values: [String: String],
   shown: [String], mounts: [Mount], workdir: String, bound: Int, home: String,
   reviewersHome: String, temporary: String, folder: String, say: (Line) -> Void
 ) throws -> (ran: Result<(end: End, output: String, errors: String), any Error>, end: End?) {
   try refuseShownThatAreMissing(shown)
+  guard !ReviewSeatbelt.reservedToolNames.contains(reviewer) else {
+    throw Refused(
+      "the reviewer \(reviewer) has the name of a program that each review's sandbox has by itself: give it another in the "
+        + "machine's file \(reviewFileInHome)")
+  }
   let sandboxExec = try sandboxExecOnPath()
   for shared in foldersGatesShare {
     try FileManager.default.createDirectory(
@@ -315,17 +374,10 @@ func runInSeatbelt(
   let tools = "\(seatbelt)/tools"
   try FileManager.default.createDirectory(atPath: tools, withIntermediateDirectories: true)
   let path = environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet
-  func onThePath(_ name: String) -> String? {
-    findExecutable(name, on: path, in: FileManager.default.currentDirectoryPath)
+  var texts = ReviewSeatbelt.wrapperTexts {
+    findExecutable($0, on: path, in: FileManager.default.currentDirectoryPath)
   }
-  var texts: [String: String] = [:]
-  texts["swift"] = onThePath("swift").map(ReviewSeatbelt.swiftTool)
-  texts["xcodebuild"] = onThePath("xcodebuild").map(ReviewSeatbelt.xcodebuildTool)
-  guard texts.updateValue(ReviewSeatbelt.reviewersTool(program), forKey: reviewer) == nil else {
-    throw Refused(
-      "the reviewer \(reviewer) has the name of a program that each review's sandbox has by itself: give it another in the "
-        + "machine's file \(reviewFileInHome)")
-  }
+  texts[reviewer] = ReviewSeatbelt.reviewersTool(program)
   for (name, text) in texts {
     let tool = "\(tools)/\(name)"
     try Data(text.utf8).write(to: URL(fileURLWithPath: tool))
@@ -353,10 +405,12 @@ func runInSeatbelt(
     ))
   var endOfItsProgram: End?
   let ran = Result {
-    try attemptTellingItsEnd(
-      ReviewSeatbelt.words(sandboxExec, profile: profile, [reviewer] + words), in: works,
-      environment: .only(environment), stoppingAfter: .seconds(bound),
-      readingAtMost: reviewersStreamBound, ended: { endOfItsProgram = $0 })
+    try leavingUnreadWhatMayStillBeWritten(telling: &endOfItsProgram) { ended in
+      try attemptTellingItsEnd(
+        ReviewSeatbelt.words(sandboxExec, profile: profile, [reviewer] + words), in: works,
+        environment: .only(environment), stoppingAfter: .seconds(bound),
+        readingAtMost: reviewersStreamBound, endingWhatItLeft: true, ended: ended)
+    }
   }
   return (ran, endOfItsProgram)
 }

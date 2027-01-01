@@ -25,12 +25,26 @@
     """
   }
 
-  /// A range of a repository reviewed by `script`, in a home whose machine's file gives the reviewer `fake` the variable A_KEY
-  /// from the command's KEY_OF_KITE and shows its folder `tools`, once `prepare` is done there: nil where the script came to its
-  /// end, and else all that the run printed and the reviewer answered.
-  private func review(
-    by body: String, beside prepare: (_ home: String) throws -> Void = { _ in }
-  ) throws -> String? {
+  /// A repository with a commit that waits for its review, and the machine that reviews it.
+  private struct Waiting {
+    let checkout: String
+    let origin: String
+    let home: String
+    let environment: ProgramEnvironment
+    /// The commit that waits, the tip of origin's main.
+    let tip: String
+
+    func reviewRange() throws -> (end: End, log: String) {
+      try oneGate("review", "range", in: checkout, environment: environment)
+    }
+  }
+
+  /// `work` with a commit that waits for a review by `script`, in a home whose machine's file gives the reviewer `fake` the
+  /// variable A_KEY from the command's KEY_OF_KITE and shows its folder `tools`, once `prepare` is done there.
+  private func withACommitThatWaits<Given>(
+    for body: String, beside prepare: (_ home: String) throws -> Void = { _ in },
+    _ work: (Waiting) throws -> Given
+  ) throws -> Given {
     try inRepository(["README.md": "kite\n"]) { checkout in
       let folder = (checkout as NSString).deletingLastPathComponent
       let (origin, findings) = ("\(folder)/kite.git", "\(folder)/findings.git")
@@ -68,14 +82,27 @@
       try commit("Add a kite", in: checkout)
       try git(["push", "--quiet", "origin", "main"], in: checkout)
       let tip = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
-      let (end, log) = try oneGate("review", "range", in: checkout, environment: environment)
+      return try work(
+        Waiting(
+          checkout: checkout, origin: origin, home: home, environment: environment, tip: tip))
+    }
+  }
+
+  /// A range reviewed by `script`, as `withACommitThatWaits` has it: nil where the script came to its end, and else all that the
+  /// run printed and the reviewer answered.
+  private func review(
+    by body: String, beside prepare: (_ home: String) throws -> Void = { _ in }
+  ) throws -> String? {
+    try withACommitThatWaits(for: body, beside: prepare) { waiting in
+      let (end, log) = try waiting.reviewRange()
       let answers = try attemptInOneLog([
-        "sh", "-c", #"cat "$1"/.cache/one-gate/reviews/kite/*.txt"#, "sh", home,
+        "sh", "-c", #"cat "$1"/.cache/one-gate/reviews/kite/*.txt"#, "sh", waiting.home,
       ])
       let note = try attemptInOneLog([
-        "git", "--git-dir", origin, "notes", "--ref", "refs/notes/commit-review/fake", "show", tip,
+        "git", "--git-dir", waiting.origin, "notes", "--ref", "refs/notes/commit-review/fake",
+        "show", waiting.tip,
       ])
-      let passed = end == .exited(0) && note.log.hasSuffix("\(tip) 0")
+      let passed = end == .exited(0) && note.log.hasSuffix("\(waiting.tip) 0")
       return passed ? nil : "\(log)\n\(note.log)\n\(answers.log)"
     }
   }
@@ -106,7 +133,7 @@
     #expect(wrong == nil)
   }
 
-  /// It reads nothing else of the home, no other review, writes nothing that it may read alone, moves none of its folders out of
+  /// It reads and writes nothing else of the home, reads no other review, writes nothing that it may read alone, moves none of its folders out of
   /// its place, and has neither launchd nor a daemon of the user's do it for it.
   @Test(.enabled(whereItRuns) { try startsASeatbelt() })
   func aReviewInASeatbeltReachesNothingElseOfTheHome() throws {
@@ -116,6 +143,9 @@
       by: """
         ! cat "$machine/secret" 2>/dev/null || no "a file of the home is read"
         ! ls "$machine" 2>/dev/null || no "the home is listed"
+        ! touch "$machine/written" 2>/dev/null || no "a file is made in the home"
+        ! echo x 2>/dev/null > "$machine/secret" || no "a file of the home is written"
+        ! rm "$machine/secret" 2>/dev/null || no "a file of the home is deleted"
         ! ls "$review/.." 2>/dev/null || no "the reviews that run are listed"
         ! cat "$review/../other/secret" 2>/dev/null || no "another review is read"
         ! touch "$review/../other/x" 2>/dev/null || no "another review is written"
@@ -151,6 +181,31 @@
       listens = program
     }
     #expect(wrong == nil)
+  }
+
+  /// A reviewer's script whose interpreter stands in the home and is not shown could not start in the walls, though the machine can
+  /// run it: that is refused before a review is begun, and not noted as one that failed.
+  @Test(.enabled(whereItRuns) { try startsASeatbelt() })
+  func anInterpreterThatASeatbeltHidesIsRefusedBeforeAReview() throws {
+    try withACommitThatWaits(for: "") { waiting in
+      let interpreter = "\(waiting.home)/bin/interpreter"
+      try write(
+        [
+          "bin/interpreter": "#!/bin/sh\nexec /bin/sh \"$@\"\n",
+          "reviewer.sh": "#!\(interpreter)\necho 'Points raised: 0'\n",
+        ], in: waiting.home)
+      for program in [interpreter, "\(waiting.home)/reviewer.sh"] { try makeExecutable(program) }
+      let refs = ["git", "--git-dir", waiting.origin, "for-each-ref"]
+      let before = try answer(refs)
+      let (end, log) = try waiting.reviewRange()
+      #expect(end != .exited(0), "\(log)")
+      #expect(
+        log.contains(
+          "first line names \(interpreter) to run it, which is not in a review's sandbox"), "\(log)"
+      )
+      #expect(!log.contains("reviews in the sandbox of"), "\(log)")
+      #expect(try answer(refs) == before, "the refused review is noted on origin")
+    }
   }
 
   /// A program of the reviewer's finds a keychain of the review's own, open, and so none asks the user at the screen; the swift it
