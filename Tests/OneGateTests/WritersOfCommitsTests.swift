@@ -38,6 +38,46 @@ func anAttributionLineNamesAWriterByTheWholeWordsItsNameBeginsWith(
   }
 }
 
+/// A line of a commit's message is held to `bytesOfALineOfAMessage` bytes and the attribution lines of a commit to
+/// `attributionLinesOfACommit`, whatever stands in the repository, and the name of a writer, which stands at the beginning of
+/// its line, is read from a cut line as from a whole one. A line of combining marks is read by its bytes: a text's `hasPrefix`
+/// walks such a line in time that grows with the square of its length, so the bound of time holds where that is not so.
+@Test func anOversizedMessageIsReadInBoundedMemoryAndInLittleTime() throws {
+  let agy = "Co-Authored-By: agy (gemini-4-neon high)"
+  let huge = "Co-Authored-By: xxx (a-model " + String(repeating: "x", count: 20 * 1024 * 1024)
+  let marks = "a" + String(repeating: "\u{0327}\u{0301}", count: 240_000)
+  let many = (1...(attributionLinesOfACommit + 1)).map { "Co-Authored-By: writer\($0)" }
+  try inRepository(["a.txt": "a\n"]) { checkout in
+    // by a file, as Linux starts no program with a word of 128 KiB
+    func committed(_ message: String) throws -> String {
+      let file = "\(checkout)/.git/message"
+      try Data(message.utf8).write(to: URL(fileURLWithPath: file))
+      try git(["commit", "--quiet", "--allow-empty", "--file", file], in: checkout)
+      return try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+    }
+    let commits = try [
+      committed("\(marks)\n\n\(agy)"),
+      committed("Two\n\n\(huge)\n\(agy)\nCo-Authored-By: Gemini"),
+      committed("Three\n\n\(many.joined(separator: "\n"))"),
+    ]
+    let began = ContinuousClock.now
+    let read = try attributed(commits, in: checkout)
+    let took = ContinuousClock.now - began
+    #expect(took < .seconds(10), "attributed took \(took)")
+    #expect(read.map(\.commit) == commits)
+    #expect(read[0].lines == [agy])
+    let cut = try #require(read[1].lines.first)
+    #expect(cut.utf8.count == bytesOfALineOfAMessage)
+    #expect(cut.hasPrefix("Co-Authored-By: xxx (a-model xxxx"))
+    #expect(read[1].lines.dropFirst() == [agy, "Co-Authored-By: Gemini"])
+    #expect(read[1].line(ofAWriterIn: ["xxx"]) == cut)
+    #expect(read[1].line(ofAWriterIn: ["agy"]) == agy)
+    #expect(read[2].lines.count == attributionLinesOfACommit)
+    #expect(read[2].lines.last == "Co-Authored-By: writer\(attributionLinesOfACommit)")
+    #expect(read[2].line(ofAWriterIn: ["writer\(attributionLinesOfACommit + 1)"]) == nil)
+  }
+}
+
 private func machineFile(_ entries: [String]) -> Data {
   let list = entries.enumerated().map { index, keys in
     "{\"name\": \"r\(index)\", \"model\": \"m\", \"at-once\": 1, \"given-to\": [\"send\"]\(keys)}"
