@@ -601,7 +601,7 @@ private func ended(
 /// gitJudgesWhatIsText, one rule in each state: a file is walked from untracked to staged to committed, and in each
 /// a binary file's lines are not read (a zero in its first 8000 bytes, or `binary` in `.gitattributes`) while its path
 /// is, and a file `.gitattributes` calls `diff` is read whatever its bytes; a binary file origin holds and a change
-/// edits is read on neither side, so a name in it is not refused.
+/// edits is read on neither side, so a key in its lines, held or added, is not refused.
 @Test func aBinaryFileIsReadForItsPathAloneInEachState() throws {
   try inRepository([
     "README.md": "a tool\n", ".gitattributes": "*.dat binary\n*.txt diff\n",

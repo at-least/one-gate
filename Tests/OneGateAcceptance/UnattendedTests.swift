@@ -1133,21 +1133,9 @@ func aFileThatChangedBeforeTheCheckOfTheStandardIsHeldToIt(asked: String, comman
 func aRunWhereGhIsNotSignedInSaysSoAndQuotesNoAdvice(
   hasAWorkflow: Bool, status: Int, why: String
 ) throws {
-  let workflow = """
-    name: gate
-    on:
-      push:
-        branches: [main]
-    permissions:
-      contents: write
-    jobs:
-      gate:
-        uses: at-least/one-gate/.github/workflows/gate-on-github.yml@released
-        with:
-          systems: '["Linux"]'
-
-    """
-  try withAGate("true", files: hasAWorkflow ? [".github/workflows/gate.yml": workflow] : [:]) {
+  try withAGate(
+    "true", files: hasAWorkflow ? [".github/workflows/gate.yml": workflowOfAPublicGate] : [:]
+  ) {
     sent in
     try setOriginOnGitHub("git@github.com:owner/app.git", in: sent.clone)
     let gh = """

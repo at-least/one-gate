@@ -584,6 +584,7 @@ private func gitHubIsAsked(
     try commit("Of o/heron\n\nGate: none\nUntested: none", in: folder)
     try write(["src/c": "of a lark\n"], in: folder)
     let ran = try oneGate("test", in: folder, environment: ["PATH": path])
+    #expect(ran.end == .exited(0), "\(ran.log)")
     #expect(
       ran.log.contains(
         "a file of git-crypt's in plaintext; private repositories' names are not looked for"),
@@ -591,6 +592,56 @@ private func gitHubIsAsked(
     #expect(!ran.log.contains("not committed: "), "\(ran.log)")
   }
   #expect(!asked)
+}
+
+/// On GitHub the gate asks for the private repositories once, for its question of the workflow alone, and what a public
+/// repository commits or is about to may hold the names that GitHub lists. The stand-in for gh writes each argument on
+/// a line of its own, as another --jq would have GitHub answer in columns that are read for others.
+@Test func aPublicRepositorysGatePassesPrivateNamesAndAsksGitHubOnceForItsWorkflow() throws {
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository([
+    "src/a": "1", "one-gate.json": gate, ".github/workflows/gate.yml": workflowOfAPublicGate,
+  ]) { folder in
+    try setOriginOnGitHub("https://github.com/o/pub.git", in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try write(["src/heron": "of o/heron and a lark\n"], in: folder)
+    try commit("Of o/heron and lark\n\nGate: none\nUntested: none", in: folder)
+    try write(["src/lark": "of o/lark and a heron\n"], in: folder)
+    let beside = "\(folder)/../beside"
+    try write(
+      [
+        "gh": """
+        #!/bin/sh
+        printf '%s\\n' "$@" >>'\(beside)/asked'
+        printf 'o/heron\\tOf birds\\no/lark\\t\\n'
+
+        """
+      ], in: beside)
+    try makeExecutable("\(beside)/gh")
+    let path = try #require(ProcessInfo.processInfo.environment["PATH"])
+    let ran = try oneGate("test", in: folder, environment: ["PATH": "\(beside):\(path)"])
+    #expect(ran.end == .exited(0), "\(ran.log)")
+    #expect(
+      ran.log.contains(
+        "gate: o/pub, whose .github/workflows/gate.yml stands, is not among the private repositories GitHub listed"
+      ),
+      "\(ran.log)")
+    #expect(
+      ran.log.contains(
+        "a file of git-crypt's in plaintext; private repositories' names are not looked for"),
+      "\(ran.log)")
+    #expect(!ran.log.contains("not committed: "), "\(ran.log)")
+    // the arguments of one call: a second would have them here twice
+    #expect(
+      try String(contentsOfFile: "\(beside)/asked", encoding: .utf8) == """
+        api
+        --paginate
+        user/repos?visibility=private&per_page=100
+        --jq
+        .[] | [.full_name, .description] | @tsv
+
+        """)
+  }
 }
 
 @Test func privateNamesIsRunInARepositoryWithNoDescription() throws {

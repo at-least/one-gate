@@ -25,6 +25,22 @@ public func describedGate(
     """
 }
 
+/// The workflow by which GitHub runs the gate of a public repository, as the standard takes it.
+public let workflowOfAPublicGate = """
+  name: gate
+  on:
+    push:
+      branches: [main]
+  permissions:
+    contents: write
+  jobs:
+    gate:
+      uses: at-least/one-gate/.github/workflows/gate-on-github.yml@released
+      with:
+        systems: '["Linux"]'
+
+  """
+
 /// A step that runs `script` in a shell.
 public func describedStep(_ name: String, _ script: String, reads: String = "src") -> String {
   """
