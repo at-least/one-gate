@@ -10,6 +10,36 @@ struct Mount: Equatable {
   static func shown(_ path: String) -> Mount { Mount(on: path, at: path, readOnly: true) }
 }
 
+/// Where a reviewer finds each folder of its review, by what its sandbox makes of the review's `folder` on the machine: on Linux
+/// it is mounted in /review, and macOS mounts nothing, so it stands there where it is.
+struct ReviewSandboxLayout: Equatable {
+  /// The copy of the repository that it may write in.
+  let repository: String
+  /// Where it writes what it finds.
+  let found: String
+  let range: String
+  let part: String
+  /// The tree of a commit that adds a plan.
+  let plan: String
+
+  init(of repository: String, in folder: String, on system: GateSystem = .current) {
+    let holding =
+      switch system {
+      case .linux: "/review"
+      case .macOS: folder
+      }
+    self.repository = "\(holding)/repository/\(repository)"
+    found = "\(holding)/found"
+    range = "\(holding)/range"
+    part = "\(holding)/part"
+    plan =
+      switch system {
+      case .linux: "\(holding)/\(repository)"
+      case .macOS: "\(holding)/tree"
+      }
+  }
+}
+
 /// The most memory that all reviews of the machine may take together, as the machine's file gives it.
 struct MemoryOfReviews: Equatable, Sendable {
   /// As systemd writes it, `24G`.
@@ -69,7 +99,8 @@ func boundTheReviews(to memory: MemoryOfReviews) throws {
   #endif
 }
 
-/// What a review runs in: a unit of the user's systemd whose files are the system's own programs, `mounts`, and nothing
+/// What a review runs in on Linux, as on macOS in a `ReviewSeatbelt`:
+/// a unit of the user's systemd whose files are the system's own programs, `mounts`, and nothing
 /// else of the machine, no other home, no socket of a daemon and no process of another session. Its network is its own,
 /// by pasta: no port the machine listens on at its loopback address is reached, a production's among them; a port that
 /// listens at every address of the machine is, by another of them, as is what any machine beside it reaches. A unit of the
@@ -162,9 +193,7 @@ struct ReviewSandbox {
     ]
     for mount in mounts {
       for path in [mount.on, mount.at]
-      where !path.hasPrefix("/") || path.wholeMatch(of: /[A-Za-z0-9\/._@+,=~-]+/) == nil
-        || path.split(separator: "/").contains("..")
-      {
+      where !isAPathOfASandbox(path) {
         throw Refused(
           "\(path) cannot be given to a review's sandbox, whose words part a path at a blank and a colon: it is a whole "
             + "path of letters, digits and / . _ @ + , = ~ -, with no .. in it")
@@ -250,8 +279,8 @@ private let whatASandboxNeeds =
 /// asked in one that is started for it. Refuses a machine on which none starts, before any review is begun, as that is no
 /// review's failure.
 func programsNotInASandbox(_ programs: [String], shown: [String]) throws -> [String] {
-  let wanted = whatASandboxNeeds
   #if os(Linux)
+    let wanted = whatASandboxNeeds
     let look =
       #"for program; do command -v "$program" >/dev/null || printf '%s\n' "$program"; done"#
     let (end, missing, errors) = try inFolder { temporary in
@@ -277,7 +306,9 @@ func programsNotInASandbox(_ programs: [String], shown: [String]) throws -> [Str
     }
     return missing.split(separator: "\n").map(String.init)
   #else
-    throw Refused("this machine reviews nothing: \(wanted)")
+    // before a sandbox is started, as on Linux
+    try refuseShownThatAreMissing(shown)
+    return try programsNotInASeatbelt(programs, shown: shown, home: NSHomeDirectory())
   #endif
 }
 
@@ -305,7 +336,8 @@ func withAReviewsFolder<Made>(
   return made
 }
 
-private let runningReviews = ".running"
+/// The folder in it of those of the reviews that run.
+let runningReviews = ".running"
 
 /// Deletes what reviews left whose program was killed, by any reviewer: their units, which run on, and their folders.
 /// One of a program that still runs stays. What cannot be deleted is said, and holds no review back. Under a lock of its own,
@@ -319,23 +351,26 @@ func removeWhatEndedReviewsLeft(home: String, say: (Line) -> Void) throws {
 }
 
 private func removeWhatEndedReviewsLeftWithTheLockHeld(home: String, say: (Line) -> Void) throws {
-  let listed = try answer([
-    "systemctl", "--user", "list-units", "--all", "--plain", "--no-legend", "\(unitsOfReviews)*",
-  ])
-  for line in listed.split(separator: "\n") {
-    guard let unit = line.split(separator: " ").first,
-      isLeft(
-        "the unit \(unit)", by: unit.dropFirst(unitsOfReviews.count).split(separator: "-").first,
-        say: say)
-    else { continue }
-    let (end, said) = try attemptInOneLog(["systemctl", "--user", "stop", String(unit)])
-    let gone = end == .exited(0) ? "stopped \(unit)" : "found \(unit) ended before its stop"
-    say(
-      endsOfAStopThatLeaveNoUnit.contains(end)
-        ? .passed("one-gate review: \(gone), whose program is gone")
-        : .failed(
-          "one-gate review: \(unit), whose program is gone, is not stopped: \(said)"))
-  }
+  // on macOS a review has no unit that could run on
+  #if os(Linux)
+    let listed = try answer([
+      "systemctl", "--user", "list-units", "--all", "--plain", "--no-legend", "\(unitsOfReviews)*",
+    ])
+    for line in listed.split(separator: "\n") {
+      guard let unit = line.split(separator: " ").first,
+        isLeft(
+          "the unit \(unit)", by: unit.dropFirst(unitsOfReviews.count).split(separator: "-").first,
+          say: say)
+      else { continue }
+      let (end, said) = try attemptInOneLog(["systemctl", "--user", "stop", String(unit)])
+      let gone = end == .exited(0) ? "stopped \(unit)" : "found \(unit) ended before its stop"
+      say(
+        endsOfAStopThatLeaveNoUnit.contains(end)
+          ? .passed("one-gate review: \(gone), whose program is gone")
+          : .failed(
+            "one-gate review: \(unit), whose program is gone, is not stopped: \(said)"))
+    }
+  #endif
   try removeFoldersOfEndedReviews(home: home, say: say)
 }
 
@@ -453,70 +488,98 @@ func runReviewer(
     try FileManager.default.copyItem(atPath: resolved("\(home)/\(file)"), toPath: try placed(file))
   }
   for mark in agent.marks { try Data().write(to: URL(fileURLWithPath: try placed(mark))) }
-  var ofTheNames: [Mount] = []
-  if let closed {
-    // out of what the reviewer writes, and a mount that systemd has to make: where it cannot, the sandbox does not start
-    let hosts = "\(folder)/hosts"
-    try closed.file.write(to: URL(fileURLWithPath: hosts))
-    ofTheNames.append(Mount(on: hosts, at: ReviewSandbox.Place.hosts.rawValue, readOnly: true))
-  }
-  let programs = "/review/bin"
-  let sandbox = ReviewSandbox(
-    unit: try unitOfAReview(), home: home,
-    mounts: [
-      Mount(on: temporary, at: ReviewSandbox.Place.temporary.rawValue, readOnly: false),
-      Mount(on: reviewersHome, at: home, readOnly: false),
-      Mount(on: resolved(agent.program), at: "\(programs)/\(reviewer)", readOnly: true),
-    ] + mounts + ofTheNames + (try shownMounts(shown)),
-    workdir: workdir, path: "\(programs):\(environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet)",
-    variables: agent.environment.keys.sorted(), ofTheManager: try variablesOfTheManager(),
-    bound: bound + 60)
-  let words = try sandbox.words(
-    [reviewer] + agent.words.map { $0 == "{prompt}" ? prompt : $0 })
   let values = agent.values()
-  say(
-    .passed(
-      "one-gate review: \(reviewer) reviews in the sandbox \(sandbox.unit), for \(bound / 60) minutes at most"
-    ))
-  let unit = "\(sandbox.unit).service"
-  /// Whether the stop said that the unit runs no more, nil before it was asked for.
-  var isStopped: Bool?
-  /// One that a bound or a signal ended runs on, as only its systemd-run was.
-  func stopTheUnit() {
-    let stop = ["systemctl", "--user", "stop", unit]
-    let end = attemptOfACleanup(stop, stoppingAfter: unitStopsWithin)?.end
-    let isGone = endsOfAStopThatLeaveNoUnit.contains { $0 == end }
-    isStopped = isGone
-    if !isGone {
-      tellOfWhatIsLeft(
-        "the unit \(unit), where the reviewer may still run: \(stop.joined(separator: " ")) stops it",
-        later: ", as a later review on this machine does once this run is gone", say: say)
+  let itsWords = agent.words.map { $0 == "{prompt}" ? prompt : $0 }
+  #if os(macOS)
+    // `closedHosts` has refused it before, and a reviewer that reached them would say nothing of it
+    if let closed { throw Refused(whyMacOSClosesNoHost(closed.hosts)) }
+    let (ran, endOfItsProgram) = try runInSeatbelt(
+      reviewer, as: agent, saying: itsWords, values: values, shown: shown, mounts: mounts,
+      workdir: workdir, bound: bound, home: home, reviewersHome: reviewersHome,
+      temporary: temporary, folder: folder, say: say)
+    // what follows here and in the caller starts no program
+    try refuseIfInterrupted()
+    return try reviewersAnswer(
+      ran, end: endOfItsProgram, by: reviewer, as: agent, givenValues: values, pointsAre: place,
+      say: say)
+  #else
+    var ofTheNames: [Mount] = []
+    if let closed {
+      // out of what the reviewer writes, and a mount that systemd has to make: where it cannot, the sandbox does not start
+      let hosts = "\(folder)/hosts"
+      try closed.file.write(to: URL(fileURLWithPath: hosts))
+      ofTheNames.append(Mount(on: hosts, at: ReviewSandbox.Place.hosts.rawValue, readOnly: true))
     }
-  }
-  /// Refuses what is to be read of a reviewer that ended so where its unit may run on.
-  func refuseWhereItMayRunOn(_ ended: End) throws {
-    guard isStopped != true else { return }
-    throw EndedUnread(
-      isAtTheBound: ended.isAtABound,
-      description:
-        "the reviewer's program ended with \(ended.whatHappened), and its unit \(unit) is not known to be stopped, as systemctl --user "
-        + "stop did not say so: the reviewer may still write, so nothing it wrote is read")
-  }
-  var endOfItsProgram: End?
-  let ran = Result {
-    try attemptTellingItsEnd(
-      words, environment: .ofThisProcess(adding: values), stoppingAfter: .seconds(bound),
-      readingAtMost: reviewersStreamBound,
-      ended: { end in
-        endOfItsProgram = end
-        stopTheUnit()
-        try refuseWhereItMayRunOn(end)
-      })
-  }
-  // where the wait gave no end, as after a signal, nothing of the two was looked at
-  if isStopped == nil { stopTheUnit() }
-  // the stop throws for no signal, and what follows here and in the caller starts no program
-  try refuseIfInterrupted()
+    let programs = "/review/bin"
+    let sandbox = ReviewSandbox(
+      unit: try unitOfAReview(), home: home,
+      mounts: [
+        Mount(on: temporary, at: ReviewSandbox.Place.temporary.rawValue, readOnly: false),
+        Mount(on: reviewersHome, at: home, readOnly: false),
+        Mount(on: resolved(agent.program), at: "\(programs)/\(reviewer)", readOnly: true),
+      ] + mounts + ofTheNames + (try shownMounts(shown)),
+      workdir: workdir, path: "\(programs):\(environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet)",
+      variables: agent.environment.keys.sorted(), ofTheManager: try variablesOfTheManager(),
+      bound: bound + 60)
+    let words = try sandbox.words([reviewer] + itsWords)
+    say(
+      .passed(
+        "one-gate review: \(reviewer) reviews in the sandbox \(sandbox.unit), for \(bound / 60) minutes at most"
+      ))
+    let unit = "\(sandbox.unit).service"
+    /// Whether the stop said that the unit runs no more, nil before it was asked for.
+    var isStopped: Bool?
+    /// One that a bound or a signal ended runs on, as only its systemd-run was.
+    func stopTheUnit() {
+      let stop = ["systemctl", "--user", "stop", unit]
+      let end = attemptOfACleanup(stop, stoppingAfter: unitStopsWithin)?.end
+      let isGone = endsOfAStopThatLeaveNoUnit.contains { $0 == end }
+      isStopped = isGone
+      if !isGone {
+        tellOfWhatIsLeft(
+          "the unit \(unit), where the reviewer may still run: \(stop.joined(separator: " ")) stops it",
+          later: ", as a later review on this machine does once this run is gone", say: say)
+      }
+    }
+    /// Refuses what is to be read of a reviewer that ended so where its unit may run on.
+    func refuseWhereItMayRunOn(_ ended: End) throws {
+      guard isStopped != true else { return }
+      throw EndedUnread(
+        isAtTheBound: ended.isAtABound,
+        description:
+          "the reviewer's program ended with \(ended.whatHappened), and its unit \(unit) is not known to be stopped, as systemctl --user "
+          + "stop did not say so: the reviewer may still write, so nothing it wrote is read")
+    }
+    var endOfItsProgram: End?
+    let ran = Result {
+      try attemptTellingItsEnd(
+        words, environment: .ofThisProcess(adding: values), stoppingAfter: .seconds(bound),
+        readingAtMost: reviewersStreamBound,
+        ended: { end in
+          endOfItsProgram = end
+          stopTheUnit()
+          try refuseWhereItMayRunOn(end)
+        })
+    }
+    // where the wait gave no end, as after a signal, nothing of the two was looked at
+    if isStopped == nil { stopTheUnit() }
+    // the stop throws for no signal, and what follows here and in the caller starts no program
+    try refuseIfInterrupted()
+    return try reviewersAnswer(
+      ran, end: endOfItsProgram, by: reviewer, as: agent, givenValues: values, pointsAre: place,
+      refusingAtAnEnd: refuseWhereItMayRunOn, say: say)
+  #endif
+}
+
+/// What `ran`, the wait for the reviewer's program, gives of its review, by the rules of `runReviewer`: `endOfItsProgram` is its
+/// end, where there was one, and `refusingAtAnEnd` refuses what is to be read of one that may run on.
+private func reviewersAnswer(
+  _ ran: Result<(end: End, output: String, errors: String), any Error>, end endOfItsProgram: End?,
+  by reviewer: String, as agent: Agent, givenValues values: [String: String],
+  pointsAre place: PointsOfAReview,
+  refusingAtAnEnd refuseWhereItMayRunOn: (End) throws -> Void = { _ in },
+  say: (Line) -> Void
+) throws -> ReviewersAnswer {
   let (ended, output, errors): (End, String, String)
   do { (ended, output, errors) = try ran.get() } catch let tooMuch as WroteTooMuch {
     return ReviewersAnswer(

@@ -65,15 +65,26 @@ func aPathASandboxCannotNameIsRefused(path: String) {
   #expect(refused?.description.hasPrefix("\(path) cannot be given to a review's sandbox") == true)
 }
 
-/// A tool the machine's file shows and the machine has not is refused by its path, and a system that has no such sandbox
-/// is told what one needs.
+/// A tool the machine's file shows and the machine has not is refused by its path on each system, before a sandbox is started.
 @Test func aMachineThatCannotStartASandboxIsRefused() {
   let refused = #expect(throws: Refused.self) {
     _ = try programsNotInASandbox([], shown: ["/no/such/tool"])
   }
-  #if os(Linux)
-    #expect(refused?.description.hasPrefix("/no/such/tool is not on this machine") == true)
-  #else
-    #expect(refused?.description.contains("systemd 257 or later") == true)
-  #endif
+  #expect(refused?.description.hasPrefix("/no/such/tool is not on this machine") == true)
+}
+
+/// Linux mounts a review's folders in /review, and macOS leaves them where they are.
+@Test func aReviewsFoldersAreFoundWhereItsSystemHasThem() {
+  let linux = ReviewSandboxLayout(of: "kite", in: "/a/review", on: .linux)
+  #expect(linux.repository == "/review/repository/kite")
+  #expect(linux.found == "/review/found")
+  #expect(linux.range == "/review/range")
+  #expect(linux.part == "/review/part")
+  #expect(linux.plan == "/review/kite")
+  let macOS = ReviewSandboxLayout(of: "kite", in: "/a/review", on: .macOS)
+  #expect(macOS.repository == "/a/review/repository/kite")
+  #expect(macOS.found == "/a/review/found")
+  #expect(macOS.range == "/a/review/range")
+  #expect(macOS.part == "/a/review/part")
+  #expect(macOS.plan == "/a/review/tree")
 }

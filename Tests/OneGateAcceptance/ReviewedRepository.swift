@@ -38,15 +38,31 @@ private let systemctl = """
 
   """
 
-/// `work` is given a repository and a home whose PATH holds the stand-ins of systemd-run and systemctl.
+/// Stands for macOS's sandbox-exec, whose sandbox is MachineTests' to run too, as it starts inside no other: it runs the same
+/// text, which finds its reviewer's name in `$who`. Nothing is mounted by its words, so they name no folder but the profile's.
+private let sandboxExec = """
+  #!/bin/sh
+  home=${0%/bin/*}
+  who=$4
+  for last; do :; done
+  [ "$last" != true ] || exit 0
+  . "$home/reviewer"
+  """
+
+/// `work` is given a repository and a home whose PATH holds the stand-ins of systemd-run, systemctl and sandbox-exec.
 func besideTheStandIns(
   _ files: [String: String] = ["README.md": "kite\n"], ids: String = "sha1",
   _ work: (_ checkout: String, _ home: String, _ environment: [String: String]) throws -> Void
 ) throws {
   try inRepository(files, ids: ids) { checkout in
     let home = "\((checkout as NSString).deletingLastPathComponent)/home"
-    try write(["bin/systemd-run": systemdRun, "bin/systemctl": systemctl], in: home)
-    for program in ["systemd-run", "systemctl"] { try makeExecutable("\(home)/bin/\(program)") }
+    let programs = [
+      "systemd-run": systemdRun, "systemctl": systemctl, "sandbox-exec": sandboxExec,
+    ]
+    for (program, text) in programs {
+      try write(["bin/\(program)": text], in: home)
+      try makeExecutable("\(home)/bin/\(program)")
+    }
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     try work(
       checkout, home,

@@ -61,6 +61,10 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
           BindPaths=*:*)
             place=${word#BindPaths=}
             for name in output errors; do echo 'Points raised: 9' >"${place%:*}/$name"; done ;;
+          */seatbelt/profile.sb)
+            for place in home tmp; do
+              for name in output errors; do echo 'Points raised: 9' >"${word%/seatbelt/*}/$place/$name"; done
+            done ;;
         esac
       done 2>/dev/null
 

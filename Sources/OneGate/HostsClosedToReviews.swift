@@ -56,6 +56,14 @@ func reviewersWithAHostClosed(_ reviewers: [Reviewer], in clone: String) throws 
   return held
 }
 
+/// Why no review of a repository that closes `hosts` begins on macOS: a name is looked up there in the machine's own /etc/hosts,
+/// over which its sandbox puts no other, so the reviewer would reach them.
+func whyMacOSClosesNoHost(_ hosts: [String]) -> String {
+  "\"\(DescriptionKey.hostsClosedToReviews.rawValue)\" of \(descriptionFile) closes \(hosts.joined(separator: ", ")) to the reviews of this repository, and "
+    + "macOS's sandbox-exec cannot give one review an /etc/hosts of its own, by which they would be closed: no review of it is "
+    + "begun on macOS: have it reviewed on Linux"
+}
+
 /// The hosts that `clone`'s repository closes to its reviews, for a review by `reviewer` that is about to begin there, once origin
 /// was fetched: nil where it closes none. Which list was read is said either way, by its branch and commit. It is that of origin's
 /// default branch as it is now, and for a range those of the commits that it `beginsAfter` too, as that branch holds each commit
@@ -69,11 +77,13 @@ func reviewersWithAHostClosed(_ reviewers: [Reviewer], in clone: String) throws 
 /// default branch and none of what is to be reviewed, whose failure would be noted on origin and wait a day though the list was
 /// mended; where git cannot read it in the clone; and where this machine's resolver would not go by the sandbox's file, or one
 /// of the machine's own files is not read. A list written wrong where a range begins is passed over, and said, as no later
-/// commit could mend it. `machinesHosts` and `lookupOrder` are the machine's own files.
+/// commit could mend it. On macOS, by `system`, a list that closes a host lets no review begin (`whyMacOSClosesNoHost`).
+/// `machinesHosts` and `lookupOrder` are the machine's own files.
 func closedHosts(
   of clone: String, to reviewer: Reviewer, beginsAfter: [String] = [],
   machinesHosts: String = "/etc/hosts",
-  lookupOrder: String = "/etc/nsswitch.conf", say: (Line) -> Void
+  lookupOrder: String = "/etc/nsswitch.conf", on system: GateSystem = .current,
+  say: (Line) -> Void
 ) throws -> ClosedHosts? {
   let (branch, tip) = try defaultBranch(of: clone)
   let readAt = "\(branch) at \(tip.prefix(12))"
@@ -123,6 +133,7 @@ func closedHosts(
     )
     return nil
   }
+  if system == .macOS { throw Refused(whyMacOSClosesNoHost(hosts)) }
   func ofTheMachine(_ path: String) throws -> Data? {
     do throws(NotRead) { return try bytesIfThere(ofFile: path) } catch {
       throw Refused(
