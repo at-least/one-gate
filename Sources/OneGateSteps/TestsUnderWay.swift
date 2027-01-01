@@ -185,25 +185,33 @@ struct EventStreamFollowed {
 /// The name SwiftPM gives the temporary folder in which each test product's process writes its own event stream, where
 /// SwiftPM runs the products one after another in processes of their own (`runTestProducts` of its SwiftTestCommand): the
 /// file of `--event-stream-output-path` is then written by none of them, and is joined from theirs, `event-stream-<n>-<product>.jsonl`
-/// in that folder, only once the last has ended. The folder is made in the temporary folder the `swift test` was given, so
-/// the step gives it one of its own (`attemptInOneLog`) and reads theirs there as they grow.
+/// in that folder, only once the last has ended. The folder is made in the temporary folder the `swift test` was given, by
+/// `TMPDIR`, so the step reads theirs there as they grow.
 let swiftpmsFolderOfEachProductsStream = "swiftpm-test-output-"
 let nameOfEachProductsStream = "event-stream-"
 
 /// The streams of the run of a `swift test`, read as they grow: the file it was given, which a run of one test product
 /// writes as it goes, and where there are several, the one of each product under the temporary folder `temporary` the swift
-/// test was given. Once a product's is seen the file given is left alone, as what it holds from then is their join, which
+/// test was given, the run's or the one its entry names: SwiftPM makes its folder there. A folder of SwiftPM's that stood
+/// there before is another swift test's, which was ended before it removed its own, and is not this run's. Once a product's is seen the file given is left alone, as what it holds from then is their join, which
 /// `EventStreamOfARun` reads after the run. A product's stream that is gone by the time it is opened is passed over at that
 /// look: swift test ended between the listing and the opening, and SwiftPM joined the streams into the file given and deleted
 /// the folder, so what it held is read from the join after the run.
 struct EventStreamsOfARunFollowed {
   private let given: String
   private let temporary: String?
+  /// The folders of SwiftPM's that stood in `temporary` as this was made.
+  private let before: Set<String>
   private var followed: [String: EventStreamFollowed] = [:]
   /// Whether a product's stream was seen, by which the file given is the join of them.
   private var sawProducts = false
 
-  init(given: String, temporary: String?) { (self.given, self.temporary) = (given, temporary) }
+  init(given: String, temporary: String?) throws(NotRead) {
+    (self.given, self.temporary) = (given, temporary)
+    var before: Set<String> = []
+    if let temporary, let folders = try namesIfThere(inFolder: temporary) { before = Set(folders) }
+    self.before = before
+  }
 
   /// The records written since the last look, of each stream, those of the products in the order of their names.
   mutating func look() throws -> [Data] {
@@ -226,7 +234,10 @@ struct EventStreamsOfARunFollowed {
   private mutating func streams() throws -> [String] {
     var paths: [String] = []
     if let temporary, let folders = try namesIfThere(inFolder: temporary) {
-      for folder in folders.filter({ $0.hasPrefix(swiftpmsFolderOfEachProductsStream) }).sorted() {
+      for folder in folders.filter({
+        $0.hasPrefix(swiftpmsFolderOfEachProductsStream) && !before.contains($0)
+      })
+      .sorted() {
         let whole = "\(temporary)/\(folder)"
         let files = try namesIfThere(inFolder: whole) ?? []
         paths += files.filter { $0.hasPrefix(nameOfEachProductsStream) }.sorted().map {

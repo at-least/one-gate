@@ -307,7 +307,7 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
   try inRepository(["a": "a"]) { folder in
     let given = "\(folder)/events"
     try write(["events": "given one\n"], in: folder)
-    var followed = EventStreamsOfARunFollowed(given: given, temporary: "\(folder)/tmp")
+    var followed = try EventStreamsOfARunFollowed(given: given, temporary: "\(folder)/tmp")
     #expect(try followed.look() == [Data("given one".utf8)])
     try write(
       [
@@ -333,14 +333,33 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
 /// and the opening answers that it is gone.
 @Test func aProductsStreamThatIsGoneWhenItIsOpenedIsPassedOver() throws {
   try inRepository(["a": "a"]) { folder in
+    var followed = try EventStreamsOfARunFollowed(
+      given: "\(folder)/events", temporary: "\(folder)/tmp")
     let gone = "\(folder)/tmp/swiftpm-test-output-abc/event-stream-0-ATests.jsonl"
     try write(["tmp/swiftpm-test-output-abc/event-stream-1-BTests.jsonl": "b one\n"], in: folder)
     try FileManager.default.createSymbolicLink(
       atPath: gone, withDestinationPath: "\(folder)/tmp/nowhere")
-    var followed = EventStreamsOfARunFollowed(given: "\(folder)/events", temporary: "\(folder)/tmp")
     #expect(try followed.look() == [Data("b one".utf8)])
     try FileManager.default.removeItem(atPath: "\(folder)/tmp/swiftpm-test-output-abc")
     try write(["events": "the join\n"], in: folder)
+    #expect(try followed.look().isEmpty)
+  }
+}
+
+/// A folder of SwiftPM's that stood in the temporary folder before the run began is not followed, as it is another swift test's,
+/// which was ended before it removed its own: the run's temporary folder is every step's, and a step that hangs is ended with its
+/// folder there. One made after is followed, and what the one before holds is read no more.
+@Test func aFolderOfSwiftPMsThatStoodThereBeforeIsNotFollowed() throws {
+  try inRepository(["a": "a"]) { folder in
+    let stale = "tmp/swiftpm-test-output-abc/event-stream-0-ATests.jsonl"
+    try write([stale: "old one\nold two\n"], in: folder)
+    var followed = try EventStreamsOfARunFollowed(
+      given: "\(folder)/events", temporary: "\(folder)/tmp")
+    #expect(try followed.look().isEmpty)
+    try write(
+      ["tmp/swiftpm-test-output-def/event-stream-0-BTests.jsonl": "new one\n"], in: folder)
+    #expect(try followed.look() == [Data("new one".utf8)])
+    try append(Data("old three\n".utf8), to: "\(folder)/\(stale)")
     #expect(try followed.look().isEmpty)
   }
 }
