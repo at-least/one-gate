@@ -76,13 +76,20 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "a13ca32e7e2dc795c8a849f3de80b7558c19eeaaf26195111618a8385c3722d3"
+package let hashOfWhatRunsAStep = "ed144064f36e3a5a0a4eb5f748a81919e08502b3c6b54b58094b81a9f2e2c7a6"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "a13ca32e: "
+  "ed144064: "
+  + "a \"swift-test\" that attemptInOneLog ends by the silence of its tests or by a record of their stream that was not read "
+  + "tells the warnings its tests recorded, or that there was none, as any other end of the step does: what the program "
+  + "printed is given to tellingWarningsOf before the refusal, as nothing of it comes back to the entry then, and the "
+  + "refusal ends with the entry's \"fix\", as each refusal of the step's own does. What is said of such an end changes "
+  + "alone, as no program is started and nothing is read or judged otherwise, so no step that passed before could fail now "
+  + "nor runs otherwise; and since the hash before that, "
+  + "a13ca32e: "
   + "TestsUnderWay.read counts a record that begins as one does and is neither whole nor the beginning of one too long to be "
   + "held as torn, so as not read, whatever kinds it holds, where by their kinds alone it passed over one that a process ended "
   + "within before its payload's kind, with another's whole record after it on the same line, took one of a case's start cut "

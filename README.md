@@ -632,8 +632,9 @@ is `true` is left out where it is not so.
     test is under way, until the next one's first test begins; both are bounded by `"stops-after"` alone. The refusal tells how long nothing came
     and the bound, the tests under way with their places, one alone as the one that hangs and several as those among
     which it is, and, last, what to do (mend what one of them waits for, or raise the key where a sound test runs alone
-    for longer, and not run it again as it is); no time is said of a test, as its task is made, and so begun, long
-    before its body runs where it waits for its turn, which is why OneGate bounds no test's time
+    for longer, and not run it again as it is), with the entry's `"fix"` behind it, as behind each failure; no time is
+    said of a test, as its task is made, and so begun, long before its body runs where it waits for its turn, which is
+    why OneGate bounds no test's time
     (`TestsUnderWay` in Sources/OneGateSteps/TestsUnderWay.swift). A test that is blocked in a call is ended too, which
     Swift Testing's `.timeLimit` does not do, so no rule asks for that. The value is written above the longest time in
     which one sound test of the step runs alone, as the last of a run does; `one-gate times` names the slowest. Where
@@ -651,7 +652,8 @@ is `true` is left out where it is not so.
     The tests skipped are named with
     the reason each gave, or that it gave none, and a run that skipped every one is refused. The warnings its tests
     recorded (`Issue.record("…", severity: .warning)`), which fail nothing, are counted and told, each with its test,
-    its place and its words, whether the run passed or failed, and where there was none that is said; past the bounds
+    its place and its words, whether the run passed, failed or was ended by `"stops-when-silent"` or by a record of its
+    stream that could not be read, and where there was none that is said; past the bounds
     that Sources/OneGateSteps/WarningsOfTests.swift names, it is said how many are left out and which file holds the
     whole output. A `"run"` whose program prints such warnings, as one that starts `swift test`, tells them too, and
     nothing where there is none; a step that a recorded pass skips tells none again.
