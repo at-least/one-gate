@@ -9,6 +9,7 @@ import Testing
 #if os(Linux)
   private let byAgy = "Co-Authored-By: agy (gemini-4-neon high)"
   private let byClaude = "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
+  private let byGemini = "Co-Authored-By: Gemini 4 Neon <g@example.com>"
   private let itsWriters: [String: any Sendable] = [
     "never-reviews-commits-written-by": ["agy", "Gemini"]
   ]
@@ -474,6 +475,300 @@ import Testing
       #expect(
         try reviewed.noted(on: plan, by: "standby") == ["standby a-model plan \(plan)^..\(plan) 0"],
         "\(given.text)")
+    }
+  }
+
+  private let gateThatCloses = describedGate(notReviewing: [], closing: ["api.example.com"])
+
+  /// What the timer's run says of `fake` where the repository closes a host that it needs.
+  private func whyHeld(_ name: String = "fake") -> String {
+    "\(name) reviews nothing of this repository, as it cannot work without api.example.com, by \"needs-hosts\" of its entry in "
+      + "the machine's file \(machineFile), and \"hosts-closed-to-reviews\" of one-gate.json of "
+      + "refs/remotes/origin/main at "
+  }
+
+  extension ReviewedRepository {
+    /// `name` cannot work without the host from now on.
+    fileprivate func needTheHost(by name: String) throws {
+      try change { machine in
+        var reviewers = try #require(machine["reviewers"] as? [[String: Any]])
+        let at = try #require(reviewers.firstIndex { $0["name"] as? String == name })
+        reviewers[at]["needs-hosts"] = ["api.example.com"]
+        machine["reviewers"] = reviewers
+      }
+    }
+  }
+
+  /// A reviewer that needs a host the repository closes has no part in what is reckoned where another of its kind may have all
+  /// that it would, and the run ends well: one that never reviews what a writer wrote is left out by one that reviews everything,
+  /// and by nobody that stands by, as such a one is given nothing that it may review, so that what would be due for it fails the
+  /// run, and what no other entry may have is read by the one that stands by.
+  @Test func aHeldReviewerIsLeftOutByAnotherOfItsKindAlone() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      try reviewed.have([("fake", itsWriters), ("other", [:]), ("standby", standingBy)])
+      try reviewed.needTheHost(by: "fake")
+      _ = try reviewed.pushed(["one-gate.json": gateThatCloses], "The host is closed", daysAgo: 3)
+      let claudes = try reviewed.wrote("a.txt", byClaude, daysAgo: 3)
+      let (end, text) = try reviewed.waiting(by: whoReads)
+      #expect(end == .exited(0), "\(text)")
+      #expect(text.components(separatedBy: whyHeld()).count == 2, "\(text)")
+      #expect(!text.contains("tried again in"), "\(text)")
+      #expect(try reviewed.lines(of: "order") == ["other"], "\(text)")
+      #expect(
+        try reviewed.noted(on: claudes, by: "other")
+          == ["other a-model range \(start)..\(claudes) 0"], "\(text)")
+      try reviewed.change { machine in
+        machine["reviewers"] = try #require(machine["reviewers"] as? [[String: Any]]).filter {
+          $0["name"] as? String != "other"
+        }
+      }
+      let agys = try reviewed.wrote("b.txt", byAgy, daysAgo: 3)
+      let agyRead = try reviewed.waiting(by: whoReads)
+      #expect(agyRead.end == .exited(0), "\(agyRead.text)")
+      #expect(try reviewed.lines(of: "order") == ["other", "standby"], "\(agyRead.text)")
+      #expect(
+        try reviewed.noted(on: agys, by: "standby") == [
+          "standby a-model range \(claudes)..\(agys) 0"
+        ],
+        "\(agyRead.text)")
+      _ = try reviewed.wrote("c.txt", byClaude, daysAgo: 3)
+      let held = try reviewed.waiting(by: whoReads)
+      #expect(held.end == .exited(1), "\(held.text)")
+      #expect(held.text.components(separatedBy: whyHeld()).count == 2, "\(held.text)")
+      #expect(
+        held.text.contains("one-gate: failed: \(reviewed.checkout), each said above"),
+        "\(held.text)")
+      #expect(try reviewed.lines(of: "order") == ["other", "standby"], "\(held.text)")
+    }
+  }
+
+  /// Another of its kind leaves a held reviewer out only where it never reviews nothing, so that it may have all that this one
+  /// would: beside one that is kept from the same writers the held one is reckoned with still, its range said by its name and read
+  /// by the other, and beside one that is kept from nothing it is left out, and nothing is said of a range of its.
+  @Test func aHeldReviewerIsLeftOutByOneThatNeverReviewsNothingAlone() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      try reviewed.have([("fake", itsWriters), ("other", itsWriters)])
+      try reviewed.needTheHost(by: "fake")
+      _ = try reviewed.pushed(["one-gate.json": gateThatCloses], "The host is closed", daysAgo: 3)
+      let claudes = try reviewed.wrote("a.txt", byClaude, daysAgo: 3)
+      let reckoned = try reviewed.waiting(by: whoReads)
+      #expect(reckoned.end == .exited(0), "\(reckoned.text)")
+      #expect(
+        reckoned.text.contains(
+          "\(reviewed.checkout) by fake: 2 commits up to \(claudes.prefix(12)) wait"),
+        "\(reckoned.text)")
+      #expect(reckoned.text.components(separatedBy: whyHeld()).count == 2, "\(reckoned.text)")
+      #expect(try reviewed.lines(of: "order") == ["other"], "\(reckoned.text)")
+      #expect(
+        try reviewed.noted(on: claudes, by: "other").contains {
+          $0.hasPrefix("other a-model range ")
+        },
+        "\(reckoned.text)")
+      try reviewed.change { machine in
+        var reviewers = try #require(machine["reviewers"] as? [[String: Any]])
+        let at = try #require(reviewers.firstIndex { $0["name"] as? String == "other" })
+        reviewers[at].removeValue(forKey: "never-reviews-commits-written-by")
+        machine["reviewers"] = reviewers
+      }
+      _ = try reviewed.wrote("b.txt", byClaude, daysAgo: 3)
+      let leftOut = try reviewed.waiting(by: whoReads)
+      #expect(leftOut.end == .exited(0), "\(leftOut.text)")
+      #expect(!leftOut.text.contains(" by fake: "), "\(leftOut.text)")
+      #expect(leftOut.text.components(separatedBy: whyHeld()).count == 2, "\(leftOut.text)")
+      #expect(try reviewed.lines(of: "order") == ["other", "other"], "\(leftOut.text)")
+    }
+  }
+
+  /// A plan that no entry may review waits for nobody, which the timer's run says once, with why each may not and what to write
+  /// into the machine's file, and reads on what another wrote.
+  @Test func aPlanThatNoEntryMayReviewIsSaidOnceAndWaitsForNobody() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      try reviewed.have([("fake", itsWriters), ("other", itsWriters)])
+      let agys = try reviewed.wrote("plans/a.md", byAgy)
+      let claudes = try reviewed.wrote("plans/b.md", byClaude)
+      let (end, text) = try reviewed.waiting(by: whoReads)
+      #expect(end == .exited(0), "\(text)")
+      let heldUp = "no reviewer may review the plan of \(agys.prefix(12)): "
+      #expect(text.components(separatedBy: heldUp).count == 2, "\(text)")
+      let line = try #require(text.split(separator: "\n").first { $0.contains(heldUp) })
+      #expect(line.contains("\(reviewed.checkout): \(heldUp)"), "\(text)")
+      #expect(
+        line.contains("fake does not, as \(agys.prefix(12)) has the line \"\(byAgy)\""), "\(text)")
+      #expect(line.contains("; other does not, as "), "\(text)")
+      #expect(
+        line.contains("write into \"reviewers\" of the machine's file \(machineFile) an entry"),
+        "\(text)")
+      #expect(try reviewed.lines(of: "order") == ["fake"], "\(text)")
+      #expect(try reviewed.noted(on: agys) == [], "\(text)")
+      #expect(
+        try reviewed.noted(on: claudes) == ["fake a-model plan \(claudes)^..\(claudes) 0"],
+        "\(text)")
+    }
+  }
+
+  /// one-gate review plan with no --reviewer asks those alone that may have the plan, which is said, and where the one that may
+  /// has its quota spent, that is noted as the gate lets the work through, as nobody else may read it.
+  @Test func aPlanByHandSkipsThoseThatMayNotAndNotesASpentQuotaWhereNoOtherMay() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      try reviewed.haveOneThatStandsBy()
+      let plan = try reviewed.wrote("plans/a.md", byAgy)
+      let (end, text) = try reviewed.review(
+        "plan", plan, by: "echo \"$who\" >>\"$home/order\"; echo 'QUOTA SPENT'; exit 1")
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        text.contains(
+          "one-gate review: fake is not asked to review the plan of \(plan.prefix(12)), as \(plan.prefix(12)) has the line "
+            + "\"\(byAgy)\""), "\(text)")
+      #expect(try reviewed.lines(of: "order") == ["standby"], "\(text)")
+      #expect(
+        text.contains("the gate lets the work on plans/a.md through, as each quota is spent"),
+        "\(text)")
+      #expect(try reviewed.noted(on: plan) == [], "\(text)")
+      let noted = try reviewed.noted(on: plan, by: "standby")
+      try #require(noted.count == 1, "\(noted)\n\(text)")
+      #expect(noted[0].contains("quota"), "\(noted)\n\(text)")
+    }
+  }
+
+  /// one-gate review range with no --reviewer notes the start by the first that does not stand by, cuts the range by the writers
+  /// of its commits, and refuses where no entry may review what waits first, with why each may not.
+  @Test func aRangeByHandWithNoReviewerNamedIsCutByTheWritersAndRefusedWhereNoneMay() throws {
+    try withAReviewedRepository { reviewed in
+      try reviewed.haveOneThatStandsBy()
+      let checkout = reviewed.checkout
+      let start = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+      let begun = try reviewed.asked(["range"])
+      #expect(begun.end == .exited(0), "\(begun.text)")
+      #expect(try reviewed.noted(on: start) == ["fake a-model start \(start)"], "\(begun.text)")
+      #expect(try reviewed.noted(on: start, by: "standby") == [], "\(begun.text)")
+      _ = try reviewed.wrote("a.txt", byClaude)
+      let claudes = try reviewed.wrote("b.txt", byClaude)
+      let agys = try reviewed.wrote("c.txt", byAgy)
+      let tip = try reviewed.wrote("d.txt", byAgy)
+      let first = try reviewed.asked(["range"])
+      #expect(first.end == .exited(0), "\(first.text)")
+      #expect(try reviewed.lines(of: "order") == ["fake"], "\(first.text)")
+      #expect(
+        try reviewed.noted(on: claudes) == ["fake a-model range \(start)..\(claudes) 0"],
+        "\(first.text)")
+      let second = try reviewed.asked(["range"])
+      #expect(second.end == .exited(0), "\(second.text)")
+      #expect(
+        second.text.contains(
+          "fake is not asked to review what waits first in \(checkout), as \(agys.prefix(12)) has the line"
+        ), "\(second.text)")
+      #expect(try reviewed.lines(of: "order") == ["fake", "standby"], "\(second.text)")
+      #expect(
+        try reviewed.noted(on: tip, by: "standby") == [
+          "standby a-model range \(claudes)..\(tip) 0"
+        ],
+        "\(second.text)")
+    }
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      try reviewed.have([("fake", itsWriters), ("other", itsWriters)])
+      let agys = try reviewed.wrote("a.txt", byAgy)
+      _ = try reviewed.wrote("b.txt", byAgy)
+      let (end, text) = try reviewed.asked(["range"])
+      #expect(end == .exited(1), "\(text)")
+      #expect(
+        text.contains(
+          "no reviewer may review what waits first in \(reviewed.checkout): fake does not, as \(agys.prefix(12)) has the "
+            + "line \"\(byAgy)\""), "\(text)")
+      #expect(text.contains("; other does not, as "), "\(text)")
+      #expect(
+        text.contains("write into \"reviewers\" of the machine's file \(machineFile) an entry"),
+        "\(text)")
+      #expect(try reviewed.lines(of: "order") == [], "\(text)")
+    }
+  }
+
+  /// Where the reviewer named by one-gate review baseline needs a host the repository closes, the refusal has another reviewer read
+  /// the repository, and never one that stands by, which reads a baseline of its own alone: where there is none but such a one, no
+  /// command is given.
+  @Test func aRefusedBaselineNamesAnotherReviewerThatDoesNotStandBy() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      try reviewed.haveOneThatStandsBy()
+      try reviewed.add(reviewer: "other", atOnce: 1)
+      try reviewed.needTheHost(by: "fake")
+      let tip = try reviewed.pushed(["one-gate.json": gateThatCloses], "The host is closed")
+      let withOther = try Data(contentsOf: URL(fileURLWithPath: "\(reviewed.home)/\(machineFile)"))
+      try reviewed.change { machine in
+        machine["reviewers"] = try #require(machine["reviewers"] as? [[String: Any]]).filter {
+          $0["name"] as? String != "other"
+        }
+      }
+      let refused = try reviewed.review("baseline", "--reviewer", "fake")
+      #expect(refused.end == .exited(1), "\(refused.text)")
+      #expect(refused.text.contains(whyHeld()), "\(refused.text)")
+      #expect(
+        !refused.text.contains("or have another reviewer read the repository"), "\(refused.text)")
+      #expect(!refused.text.contains("--reviewer standby"), "\(refused.text)")
+      #expect(try reviewed.noted(on: tip) == [], "\(refused.text)")
+      try withOther.write(to: URL(fileURLWithPath: "\(reviewed.home)/\(machineFile)"))
+      let named = try reviewed.review("baseline", "--reviewer", "fake")
+      #expect(named.end == .exited(1), "\(named.text)")
+      #expect(
+        named.text.contains(
+          "\nor have another reviewer read the repository: one-gate review baseline --reviewer other"
+        ), "\(named.text)")
+      let made = try reviewed.review("baseline", "--reviewer", "other")
+      #expect(made.end == .exited(0), "\(made.text)")
+      #expect(
+        try reviewed.noted(on: tip, by: "other") == ["other a-model baseline \(tip)"],
+        "\(made.text)")
+    }
+  }
+
+  /// An entry with both keys has those commits alone that name none of its writers and that no other entry may have: what its words
+  /// name is given to another that may, and what it and the other may not have holds the ranges up, which is said.
+  @Test func anEntryWithBothKeysHasWhatNoOtherMayReviewAndItsWordsNameNot() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      try reviewed.have([
+        ("claude", ["never-reviews-commits-written-by": ["Claude"]]),
+        (
+          "both",
+          [
+            "never-reviews-commits-written-by": ["Gemini"],
+            "stands-by-for-commits-no-other-entry-may-review": true,
+          ]
+        ),
+      ])
+      let claudes = try reviewed.wrote("a.txt", byClaude)
+      let first = try reviewed.waitingUntilNoneReads()
+      #expect(first.readers == ["both"], "\(first.text)")
+      #expect(
+        try reviewed.noted(on: claudes, by: "both") == [
+          "both a-model range \(start)..\(claudes) 0"
+        ],
+        "\(first.text)")
+      #expect(try reviewed.noted(on: claudes, by: "claude") == [], "\(first.text)")
+      let geminis = try reviewed.wrote("b.txt", byGemini)
+      let second = try reviewed.waitingUntilNoneReads()
+      #expect(second.readers == ["both", "claude"], "\(second.text)")
+      #expect(
+        try reviewed.noted(on: geminis, by: "claude") == [
+          "claude a-model range \(claudes)..\(geminis) 0"
+        ],
+        "\(second.text)")
+      #expect(try reviewed.noted(on: geminis, by: "both") == [], "\(second.text)")
+      let nobodys = try reviewed.wrote("c.txt", "\(byClaude)\n\(byGemini)")
+      let third = try reviewed.waiting(by: whoReads)
+      #expect(third.end == .exited(0), "\(third.text)")
+      #expect(try reviewed.lines(of: "order") == ["both", "claude"], "\(third.text)")
+      let heldUp =
+        "commits wait, and its ranges are held up at \(nobodys.prefix(12)), as no reviewer may review what waits there "
+      #expect(third.text.components(separatedBy: heldUp).count == 2, "\(third.text)")
+      let line = try #require(third.text.split(separator: "\n").first { $0.contains(heldUp) })
+      #expect(
+        line.contains(
+          "claude does not, as \(nobodys.prefix(12)) has the line \"\(byClaude)\""), "\(third.text)"
+      )
+      #expect(
+        line.contains("both does not, as \(nobodys.prefix(12)) has the line \"\(byGemini)\""),
+        "\(third.text)")
+      for name in ["claude", "both"] {
+        #expect(try reviewed.noted(on: nobodys, by: name) == [], "\(third.text)")
+      }
     }
   }
 #endif

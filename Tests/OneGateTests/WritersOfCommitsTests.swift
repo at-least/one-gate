@@ -161,3 +161,47 @@ func aMachinesFileThatSaysNoWriterOrLetsNobodyReviewIsRefused(entries: [String],
   }
   #expect("\(refused.map { "\($0)" } ?? "")".contains(says), "\(String(describing: refused))")
 }
+let byClaude = "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
+let byGemini = "Co-Authored-By: Gemini 4 Neon <g@example.com>"
+let byAgy = "Co-Authored-By: agy (gemini-4-neon high)"
+
+/// An entry may have both keys: it is kept from what its own words name, whoever else may not have it, and from what another
+/// entry may review, so that it has alone those commits that name none of its writers and that no other entry may have. The
+/// file gives it, as one that stands by, the words of each entry that does not.
+@Test func anEntryWithBothKeysIsKeptFromItsWritersAndFromWhatOthersMayReview() throws {
+  let file = try ReviewMachineFile(
+    machineFile([
+      ", \"never-reviews-commits-written-by\": [\"Claude\"]",
+      ", \"never-reviews-commits-written-by\": [\"Gemini\"], \"stands-by-for-commits-no-other-entry-may-review\": true",
+    ]), at: "/review.json")
+  try #require(file.reviewers.count == 2)
+  let (claude, both) = (file.reviewers[0], file.reviewers[1])
+  #expect(
+    file.reviewers.map(\.writers) == [
+      WritersOfAReviewer(neverReviewed: ["Claude"]),
+      WritersOfAReviewer(
+        neverReviewed: ["Gemini"],
+        standsByFor: [
+          EntryItStandsByFor(name: "r0", neverReviewed: ["Claude"])
+        ]),
+    ])
+  func commit(_ lines: [String]) -> [AttributedCommit] {
+    [AttributedCommit(commit: "c", lines: lines)]
+  }
+  // its own words keep it from a commit, whoever else may not have it
+  #expect(both.whyNotIts(commit([byGemini])) == .writtenBy(commit: "c", line: byGemini))
+  #expect(
+    both.whyNotIts(commit([byClaude, byGemini])) == .writtenBy(commit: "c", line: byGemini))
+  #expect(
+    claude.whyNotIts(commit([byClaude, byGemini])) == .writtenBy(commit: "c", line: byClaude))
+  // what another entry may have is that one's
+  #expect(both.whyNotIts(commit([byAgy])) == .standsBy(another: "r0"))
+  #expect(both.whyNotIts(commit([byClaude, byAgy])) == nil)
+  // what no other entry may have, and its own words name not, is its
+  #expect(both.whyNotIts(commit([byClaude])) == nil)
+  #expect(claude.whyNotIts(commit([byClaude])) == .writtenBy(commit: "c", line: byClaude))
+  #expect(
+    WhyNotItsToReview.standsBy(another: "r0").said.contains(
+      "it stands by, by \"stands-by-for-commits-no-other-entry-may-review\" of its entry in the machine's file, for what no "
+        + "other entry may review, and r0 may review this"))
+}
