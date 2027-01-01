@@ -1095,7 +1095,7 @@ func aFileThatChangedBeforeTheCheckOfTheStandardIsHeldToIt(asked: String, comman
     try setOriginOnGitHub("git@github.com:owner/app.git", in: sent.clone)
     let off = "\(sent.clone)/src/off.swift"
     let answers = [
-      // the repository is a private one, so that no name is looked for in it and no workflow asked of it
+      // the repository is a private one, so that no workflow is asked of it
       "gh": """
       [ -z "$changes" ] || printf 'let  a=1\\n' >'\(off)'
       printf 'owner/app\\t\\n'
@@ -1169,8 +1169,7 @@ func aRunWhereGhIsNotSignedInSaysSoAndQuotesNoAdvice(
     #expect(ran.log.contains("\(ofTheWorkflow)\(why)\(after)"), "\(ran.log)")
     #expect(
       ran.log.contains(
-        " kinds of key OneGate knows; no private repository's name was looked for, as GitHub did not give them: \(why)\(after)"
-      ),
+        " kinds of key OneGate knows, and none of its commits a file of git-crypt's in plaintext; "),
       "\(ran.log)")
     #expect(ran.log.contains("GH_TOKEN") == (status != 4), "\(ran.log)")
   }

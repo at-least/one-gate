@@ -158,26 +158,26 @@ func aGateOfARunThatWasStartedWithASignalIgnoredIsEndedByItAllTheSame(name: Stri
   }
 }
 
-/// A signal that ends the git that reads origin's address is no answer that origin is elsewhere: the reading ends with
-/// the signal's status, and says no pass, though the reader of its lines is gone.
+/// A signal that comes as git reads the commits is no answer that they hold nothing: the reading ends with the signal's
+/// status, and says no pass, though the reader of its lines is gone.
 @Test(arguments: [("PIPE", SIGPIPE), ("TERM", SIGTERM)])
-func aSignalWhileOriginIsReadEndsThePrivateNameCheckWithNoPass(name: String, signal: Int32) throws {
+func aSignalWhileTheCommitsAreReadEndsTheLookForKeysWithNoPass(name: String, signal: Int32) throws {
   try inRepository(["a": "a"]) { folder in
     try FileManager.default.createDirectory(
       atPath: "\(folder)/.stand-ins", withIntermediateDirectories: true)
     let standIn = """
       #!/bin/sh
-      case " $* " in *" remote.origin.url "*) kill -\(name) $PPID; while :; do :; done ;; esac
+      case " $* " in *" log "*) kill -\(name) $PPID; while :; do :; done ;; esac
       exec /usr/bin/git "$@"
 
       """
     try write([".stand-ins/git": standIn], in: folder)
     try makeExecutable("\(folder)/.stand-ins/git")
     let (end, text) = try attemptInOneLog(
-      [try besideTheTests("interrupted-gate"), "private-names", "--commit", "HEAD"], in: folder,
+      [try besideTheTests("one-gate"), "private-names", "--commit", "HEAD"], in: folder,
       environment: .ofThisProcess(adding: ["PATH": "\(folder)/.stand-ins:/usr/bin:/bin"]))
     #expect(end == .exited(128 + signal), "\(text)")
-    #expect(!text.contains("was looked for"), "\(text)")
+    #expect(!text.contains("holds none"), "\(text)")
   }
 }
 

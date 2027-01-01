@@ -161,7 +161,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     #expect(
       gate(["test"]).lines.contains(
         .passed(
-          "gate: keys, private repositories' names, whether the repository is to have GitHub's workflow, the plans' reviews and "
+          "gate: keys, secrets in plaintext, whether the repository is to have GitHub's workflow, the plans' reviews and "
             + "the commits' trailers were looked at by the gate that started this container"))
     )
     try FileManager.default.removeItem(atPath: "\(folder)/src.txt")

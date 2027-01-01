@@ -684,8 +684,7 @@ struct FindingsClone {
       }
       try FileManager.default.copyItem(atPath: proof.from, toPath: to)
     }
-    // the program's own author, and no hook: the user's hooks are for what a session commits, and this repository is
-    // private, so no message of it is read for private names
+    // the program's own author, and no hook: the user's hooks are for what a session commits
     let own = [
       "-C", clone, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", "-c",
       "user.name=one-gate",

@@ -148,7 +148,7 @@ private func gateAnswer(
         try looks.make(.description)
         say(
           .passed(
-            "gate: keys, private repositories' names, whether the repository is to have GitHub's workflow, the plans' "
+            "gate: keys, secrets in plaintext, whether the repository is to have GitHub's workflow, the plans' "
               + "reviews and the commits' trailers were looked at by the gate that started this container"
           ))
       } else {

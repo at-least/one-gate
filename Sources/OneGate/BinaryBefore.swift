@@ -90,7 +90,7 @@ struct FilesToReadAsNew {
   mutating func add(_ file: BinaryInAPatch, of commit: (id: String, short: String)?) throws {
     guard let path = file.written else {
       throw Refused(
-        "the look for keys and private names met a binary file whose path is longer than git writes twice in "
+        "the look for keys met a binary file whose path is longer than git writes twice in "
           + "\(bytesReadAtOnce) bytes, so whether it is text now is not known: give the file a shorter path"
       )
     }

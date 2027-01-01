@@ -84,8 +84,6 @@ private func memoryHeld(ofATextOf bytes: Int, madeOf block: String) throws -> (
   held: Int, said: String
 ) {
   try inRepository(["README.md": "a tool\n"]) { folder in
-    try setOriginOnGitHub(in: folder)
-    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     let text = "\(folder)/../text.md"
     try write(["../text.md": ""], in: folder)
     let file = try FileHandle(forWritingTo: URL(fileURLWithPath: text))
@@ -107,8 +105,8 @@ private func memoryHeld(ofATextOf bytes: Int, madeOf block: String) throws -> (
 
 /// It is held whole, so one past the bound is refused by its length, and no more of it is read.
 @Test func aTextPastItsBoundIsRefusedAndNotHeld() throws {
-  let short = try memoryHeld(ofATextOf: 17 << 20, madeOf: "of kite\n")
-  let long = try memoryHeld(ofATextOf: 300 << 20, madeOf: "of kite\n")
+  let short = try memoryHeld(ofATextOf: 17 << 20, madeOf: "of none\n")
+  let long = try memoryHeld(ofATextOf: 300 << 20, madeOf: "of none\n")
   for text in [short, long] {
     #expect(
       text.said.contains("holds more than the 16777216 bytes that --text reads"), "\(text.said)")
@@ -117,13 +115,11 @@ private func memoryHeld(ofATextOf bytes: Int, madeOf block: String) throws -> (
   #expect(long.held - short.held < 10_000_000, "\(short.held) bytes, then \(long.held)")
 }
 
-/// Below the bound it holds the text some times over, and nothing of each find, nor of each word of those joined by dots.
-@Test(arguments: ["kite ", "kite."])
-func theMemoryOfATextDoesNotFollowItsFinds(block: String) throws {
+/// Below the bound it holds the text some times over, and nothing of each find.
+@Test func theMemoryOfATextDoesNotFollowItsFinds() throws {
   let bytes = 4 << 20
   let none = try memoryHeld(ofATextOf: bytes, madeOf: "of none\n")
-  let text = try memoryHeld(ofATextOf: bytes, madeOf: block)
+  let text = try memoryHeld(ofATextOf: bytes, madeOf: "\(madeUpToken)\n")
   #expect(text.said.contains("ended with 0 after "), "\(text.said.suffix(500))")
-  // some 800 000 finds, at less than 32 bytes each: what is written of each is longer than what is read, by the words given
-  #expect(text.held - none.held < 25_000_000, "\(none.held) bytes, then \(text.held)")
+  #expect(text.held - none.held < 10_000_000, "\(none.held) bytes, then \(text.held)")
 }

@@ -252,24 +252,20 @@ private func keysRead(ofLines lines: [String]) -> [String] {
 /// What `one-gate private-names` ended with, and all it said, as it was printed.
 private func ended(
   _ words: [String], in folder: String,
-  listed: @escaping () throws -> [PrivateRepository] = { ["owner/kite"] },
   print: (String) throws -> Void = { _ in }
 ) -> (status: Int32, said: String) {
   var said: [String] = []
   let status = privateNamesMain(
     words, in: folder,
-    say: { said.append($0.asPrinted) }, print: print, privateRepositories: listed)
+    say: { said.append($0.asPrinted) }, print: print)
   return (status, said.joined(separator: "\n"))
 }
 
 /// What `one-gate test`'s look refused, as it is printed, or nil, and all it said.
-private func looked(
-  in folder: String, listed: () throws -> [PrivateRepository] = { ["owner/kite"] }
-) throws -> (refused: String?, said: [Line]) {
+private func looked(in folder: String) throws -> (refused: String?, said: [Line]) {
   var said: [Line] = []
   do {
-    try refuseKeysAndPrivateNames(
-      repository: folder, say: { said.append($0) }, privateRepositories: listed)
+    try refuseKeysAndPlaintext(repository: folder, say: { said.append($0) })
   } catch let refused as Refused {
     return (Line.failed(refused.description).asPrinted, said)
   }
@@ -347,7 +343,8 @@ private func shortOfHead(in folder: String) throws -> String {
     #expect(
       read.said.hasPrefix(
         "one-gate private-names: commit \(try shortOfHead(in: folder)) holds none of the \(kindsOfKeys.count) kinds of "
-          + "key OneGate knows and names none of the 1 private repositories GitHub gave ("),
+          + "key OneGate knows and no file of git-crypt's in plaintext; private repositories' names are not looked for ("
+      ),
       "\(read)")
   }
 }
@@ -618,21 +615,11 @@ func aPrivateKeyInOpenPGPsArmourIsFound(headers: String) {
   }
 }
 
-/// What a push publishes beside a commit's lines, by the look of `one-gate test`, whatever the repository: a private one,
-/// one whose origin is not on GitHub, and one on a machine where gh is signed out.
-@Test(
-  arguments: [
-    ("git@github.com:owner/tool.git", true), ("git@github.com:owner/kite.git", true),
-    ("/srv/tool.git", true), ("git@github.com:owner/tool.git", false),
-  ])
-func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSignedIn: Bool) throws
-{
-  let listed: () throws -> [PrivateRepository] = {
-    if isSignedIn { return ["owner/kite"] }
-    throw Refused("gh is not signed in here")
-  }
+/// What a push publishes beside a commit's lines, by the look of `one-gate test`, wherever origin is: on GitHub and off it.
+@Test(arguments: ["git@github.com:owner/tool.git", "/srv/tool.git"])
+func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String) throws {
   try inAClone(of: origin) { folder in
-    let none = try looked(in: folder, listed: listed)
+    let none = try looked(in: folder)
     #expect(none.refused == nil)
     #expect(
       "\(none.said)".contains(
@@ -647,7 +634,7 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
     try write(
       ["README.md": "a tool\n\(anthropic.whole)\n", "new.md": "\(anthropic.whole)\n"], in: folder)
     try write(["docs/\(anthropic.whole).md": "a\n\(anthropic.whole)\n"], in: folder)
-    let found = try looked(in: folder, listed: listed)
+    let found = try looked(in: folder)
     let refused = try #require(found.refused)
     #expect(
       refused.split(separator: "\n").dropLast() == [
@@ -660,11 +647,11 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
     #expect(!tells(refused, of: anthropic))
     #expect(found.said == [])
 
-    let ofTheCommit = ended(["--commit", "HEAD"], in: folder, listed: listed)
+    let ofTheCommit = ended(["--commit", "HEAD"], in: folder)
     #expect(ofTheCommit.status == keyFound)
     #expect(!tells(ofTheCommit.said, of: anthropic))
     try write(["../text.md": "As\nof \(anthropic.whole)\n"], in: folder)
-    let ofAText = ended(["--text", "../text.md"], in: folder, listed: listed)
+    let ofAText = ended(["--text", "../text.md"], in: folder)
     #expect(ofAText.status == keyFound)
     #expect(
       ofAText.said.hasPrefix(
@@ -703,8 +690,7 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
         + "HEAD and git rebase's edit or reword for an older one; a program is given its key by its environment, or from "
         + "a file that git ignores or encrypts; a test puts a made-up one together from two pieces as it runs, so that "
         + "no whole one stands in its file; a key that was pushed before, or shown anywhere else, is revoked with its "
-        + "maker too, as taking it out of the history does not undo that it was read; private repositories' names are "
-        + "looked for once no key is found")
+        + "maker too, as taking it out of the history does not undo that it was read")
   }
 }
 
@@ -729,27 +715,8 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
           + "holds the commit already, so the key is revoked with its maker, as taking it out of the files or the "
           + "history does not undo that it was read; a program is given its key by its environment, or from a file that "
           + "git ignores or encrypts; a test puts a made-up one together from two pieces as it runs, so that no whole one "
-          + "stands in its file; private repositories' names are looked for once no key is found")
+          + "stands in its file")
     }
-  }
-}
-
-/// What was asked for the names is told once no key is found: that a private repository's description is refused hides no
-/// key.
-@Test func aKeyIsRefusedBeforeWhatKeepsTheNamesFromBeingLookedFor() throws {
-  try inAClone { folder in
-    let listed: () throws -> [PrivateRepository] = {
-      [
-        PrivateRepository(
-          "owner/kite", description: "(formerly in PHP) of birds", nameMayBeSaid: false)
-      ]
-    }
-    let refused = try #require(try looked(in: folder, listed: listed).refused)
-    #expect(refused.contains("(formerly"), "\(refused)")
-    try write(["a.md": "\(anthropic.whole)\nof kite\n"], in: folder)
-    let withAKey = try #require(try looked(in: folder, listed: listed).refused)
-    #expect(withAKey.hasPrefix("a.md:1, not committed: an Anthropic key\n"))
-    #expect(!withAKey.contains("kite"))
   }
 }
 
@@ -835,7 +802,7 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
     try git(["rm", "--quiet", ".gitattributes"], in: folder)
     // by which each is binary, were it asked
     _ = try id([".gitattributes": "* -diff\n"], "The files checked out")
-    var look = LookAtWhatIsPublished(repository: folder, names: [], tellsLinesOfAMessage: true)
+    var look = LookAtWhatIsPublished(repository: folder)
     try look.read(commits: [before, itsOwn, after, ofALink])
     let short = { try gitAnswer(["rev-parse", "--short", $0], in: folder) }
     #expect(
@@ -871,7 +838,7 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
     try write(["a": "\u{0}", "c": "\u{0}"], in: folder)
     try commit("Binary again", in: folder)
     let after = try gitAnswer(["rev-parse", "HEAD"], in: folder)
-    var look = LookAtWhatIsPublished(repository: folder, names: [], tellsLinesOfAMessage: true)
+    var look = LookAtWhatIsPublished(repository: folder)
     try look.read(commits: [after, ofText])
     let short = try gitAnswer(["rev-parse", "--short", ofText], in: folder)
     #expect(
@@ -1028,7 +995,7 @@ func theAttributesThatACloneLacksAndDoesNotGetAreRefused(kind: KindOfAClone) thr
     func look(
       says words: String, _ read: (inout LookAtWhatIsPublished) throws -> Void
     ) throws {
-      var look = LookAtWhatIsPublished(repository: clone, names: [], tellsLinesOfAMessage: true)
+      var look = LookAtWhatIsPublished(repository: clone)
       let refused = #expect(throws: Refused.self) { try read(&look) }
       let said = "\(refused.map { "\($0)" } ?? "none, and found \(look.found)")"
       #expect(said.contains(words), "\(said)")
@@ -1063,7 +1030,7 @@ func theAttributesThatACloneLacksAndDoesNotGetAreRefused(kind: KindOfAClone) thr
     let ids = try files.keys.map { try gitAnswer(["rev-parse", "HEAD:\($0)"], in: folder) }
     for id in ids { try loseTheObject(id, in: folder) }
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
-    var look = LookAtWhatIsPublished(repository: folder, names: [], tellsLinesOfAMessage: true)
+    var look = LookAtWhatIsPublished(repository: folder)
     let refused = #expect(throws: Refused.self) { try look.read(commits: [tip]) }
     let first = try #require(ids.min())
     #expect(
@@ -1080,7 +1047,7 @@ func theAttributesThatACloneLacksAndDoesNotGetAreRefused(kind: KindOfAClone) thr
     try git(["sparse-checkout", "set", "--cone"], in: folder)
     try loseTheObject(attributes, in: folder)
     try write(["new.txt": "\(anthropic.whole)\n"], in: folder)
-    var look = LookAtWhatIsPublished(repository: folder, names: [], tellsLinesOfAMessage: true)
+    var look = LookAtWhatIsPublished(repository: folder)
     let refused = #expect(throws: Refused.self) { try look.readWhatIsNotCommitted(since: "HEAD") }
     #expect(
       refused?.description.contains(
@@ -1108,7 +1075,7 @@ func whatAPartialCloneCannotFetchIsRefusedWithItsMend(lacked: String) throws {
       if lacked == "git-crypt's" {
         _ = try filesOfGitCrypt(committedBy: [ofTheKey], repository: clone)
       } else {
-        var look = LookAtWhatIsPublished(repository: clone, names: [], tellsLinesOfAMessage: true)
+        var look = LookAtWhatIsPublished(repository: clone)
         try look.read(commits: [ofTheKey])
         #expect(look.found.flatMap(\.keysTold).count == 1)
       }
@@ -1136,7 +1103,7 @@ func whatAPartialCloneCannotFetchIsRefusedWithItsMend(lacked: String) throws {
     let attributes = try gitAnswer(["rev-parse", "HEAD:.gitattributes"], in: clone)
     try loseTheObject(attributes, in: clone)
     let refused = #expect(throws: Refused.self) {
-      var look = LookAtWhatIsPublished(repository: clone, names: [], tellsLinesOfAMessage: true)
+      var look = LookAtWhatIsPublished(repository: clone)
       try look.read(commits: [tip])
     }
     #expect(
@@ -1270,23 +1237,18 @@ func whatAPartialCloneCannotFetchIsRefusedWithItsMend(lacked: String) throws {
   }
 }
 
-/// A commit is read for keys where what origin holds is not known, which only the names need: in a clone with no branch of
-/// origin's fetched, and in a bare repository.
+/// A commit is read where what origin holds is not known: in a clone with no branch of origin's fetched, and in a bare
+/// repository.
 @Test func aCommitIsReadForKeysThoughOriginsBranchIsNotFetched() throws {
   try inAClone { folder in
     try git(["update-ref", "-d", "refs/remotes/origin/main"], in: folder)
-    let none = ended(["--commit", "HEAD"], in: folder)
-    #expect(none.status == 69)
-    #expect(
-      none.said.contains(
-        " holds none of the \(kindsOfKeys.count) kinds of key OneGate knows; no private repository's name was looked "
-          + "for in commit "), "\(none)")
+    #expect(ended(["--commit", "HEAD"], in: folder).status == 0)
     try commitAKey(in: folder)
     #expect(ended(["--commit", "HEAD"], in: folder).status == keyFound)
     let bare = "\(folder)/../bare.git"
     try git(["clone", "--quiet", "--bare", folder, bare], in: folder)
     #expect(ended(["--commit", "HEAD"], in: bare).status == keyFound)
-    #expect(ended(["--commit", "HEAD~1"], in: bare).status == 1)
+    #expect(ended(["--commit", "HEAD~1"], in: bare).status == 0)
   }
 }
 
@@ -1295,37 +1257,36 @@ private func commitAKey(in folder: String) throws {
   try commit("Written", in: folder)
 }
 
-/// The text is published as it is given back, by a program that reads the JSON line: the keys apart from the names, in a
-/// private repository too, and none of a key left.
+/// The text is published as it is given back, by a program that reads the JSON line: none of a key is left, and a word
+/// that may name a repository stands as it was, counted nowhere.
 @Test func eachKeyOfATextIsWrittenAsTheWordsGiven() throws {
   let pem = "\(line("BEGIN"))\n\(body(64))\n\(body(20))\n\(line("END"))"
   let slack = "xoxb-1234567890-\(body(24))"
-  let text = "of kite: \(anthropic.whole), \(anthropic.whole)\n\(pem)\nand \(slack)\n"
-  for (origin, name) in [("tool", "X"), ("kite", "kite")] {
-    try inAClone(of: "git@github.com:owner/\(origin).git") { folder in
-      try write(["../text.md": text], in: folder)
-      var printed: [String] = []
-      let result = ended(
-        ["--text", "../text.md", "--replaced-by", "X"], in: folder, print: { printed.append($0) })
-      #expect(result.status == 0, "\(result)")
-      #expect(printed == ["of \(name): X, X\nX\nand X\n"])
-      let told = try JSONSerialization.jsonObject(with: Data(result.said.utf8)) as? [String: Any]
-      #expect(
-        told?["keys"] as? [String: Int] == [anthropic.kind: 2, inPEM: 1, "a Slack token": 1])
-      #expect(told?["names"] as? [String: Int] == (origin == "tool" ? ["kite": 1] : [:]))
-      #expect(told?["replaced"] as? Int == (origin == "tool" ? 1 : 0))
-      #expect(
-        (told?["said"] as? String)?.hasPrefix("\(kindsOfKeys.count) kinds of key ") == true,
-        "\(result)")
-    }
+  try inAClone { folder in
+    try write(
+      [
+        "../text.md": "of kite: \(anthropic.whole), \(anthropic.whole)\n\(pem)\nand \(slack)\n"
+      ], in: folder)
+    var printed: [String] = []
+    let result = ended(
+      ["--text", "../text.md", "--replaced-by", "X"], in: folder, print: { printed.append($0) })
+    #expect(result.status == 0, "\(result)")
+    #expect(printed == ["of kite: X, X\nX\nand X\n"])
+    let told = try JSONSerialization.jsonObject(with: Data(result.said.utf8)) as? [String: Any]
+    #expect(told?["keys"] as? [String: Int] == [anthropic.kind: 2, inPEM: 1, "a Slack token": 1])
+    #expect(told?["names"] as? [String: Int] == [:])
+    #expect(told?["replaced"] as? Int == 0)
+    #expect(
+      (told?["said"] as? String)?.hasPrefix("\(kindsOfKeys.count) kinds of key ") == true,
+      "\(result)")
   }
 }
 
-/// The words may make a key with what stands beside a name they replace, and that text is not given back.
+/// The words may make a key with what stands beside a key they replace, and that text is not given back.
 @Test func aTextIsRefusedWhereTheWordsGivenMakeANewKey() throws {
   try inAClone { folder in
     let made = MadeUpKey(kind: "a Google key", beginning: "AQ.Ab", body: body(40))
-    try write(["../text.md": "of kite.Ab\(made.body)\n"], in: folder)
+    try write(["../text.md": "of \(anthropic.whole).Ab\(made.body)\n"], in: folder)
     var printed: [String] = []
     let refused = ended(
       ["--text", "../text.md", "--replaced-by", "AQ"], in: folder, print: { printed.append($0) })
@@ -1334,7 +1295,7 @@ private func commitAKey(in folder: String) throws {
     #expect(!tells(refused.said, of: made))
     #expect(
       refused.said.hasPrefix(
-        "one-gate private-names: once each key and name was replaced the text still holds a Google key, as the words "
+        "one-gate private-names: once each key was replaced the text still holds a Google key, as the words "
           + "given to --replaced-by make one with what stands beside them: give words that no key begins with ("
       ),
       "\(refused)")
@@ -1349,24 +1310,24 @@ private func commitAKey(in folder: String) throws {
 /// What the command is given may be a key itself, as a text in place of its file: no line of it says one.
 @Test func noWordTheCommandIsGivenIsToldWithItsKey() throws {
   try inAClone { folder in
-    try write(["a.md": "a\n", "\(anthropic.whole).md": "a kite\n"], in: folder)
+    try write(["a.md": "a\n", "\(anthropic.whole).md": "a\n"], in: folder)
     let given = [
       ["--text", anthropic.whole], ["--commit", anthropic.whole], [anthropic.whole],
       ["--text", "a.md", "--replaced-by", "of \(anthropic.whole)"],
       ["--text", "\(anthropic.whole).md"],
       ["--text", "\(anthropic.whole).md", "--replaced-by", "X"],
     ].map { ended($0, in: folder) }
-    #expect(given.map(\.status) == [1, 1, 1, 1, privateNameFound, 0])
+    #expect(given.map(\.status) == [1, 1, 1, 1, 0, 0])
     #expect(given.filter { tells($0.said, of: anthropic) }.map(\.said) == [])
     #expect(given.filter { !$0.said.contains("an Anthropic key") }.map(\.said) == [])
   }
 }
 
-/// A program tells by the status alone that a key was found, and takes no kind for a repository's name.
+/// A program tells by the status alone that a key was found, whatever else a command may end with.
 @Test func theStatusOfAKeyIsOfNothingElse() {
   let others =
     [
-      1, privateNameFound, notJudged, doneWithNoNote, passedAtTheSecondRunAlone,
+      1, notJudged, doneWithNoNote, passedAtTheSecondRunAlone,
       notSurelyTheCommits,
       couldNotRun, notEachLookedAt,
     ] + EndOfOneReview.allCases.map(\.status)

@@ -1,7 +1,7 @@
 /// Origin's address as the repository's config has it, nil where it has none: what names the repository. git remote
 /// get-url gives the address git connects to, which a config's url.<base>.insteadOf changes, to a mirror's folder on
-/// this machine for one: a public repository on GitHub would then be taken for one that is on no GitHub, and a private
-/// name in it pass.
+/// this machine for one: a repository on GitHub would then be taken for one that is on no GitHub, and its workflow not be
+/// judged (Workflow.swift).
 func configuredOrigin(of repository: String) throws -> String? {
   // each address of a remote that has several, the first being the one fetched from
   try answerWhereItPasses(git(["config", "--get-all", "remote.origin.url"]), in: repository)?

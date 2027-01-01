@@ -5,7 +5,7 @@ import Testing
 @testable import OneGateSteps
 
 private func described(_ description: String) -> PrivateRepository {
-  PrivateRepository("owner/heron", description: description, nameMayBeSaid: false)
+  PrivateRepository("owner/heron", description: description)
 }
 
 /// The end of its description says the names a private repository had, beside other words or alone.
@@ -84,43 +84,30 @@ func formerNamesThatDoNotReadAreRefusedWithTheTextToWrite(
 }
 
 /// As jq's `@tsv` writes it: a null description is an empty field, and a tab, a line break and a backslash in one are
-/// written, so no topic is taken for a description and none of it for a topic.
-@Test func aLineOfGitHubsListIsReadForTheNameTheDescriptionAndTheTopics() throws {
-  let none = privateRepository(listedAs: "owner/heron\t\tname-may-be-said")
+/// written.
+@Test func aLineOfGitHubsListIsReadForTheNameAndTheDescription() throws {
+  let none = privateRepository(listedAs: "owner/heron\t")
   #expect(none.name == "owner/heron")
   #expect(none.description == "")
-  #expect(none.nameMayBeSaid)
   let written = privateRepository(
-    listedAs: #"owner/heron\#tname-may-be-said\tof\\new\nbirds (formerly kite)\#tswift"#)
-  #expect(written.description == "name-may-be-said\tof\\new\nbirds (formerly kite)")
-  #expect(!written.nameMayBeSaid)
+    listedAs: #"owner/heron\#ta\tof\\new\nbirds (formerly kite)"#)
+  #expect(written.description == "a\tof\\new\nbirds (formerly kite)")
   #expect(try written.formerNames() == ["kite"])
 }
 
-/// A text's words are read without the hyphens at their ends, so a name with one there, now or before, is looked for
-/// without it. An origin's address has the whole name.
-@Test func aNameWithAHyphenAtAnEndIsFound() throws {
+/// An origin's address has the whole name, now or before, in any case, and another owner's of that name is another
+/// repository.
+@Test func aPrivateRepositoryIsKnownByItsWholeNameNowOrBefore() throws {
   let repositories: [PrivateRepository] = [
-    PrivateRepository(
-      "owner/heron-", description: "(formerly -Kite-.js, pond-)", nameMayBeSaid: false),
-    "owner/--",
+    PrivateRepository("owner/heron-", description: "(formerly Kite, pond-)"), "owner/reed",
   ]
-  let names = try NamesOfPrivateRepositories(of: repositories)
-  #expect(names.current == ["heron", "--"])
-  #expect(names.former == ["kite.js": "owner/heron-", "pond": "owner/heron-"])
-  #expect(
-    privateNamesIn("of heron-, -kite-.js and pond-'s ... -- way", among: names.all)
-      == ["heron", "kite.js", "pond"])
-  #expect(try privateRepository(named: "owner/heron", among: repositories) == nil)
-  #expect(try privateRepository(named: "owner/pond", among: repositories) == nil)
-  #expect(try privateRepository(named: "owner/pond-", among: repositories)?.name == "owner/heron-")
-}
-
-/// The names now and before are counted apart, and one that another repository has now is that one's.
-@Test func aFormerNameThatIsAnothersNameNowIsCountedOnce() throws {
-  let names = try NamesOfPrivateRepositories(of: [
-    described("(formerly Kite, reed, dotfiles)"), "owner/reed", "other/dotfiles",
-  ])
-  #expect(names.current == ["heron", "reed"])
-  #expect(names.former == ["kite": "owner/heron"])
+  func known(_ name: String) throws -> String? {
+    try privateRepository(named: name, among: repositories)?.name
+  }
+  #expect(try known("Owner/Heron-") == "owner/heron-")
+  #expect(try known("owner/kite") == "owner/heron-")
+  #expect(try known("owner/pond-") == "owner/heron-")
+  for other in ["owner/heron", "owner/pond", "other/kite", "other/reed"] {
+    #expect(try known(other) == nil, "\(other)")
+  }
 }

@@ -25,7 +25,7 @@ private func addCommits(
 }
 
 /// What a hook does: `one-gate private-names --commit --stdin` with the commits on its standard input, its two outputs
-/// apart, gh a program that counts its calls and gives two private repositories, and git one that counts them too.
+/// apart, gh a program that fails and counts its calls, and git one that counts them too.
 private func looked(
   at commits: [String], in folder: String
 ) throws -> (end: End, output: [String], errors: String, calls: (gh: Int, git: Int)) {
@@ -36,7 +36,7 @@ private func looked(
       "bin/gh": """
       #!/bin/sh
       echo "$*" >>'\(beside)/gh-calls'
-      printf 'owner/kite\\t\\nowner/reed\\t\\n'
+      exit 1
 
       """,
       "bin/git": """
@@ -63,44 +63,43 @@ private func looked(
   )
 }
 
-/// A push of many commits is one call, which asks GitHub once and starts as many programs of git's as for two, but for
+/// A push of many commits is one call, which asks GitHub nothing and starts as many programs of git's as for two, but for
 /// the four that ask of each further 500 whether a .gitattributes names git-crypt.
-@Test func aPushOfManyCommitsIsReadInOneCallThatAsksGitHubOnce() throws {
+@Test func aPushOfManyCommitsIsReadInOneCallThatAsksGitHubNothing() throws {
   try inRepository(["README.md": "a tool\n"]) { folder in
     try setOriginOnGitHub(in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     let commits = try addCommits(
-      600, first: "let key = \"\(madeUpToken)\"", last: "a\nas kite says", in: folder)
+      600, first: "let key = \"\(madeUpToken)\"", last: "a\n\(madeUpNpmToken)", in: folder)
     let short = { (at: Int) in try gitAnswer(["rev-parse", "--short", commits[at]], in: folder) }
 
     let read = try looked(at: commits, in: folder)
     #expect(read.end == .exited(66), "\(read)")
-    #expect(read.calls.gh == 1)
+    #expect(read.calls.gh == 0)
     #expect(
       read.output.dropLast() == [
         "\(try short(0)) key: src/a.txt:1: a GitHub token",
-        "\(try short(599)) name: src/a.txt:2: kite",
+        "\(try short(599)) key: src/a.txt:2: an npm token",
       ])
     #expect(
       read.output.last?.hasPrefix(
         "one-gate private-names: each of the 598 commits left holds none of the ") == true)
-    #expect(read.output.last?.contains(" names none of the 2 private repositories") == true)
     #expect(
       read.errors.hasPrefix("one-gate private-names: 2 of the 600 commits given are refused, "),
       "\(read.errors)")
     #expect(read.errors.contains("\nkey: each place above holds a key"), "\(read.errors)")
-    #expect(read.errors.contains("\nname: each place above names a private"), "\(read.errors)")
     #expect(!showsAnyOfTheToken("\(read)"))
 
     let two = try looked(at: [commits[0], commits[599]], in: folder)
     #expect(two.end == .exited(66), "\(two)")
-    #expect(two.calls.gh == 1)
+    #expect(two.calls.gh == 0)
     #expect(
       (two.calls.git...two.calls.git + 4).contains(read.calls.git), "\(two.calls), \(read.calls)")
     let none = try looked(at: Array(commits[1..<599]), in: folder)
     #expect(none.end == .exited(0), "\(none)")
     #expect(none.output.count == 1)
     #expect(none.errors == "")
+    #expect(none.calls.gh == 0)
   }
 }
 
@@ -135,14 +134,12 @@ private func looked(
   #expect(try gitCalls(40) == gitCalls(2))
 }
 
-/// What the last commit of a look adds, `times` over, and then its end. With `names`, origin is on GitHub, so that private
-/// names are looked for, which a stand-in for gh gives.
+/// What the last commit of a look adds, `times` over, and then its end.
 private struct LastText {
   var block = String(
     repeating: String(repeating: "one two ", count: 127) + "a, b, c\n", count: 1024)
   var times = 1
   var end = "\(madeUpToken)\n"
-  var names = false
 }
 
 /// The most memory held, in bytes, by a look at `count` commits and one that adds `text`, which ends with `status`, the
@@ -160,22 +157,11 @@ private func memoryHeld(
     try file.close()
     try commit("Data", in: folder)
     commits.append(try gitAnswer(["rev-parse", "HEAD"], in: folder))
-    try write(
-      [
-        "../ids": commits.map { "\($0)\n" }.joined(),
-        "../bin/gh": "#!/bin/sh\nprintf 'owner/kite\\t\\nowner/reed\\t\\n'\n",
-      ], in: folder)
-    try makeExecutable("\(folder)/../bin/gh")
-    if text.names {
-      try setOriginOnGitHub(in: folder)
-      try git(["update-ref", "refs/remotes/origin/main", "HEAD~1"], in: folder)
-    }
-    let programs = ProcessInfo.processInfo.environment["PATH"] ?? ""
+    try write(["../ids": commits.map { "\($0)\n" }.joined()], in: folder)
     let ran = try attemptInOneLog(
       [
-        "sh", "-c", "exec \"$@\" <../ids", "sh", "env", "PATH=\(folder)/../bin:\(programs)",
-        try besideTheTests("interrupted-gate"), "memory-of-one-gate", "private-names", "--commit",
-        "--stdin",
+        "sh", "-c", "exec \"$@\" <../ids", "sh", try besideTheTests("interrupted-gate"),
+        "memory-of-one-gate", "private-names", "--commit", "--stdin",
       ], in: folder)
     let said = ran.log
     try #require(ran.end == .exited(status), "\(said.prefix(5000))")
@@ -202,37 +188,19 @@ private func memoryHeld(
   #expect(many - few < 10_000_000, "\(few) bytes, then \(many)")
 }
 
-/// The look for names holds no more of a line than that for keys: of one of 25 MB, at whose end a name stands, no more
-/// than of one of 1 MB. The bound is 10 MB, which 25 passes with room; the look is one pass over the bytes, which a release
-/// build makes in half a second and the debug build of the tests in some seconds, where 41 MB took minutes alone on a Mac.
-@Test func theMemoryOfTheLookForNamesDoesNotFollowALine() throws {
-  func held(megabytes: Int) throws -> Int {
-    let block = String(
-      repeating: String(repeating: "one two ", count: 127) + "a, b, c;", count: 1024)
-    return try memoryHeld(
-      by: 1, endingIn: LastText(block: block, times: megabytes, end: " kite\n", names: true),
-      status: 65, told: "name: data.txt:1: kite")
-  }
-  let (short, long) = (try held(megabytes: 1), try held(megabytes: 25))
-  #expect(long - short < 10_000_000, "\(short) bytes, then \(long)")
-}
-
-/// Of what a commit holds its first places are held, and the rest counted: 300 times as many names and keys, which as
-/// places of their own would be some 60 MB, cost less than 10 MB.
+/// Of what a commit holds its first places are held, and the rest counted: 300 times as many keys, which as places of their
+/// own would be some 30 MB, cost less than 10 MB.
 @Test func theMemoryOfALookDoesNotFollowHowMuchIsFound() throws {
   func held(thousands: Int) throws -> Int {
     let (count, kept) = (thousands * 1000, 20)
-    let places =
-      (1...kept).map { "data.txt:\(2 * $0): a GitHub token" }
-      + (1...kept).map { "data.txt:\(2 * $0 - 1): kite" }
+    let places = (1...kept).map { "data.txt:\($0): a GitHub token" }
     return try memoryHeld(
       by: 1,
       endingIn: LastText(
-        block: String(repeating: "kite\n\(madeUpToken)\n", count: 1000), times: thousands, end: "",
-        names: true),
+        block: String(repeating: "\(madeUpToken)\n", count: 1000), times: thousands, end: ""),
       status: 66,
-      told: "key,name: " + places.joined(separator: "; ")
-        + "; \(count - kept) places more: a GitHub token; \(count - kept) places more: kite")
+      told: "key: " + places.joined(separator: "; ")
+        + "; \(count - kept) places more: a GitHub token")
   }
   let (few, many) = (try held(thousands: 1), try held(thousands: 300))
   #expect(many - few < 10_000_000, "\(few) bytes, then \(many)")

@@ -1036,20 +1036,12 @@ if place == "says" {
   exit(runGate([part], repository: FileManager.default.currentDirectoryPath, run: .all))
 }
 /// What a signal's lines are read of: a step that waits for a program, sent the signal by its name, or by the gate itself.
-if place == "private-names" {
-  // a commit's message read as one-gate private-names reads it, GitHub's list given
-  exit(
-    privateNamesMain(
-      Array(CommandLine.arguments.dropFirst(2)), say: say,
-      privateRepositories: { [PrivateRepository("owner/kite", nameMayBeSaid: false)] }))
-}
 if place == "memory-of-private-names" {
-  // one-gate private-names with the words after, GitHub's list given, how many bytes it printed of a text, and the most
+  // one-gate private-names with the words after, how many bytes it printed of a text, and the most
   // memory
   var printed = 0
   let status = privateNamesMain(
-    Array(CommandLine.arguments.dropFirst(2)), say: say, print: { printed = $0.utf8.count },
-    privateRepositories: { [PrivateRepository("owner/kite", nameMayBeSaid: false)] })
+    Array(CommandLine.arguments.dropFirst(2)), say: say, print: { printed = $0.utf8.count })
   print("ended with \(status) after \(printed) bytes\nheld at most \(mostMemoryHeld())")
   exit(0)
 }
