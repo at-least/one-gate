@@ -144,6 +144,29 @@ struct EventStreamOfARun {
   /// Of the records themselves, each of which has a payload with a kind of its own.
   private static let kindsOfRecords: Set<String> = ["event", "test"]
   private static let beginningOfAKind = Data(#""kind":""#.utf8)
+  /// How a record begins, how one of either form begins after its first byte, where a process ended within one and another's
+  /// follows it on the same line, and how one of the version read ends.
+  static let beginningOfARecord = Data(#"{"kind":""#.utf8)
+  static let beginningsOfRecords = [#"{"kind":"event","#, #"{"kind":"test","#].map {
+    Data($0.utf8)
+  }
+  static let endOfARecord = Data(#"},"version":"\#(versionOfTheEventStream).0"}"#.utf8)
+
+  /// Whether `line`, of which all is held, is one whole record: it begins as a record does and ends as one does, and no other
+  /// begins within it, as one does where a process ended within a record and another's follows on the same line. The beginning of
+  /// one too long to be held, of which the end is not held, is not.
+  static func isOneWholeRecord(_ line: Data) -> Bool {
+    !holdsABeginning(line.dropFirst()) && line.starts(with: beginningOfARecord)
+      && endHeld(of: line) == endOfARecord
+  }
+
+  /// As many of the last bytes as a record's end has.
+  static func endHeld(of bytes: Data) -> Data { Data(bytes.suffix(endOfARecord.count)) }
+
+  /// Whether a record begins within `bytes`, which are past the start of a line.
+  static func holdsABeginning(_ bytes: Data.SubSequence) -> Bool {
+    beginningsOfRecords.contains { bytes.range(of: $0) != nil }
+  }
 
   /// The kinds of the payloads that begin in `line`, which may be the beginning of a record alone: Swift Testing writes the
   /// kind before the messages, whose length nothing bounds. It is more than one where a process ended within a record and
@@ -209,38 +232,27 @@ struct EventStreamOfARun {
 private struct LineOfTheStream {
   let beginning: Data
   /// Whether it begins as a record does and ends as one does, and no other begins within it, as one does where a process
-  /// ended within a record and another's follows on the same line.
+  /// ended within a record and another's follows on the same line (`EventStreamOfARun.isOneWholeRecord`).
   let isOneWholeRecord: Bool
-
-  private static let beginningOfARecord = Data(#"{"kind":""#.utf8)
-  private static let beginningsOfRecords = [#"{"kind":"event","#, #"{"kind":"test","#].map {
-    Data($0.utf8)
-  }
-  private static let endOfARecord = Data(#"},"version":"\#(versionOfTheEventStream).0"}"#.utf8)
 
   /// Nil once all of `bytes` is taken.
   init?(from bytes: inout BytesRead, keeping most: Int) throws {
     let newline = UInt8(ascii: "\n")
     guard let first = try bytes.piece(endedBy: newline, ofAtMost: most) else { return nil }
     beginning = Data(first.bytes)
-    var (isOver, another) = (first.isTheLast, Self.holdsABeginning(beginning.dropFirst()))
-    var end = Self.endHeld(of: beginning)
+    var (isOver, another) = (
+      first.isTheLast, EventStreamOfARun.holdsABeginning(beginning.dropFirst())
+    )
+    var end = EventStreamOfARun.endHeld(of: beginning)
     while !isOver, let next = try bytes.piece(endedBy: newline) {
       // one may begin in what is held of the piece before
       let held = end + next.bytes
-      another = another || Self.holdsABeginning(held[...])
-      (isOver, end) = (next.isTheLast, Self.endHeld(of: held))
+      another = another || EventStreamOfARun.holdsABeginning(held[...])
+      (isOver, end) = (next.isTheLast, EventStreamOfARun.endHeld(of: held))
     }
     isOneWholeRecord =
-      !another && beginning.starts(with: Self.beginningOfARecord)
-      && end == Self.endOfARecord
-  }
-
-  /// As many of the last bytes as a record's end has.
-  private static func endHeld(of bytes: Data) -> Data { Data(bytes.suffix(endOfARecord.count)) }
-
-  private static func holdsABeginning(_ bytes: Data.SubSequence) -> Bool {
-    beginningsOfRecords.contains { bytes.range(of: $0) != nil }
+      !another && beginning.starts(with: EventStreamOfARun.beginningOfARecord)
+      && end == EventStreamOfARun.endOfARecord
   }
 }
 

@@ -76,13 +76,38 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "3b0204215f43144e320e6b38f7898c68fcaa025b3ff17e9c1d11a63d24729654"
+package let hashOfWhatRunsAStep = "ed144064f36e3a5a0a4eb5f748a81919e08502b3c6b54b58094b81a9f2e2c7a6"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "3b020421: "
+  "ed144064: "
+  + "a \"swift-test\" that attemptInOneLog ends by the silence of its tests or by a record of their stream that was not read "
+  + "tells the warnings its tests recorded, or that there was none, as any other end of the step does: what the program "
+  + "printed is given to tellingWarningsOf before the refusal, as nothing of it comes back to the entry then, and the "
+  + "refusal ends with the entry's \"fix\", as each refusal of the step's own does. What is said of such an end changes "
+  + "alone, as no program is started and nothing is read or judged otherwise, so no step that passed before could fail now "
+  + "nor runs otherwise; and since the hash before that, "
+  + "a13ca32e: "
+  + "TestsUnderWay.read counts a record that begins as one does and is neither whole nor the beginning of one too long to be "
+  + "held as torn, so as not read, whatever kinds it holds, where by their kinds alone it passed over one that a process ended "
+  + "within before its payload's kind, with another's whole record after it on the same line, took one of a case's start cut "
+  + "within it, with the beginning of another's after it, as the case's beginning, and passed over one cut before its payload's "
+  + "kind as a line of no record; whether a record is whole is asked of EventStreamOfARun.isOneWholeRecord, which "
+  + "LineOfTheStream keeps for the reader after the run, and what is said of such an end names a torn record. Such a record is "
+  + "the last a process wrote, and without its newline it is not given out to the read while the run goes on, as 2d4e3e27 "
+  + "below says, and every record Swift Testing writes of the version asked for is whole, so no step that passed before could "
+  + "fail now nor runs otherwise; and since the hash before that, "
+  + "26013651: "
+  + "detekt's configuration gives ElseCaseInsteadOfExhaustiveWhen ignoredSubjectTypes: "
+  + "['kotlinx.serialization.descriptors.SerialKind'], a sealed class, which kotlinx.serialization ships, so that a `when` "
+  + "over it with an `else` case is no longer refused: code generated or shipped as source is compiled against whichever "
+  + "version of the library its user has, and a `when` made exhaustive over one stops compiling once the library adds a "
+  + "subtype. The rule stays on and finds less by this alone, nothing else is judged otherwise, and detekt and a detekt task "
+  + "of Gradle are started by the same words, so no step that passed before could fail now nor runs otherwise; and since the "
+  + "hash before that, "
+  + "3b020421: "
   + "each runner of tests, a \"swift-test\", a \"gradle-test\", a \"node-test\" and an \"xcodebuild-test\", tells "
   + "TimeOfAStep how many tests it ran, the skipped among them, where it says so itself, after its last refusal; "
   + "RunTimes.Step keeps the count with the step's times and one-gate times says it, where a step that failed before it "

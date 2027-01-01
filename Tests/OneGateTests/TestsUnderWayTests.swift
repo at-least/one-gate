@@ -28,7 +28,7 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
   var text = #"{"kind":"event","payload":{"kind":"\#(kind)","messages":[]"#
   if let instant { text += #","instant":{"absolute":\#(instant),"since1970":0}"# }
   if let id { text += #","testID":"\#(id)""# }
-  return Data((text + "}}").utf8)
+  return Data((text + #"},"version":"\#(versionOfTheEventStream).0"}"#).utf8)
 }
 
 /// A test is under way from its `testStarted` until it ends, is skipped or is cancelled, and is told by its name and place.
@@ -191,6 +191,40 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
   ])
   #expect(underWay.notRead == 3)
   underWay.read([event("issueRecorded", of: flies, at: 2)])
+  #expect(underWay.notRead == 3)
+}
+
+/// A record that begins as one does and is not whole is counted, whatever kinds it holds, where it was passed over or taken as a
+/// case's beginning by them: one a process ended within before its payload's kind, with another's whole record after it on the same
+/// line, holds that one's kind alone; one of a case's start, cut within it, with the beginning of another's after it, holds the case's
+/// kind alone; and one cut before its payload's kind holds none, as a line of no record does. A line that begins as no record does is
+/// passed over as before.
+@Test func aRecordCutBeforeItsPayloadsKindIsCountedWhateverKindsTheLineHolds() {
+  var underWay = TestsUnderWay()
+  // a process ended within its record before the payload's kind, and another's issueRecorded follows whole on the same line
+  underWay.read([
+    Data(
+      #"{"kind":"event","payload":{{"kind":"event","payload":{"kind":"issueRecorded","messages":[]},"version":"6.3.0"}"#
+        .utf8)
+  ])
+  #expect(underWay.notRead == 1)
+  // a testCaseStarted cut within it, and the beginning of another's after it on the same line
+  underWay.read([
+    Data(
+      #"{"kind":"event","payload":{"kind":"testCaseStarted","messages":[{"symbol":"default","text":""#
+        .utf8)
+      + Data(#"{"kind":"event","payload":{"#.utf8)
+  ])
+  #expect(underWay.notRead == 2)
+  #expect(underWay.underWay().isEmpty)
+  // alone, cut before its payload's kind
+  underWay.read([Data(#"{"kind":"event","payload":{"#.utf8)])
+  #expect(underWay.notRead == 3)
+  // a line of no record, or empty, is passed over
+  underWay.read([Data(), Data("not a record".utf8)])
+  #expect(underWay.notRead == 3)
+  // a record of a kind nothing is taken from, whole, is passed over as before
+  underWay.read([event("issueRecorded", of: flies, at: 1)])
   #expect(underWay.notRead == 3)
 }
 

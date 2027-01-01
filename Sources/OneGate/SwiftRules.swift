@@ -172,6 +172,7 @@ enum SwiftRule: String, CaseIterable {
   case hostNameIsTheKernels = "host-name-is-the-kernels"
   case swiftTesting = "swift-testing"
   case noCVarargs = "no-c-varargs"
+  case failureSaysWhy = "failure-says-why"
 
   /// A rule is refused but where it is said here to be coming.
   var stage: StageOfARule {
@@ -179,7 +180,7 @@ enum SwiftRule: String, CaseIterable {
     case .noCrashInTestSupport, .errorIsNamed, .skipSaysWhy, .testCompiledOnLinux,
       .programWrittenByAChild, .noAssert, .entryCatches, .argumentsAtEntry, .oneOwner,
       .warningStaysAnError, .escapeByScalars,
-      .folderListIsSorted, .hostNameIsTheKernels:
+      .folderListIsSorted, .hostNameIsTheKernels, .failureSaysWhy:
       .coming
     default: .refused
     }
@@ -365,6 +366,7 @@ private final class SwiftRules: SyntaxVisitor {
       // a program that stands among tests has no function that uses it, and may end itself
       hostNamesAskedOfFoundation(in: tree, isOfTests: isOfTests, converter: converter)
     }
+    find(.failureSaysWhy) { failuresThatPrintAValueAlone(in: tree, converter: converter) }
   }
 
   private func find(_ rule: SwiftRule, _ found: () -> [FoundInSwift]) {

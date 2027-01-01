@@ -376,18 +376,33 @@ private final class DescribedRun {
     }
 
     /// Runs `words` under the entry's own program, with its variables and its bounds; `silentTests` where it runs Swift Testing's
-    /// tests, whose `"stops-when-silent"` is that of its tests and not of what it printed.
+    /// tests, whose `"stops-when-silent"` is that of its tests and not of what it printed. Then, where the run is ended by the
+    /// silence of its tests or by a record of its stream that was not read, it does not come back to the entry, so what it printed
+    /// is given to `tellingWarningsOf` first; and the refusal of that end, which says what to do, ends with the entry's `"fix"`
+    /// as each refusal of the step's own does (`fixed`).
     func attemptInOneLog(
       _ words: [String], in place: String, fix: String,
-      asItHangs: EndOfOneThatHangs? = nil, silentTests: SilentTests? = nil
+      asItHangs: EndOfOneThatHangs? = nil, silentTests: SilentTests? = nil,
+      tellingWarningsOf: (String) -> Void = { _ in }
     ) throws -> (end: End, log: String) {
-      try OneGateSteps.attemptInOneLog(
-        entry.under.map(filled) + words, in: place,
-        environment: entry.environment.mapValues(filled),
-        stoppingAfter: entry.stopsAfter.map(Duration.seconds) ?? programTimeBound,
-        orSilentFor: silentTests == nil ? entry.stopsWhenSilent : nil,
-        fix: entry.fix.isEmpty ? fix : entry.fix, asItHangs: asItHangs, telling: turn,
-        silentTests: silentTests, clock: clock)
+      do {
+        return try OneGateSteps.attemptInOneLog(
+          entry.under.map(filled) + words, in: place,
+          environment: entry.environment.mapValues(filled),
+          stoppingAfter: entry.stopsAfter.map(Duration.seconds) ?? programTimeBound,
+          orSilentFor: silentTests == nil ? entry.stopsWhenSilent : nil,
+          fix: entry.fix.isEmpty ? fix : entry.fix, asItHangs: asItHangs, telling: turn,
+          silentTests: silentTests, clock: clock, tellingWarningsOf: tellingWarningsOf)
+      } catch let refused as Refused {
+        // the two refusals of an end this process took are the silence of the tests and a record not read, which say what to do
+        guard silentTests != nil, case .stoppedByThisProcess = refused.end else { throw refused }
+        throw fixed(refused)
+      }
+    }
+
+    /// `refused` with what the entry says to do, where it says something.
+    func fixed(_ refused: Refused) -> Refused {
+      entry.fix.isEmpty ? refused : Refused("\(refused): \(entry.fix)", end: refused.end)
     }
 
     /// `refused` with what the entry says to do.
@@ -395,7 +410,7 @@ private final class DescribedRun {
       do {
         try work()
       } catch let refused as Refused where !entry.fix.isEmpty {
-        throw Refused("\(refused): \(entry.fix)", end: refused.end)
+        throw fixed(refused)
       }
     }
   }
@@ -444,6 +459,14 @@ private final class DescribedRun {
     // to that bound: this version takes the key as lacking (DescriptionReader.refuseTheSilenceOfSwiftTests)
     let silence = entry.stopsWhenSilent.map { SilentTests(events: events, silentFor: .seconds($0)) }
     if silence == nil { steps.say(saidOfNoSilence(of: entry)) }
+    // before how they ended, as a run that failed recorded some too; told as well where the run is ended by the silence of its
+    // tests or by a record of its stream not read, as then nothing of what it printed comes back here
+    func tellWarnings(of output: String) {
+      let warnings = saidOfWarnings(in: output)
+      for said in warnings.isEmpty ? ["its output holds no warning of its tests"] : warnings {
+        steps.say("\(entry.name): \(said)")
+      }
+    }
     let (end, output) = try running.attemptInOneLog(
       try tests.words(cores: cores, picked: chosen.count == whole.count ? nil : chosen)
         + wordsOfTheEventStream(to: events),
@@ -451,12 +474,8 @@ private final class DescribedRun {
       asItHangs: { program, output in
         try endOfHungSwiftTests(program, printingTo: output, root: root)
       },
-      silentTests: silence)
-    // before how they ended, as a run that failed recorded some too
-    let warnings = saidOfWarnings(in: output)
-    for said in warnings.isEmpty ? ["its output holds no warning of its tests"] : warnings {
-      steps.say("\(entry.name): \(said)")
-    }
+      silentTests: silence, tellingWarningsOf: tellWarnings)
+    tellWarnings(of: output)
     // the last line before the refusal, where "stops-after" alone ended a test that hangs
     if silence == nil, case .stoppedByThisProcess = end { steps.say(saidOfNoSilence(of: entry)) }
     let read = EventStreamOfARun(file: events, listed: chosen)
@@ -1044,11 +1063,15 @@ package struct SilentTests: Sendable {
 /// temporary folder `tmp` of this call's own, unless `environment` names a `TMPDIR`, which is the folder where SwiftPM
 /// keeps the stream of each test product's process meanwhile (`EventStreamsOfARunFollowed`). Both bounds go by `clock`; but
 /// where none of `silence`, `asItHangs`, `silentTests` and `telling` is given: ProcessRunner waits then, by the system's.
+/// Where `silentTests` ends the call by its refusal, by the silence of the tests or by a record of their stream that was not read,
+/// nothing of what the program printed comes back to the caller: `tellingWarningsOf` is given it first, that the caller tells
+/// what it has to of it, as the warnings its tests recorded (`test(_:_)` of a `DescribedSwiftTest` above).
 func attemptInOneLog(
   _ words: [String], in folder: String, environment: [String: String],
   stoppingAfter bound: Duration,
   orSilentFor silence: Int?, fix: String, asItHangs: EndOfOneThatHangs?, telling: String? = nil,
-  silentTests: SilentTests? = nil, clock: ClockOfBounds = { .now }
+  silentTests: SilentTests? = nil, clock: ClockOfBounds = { .now },
+  tellingWarningsOf: (String) -> Void = { _ in }
 ) throws -> (end: End, log: String) {
   if silence == nil, asItHangs == nil, telling == nil, silentTests == nil {
     let (end, log) = try attemptInOneLog(
@@ -1124,6 +1147,7 @@ func attemptInOneLog(
         if underWay.notRead > 0 {
           let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
           let end = End.stoppedByThisProcess(stop)
+          tellingWarningsOf(text)
           throw Refused(
             failure(
               text, why: why(text) + seen,
@@ -1137,6 +1161,7 @@ func attemptInOneLog(
             underWay: underWay.underWay(), silentFor: silentFor, bound: silentTests.silentFor)
           let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
           let end = End.stoppedByThisProcess(stop)
+          tellingWarningsOf(text)
           throw Refused(
             failure(
               text, why: why(text) + seen,

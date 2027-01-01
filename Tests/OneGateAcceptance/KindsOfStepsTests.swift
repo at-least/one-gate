@@ -310,12 +310,71 @@ func aSwiftTestWhoseTestsFallSilentIsEndedAndNamesTheTestUnderWay(system: String
       "\(hung.log)")
     #expect(hung.log.contains("as it hung, a thread stood in "), "\(hung.log)")
     #expect(hung.log.contains("do not run it again as it is"), "\(hung.log)")
+    // as for any other end of the step, the warnings of its tests are told before the refusal, and that there was none
+    let lines = hung.log.split(separator: "\n").map(String.init)
+    let quiet = try #require(
+      lines.firstIndex { $0 == "p: unit: its output holds no warning of its tests" }, "\(hung.log)")
+    #expect(lines[quiet + 1].hasPrefix("p: unit failed after"), "\(hung.log)")
     // no sooner than its bound, and within it and a small margin: the stacks of the tests' processes are taken before it is
     // ended
     let silent = try #require(hung.log.firstMatch(of: /as for ([0-9.]+) s no test began/)?.output.1)
     #expect(Double(silent).map { $0 >= 2 && $0 < 20 } == true, "\(hung.log)")
     let failed = try #require(hung.log.firstMatch(of: /unit failed after ([0-9.]+)s/)?.output.1)
     #expect(Double(failed).map { $0 < 30 } == true, "\(hung.log)")
+  }
+}
+
+/// A run ended by the silence of its tests tells the warnings its tests recorded before its refusal, as one that failed and one
+/// that came to its `"stops-after"` do, and ends with the entry's `"fix"`: neither was told or ended so before, as the run did not
+/// come back to the step from the refusal of its silence.
+@Test func aSwiftTestEndedByTheSilenceOfItsTestsTellsItsWarningsAndEndsWithTheFixOfItsEntry() throws
+{
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(name: "Kite", targets: [.testTarget(name: "KiteTests")])
+    """,
+    "Tests/KiteTests/KiteTests.swift": """
+    import Foundation
+    import Testing
+
+    @Test func warns() { Issue.record("its wing", severity: .warning) }
+    @Test func hangs() { Thread.sleep(forTimeInterval: 90) }
+    """,
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
+      "steps": [{"step": "unit", "stops-after": 600, "stops-when-silent": 2, "swift-test": {"package": "."},
+        "fix": "mend what hangs", "reads": ["Package.swift", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    let hung = try runs(in: folder)
+    #expect(hung.end == .exited(1), "\(hung.log)")
+    #expect(
+      hung.log.contains(
+        " s no test began or ended in its event stream, past the 2 s that \"stops-when-silent\" gives, "
+          + "with one test under way, which hangs: KiteTests.hangs() (KiteTests.swift:5:2)"),
+      "\(hung.log)")
+    // the warnings are told before the refusal, each with its test, its place and its words
+    let lines = hung.log.split(separator: "\n").map(String.init)
+    let warnings = try #require(
+      lines.firstIndex { $0 == "p: unit: its tests recorded 1 warning" }, "\(hung.log)")
+    #expect(
+      lines[warnings + 1].hasPrefix("p: unit: warning: warns() at KiteTests.swift:4:"),
+      "\(hung.log)")
+    #expect(lines[warnings + 1].hasSuffix(": its wing"), "\(hung.log)")
+    let failed = try #require(
+      lines.firstIndex { $0.hasPrefix("p: unit failed after") }, "\(hung.log)")
+    #expect(warnings < failed, "\(hung.log)")
+    // the refusal ends with what to do and the entry's "fix", as each failure of the step does
+    #expect(
+      lines.contains {
+        $0.hasSuffix("do not run it again as it is: mend what hangs")
+      }, "\(hung.log)")
+    #expect(!hung.log.contains("mend the test that hangs"), "\(hung.log)")
   }
 }
 
