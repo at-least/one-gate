@@ -494,7 +494,7 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
       environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null",
       quotaSpent: "QUOTA SPENT", tell: ["true"], atOnce: 1)
     for _ in 1...2 {
-      try noteAStartWhereNoneStands(in: clone, by: reviewer, again: "this") { _ in }
+      try noteAStartWhereNoneStands(in: clone, among: [reviewer], again: "this") { _ in }
       let after = try begins()
       #expect(Set(after.counted.starts) == [commits[2], side])
       #expect(after.lines.count == 5)

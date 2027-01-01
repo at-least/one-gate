@@ -78,6 +78,47 @@ func anAttributionLineNamesAWriterByTheWholeWordsItsNameBeginsWith(
   }
 }
 
+/// Where no start stands, one is noted by the first of the machine's file that does not stand by, whatever of them makes the
+/// review: one that stands by notes none. Where each stands by, which a file refuses, none is noted and that is refused.
+@Test func aStartIsNotedByTheFirstOfTheFileThatDoesNotStandBy() throws {
+  try cloneWithCommits(["two"]) { clone, commits in
+    func reviewer(_ name: String) -> Reviewer {
+      Reviewer(
+        name: name, model: "m", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
+        environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null", quotaSpent: "q",
+        tell: ["true"], atOnce: 1)
+    }
+    var standby = reviewer("standby")
+    standby.writers.standsByFor = [EntryItStandsByFor(name: "fake", neverReviewed: [])]
+    let fake = reviewer("fake")
+    /// The lines `reviewer` noted on `commit`, as origin has them.
+    func notedOnOrigin(by reviewer: String, on commit: String) throws -> [String] {
+      let (end, text) = try gitAttempt(
+        [
+          "--git-dir", "\(clone)/../origin.git", "notes", "--ref",
+          "refs/notes/commit-review/\(reviewer)", "show", commit,
+        ], in: clone)
+      return end == .exited(0) ? text.split(separator: "\n").map(String.init) : []
+    }
+    let refused = #expect(throws: (any Error).self) {
+      try noteAStartWhereNoneStands(in: clone, among: [standby], again: "this") { _ in }
+    }
+    #expect(
+      "\(refused.map { "\($0)" } ?? "")".contains(
+        "as each of the machine's file's reviewers stands by"),
+      "\(String(describing: refused))")
+    #expect(try notedOnOrigin(by: "standby", on: commits[1]) == [])
+    for _ in 1...2 {
+      // as reviewBranch has origin's notes fetched before it looks
+      try fetchReviewNotes(repository: clone, bound: .seconds(60)) { _ in }
+      try noteAStartWhereNoneStands(in: clone, among: [standby, fake], again: "this") { _ in }
+      let fakeLines = try notedOnOrigin(by: "fake", on: commits[1])
+      #expect(fakeLines == ["fake m start \(commits[1])"], "\(fakeLines)")
+      #expect(try notedOnOrigin(by: "standby", on: commits[1]) == [])
+    }
+  }
+}
+
 private func machineFile(_ entries: [String]) -> Data {
   let list = entries.enumerated().map { index, keys in
     "{\"name\": \"r\(index)\", \"model\": \"m\", \"at-once\": 1, \"given-to\": [\"send\"]\(keys)}"

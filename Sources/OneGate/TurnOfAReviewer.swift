@@ -23,11 +23,14 @@ struct TurnHad {
 let timeAroundAGivenReview = 30 * 60
 
 /// The one place where a turn of `reviewer` is had: made here by its agent, or given to its command, for every command that
-/// has a review made. nil, and said, where nothing is left of what is `asked` for. An error is thrown, and how far the turn
-/// came by then is told to `reaches`. A range that asks nobody anything is noted here, by no command.
+/// has a review made. `all` are the machine's file's reviewers, in their order: by the first of them that does not stand by a
+/// start is noted where none stands on the default branch (`noteAStartWhereNoneStands`). nil, and said, where nothing is left
+/// of what is `asked` for. An error is thrown, and how far the turn came by then is told to `reaches`. A range that asks nobody
+/// anything is noted here, by no command.
 func turnHad(
-  _ asked: TurnAsked, of clone: String, by reviewer: Reviewer, shown: [String], home: String,
-  times: TimesOfARun = TimesOfARun(), reaches: (StageOfATurn) -> Void = { _ in },
+  _ asked: TurnAsked, of clone: String, by reviewer: Reviewer, among all: [Reviewer],
+  shown: [String],
+  home: String, times: TimesOfARun = TimesOfARun(), reaches: (StageOfATurn) -> Void = { _ in },
   say: (Line) -> Void
 ) throws -> TurnHad? {
   func range(_ range: RangeAsked, as agent: Agent?, findings: String) throws -> TurnHad? {
@@ -59,7 +62,7 @@ func turnHad(
   case (.agent(let agent), .branch(let range, let task, let findings)):
     return try reviewBranch(
       range, of: clone, by: reviewer, as: agent, task: task, shown: shown, findings: findings,
-      home: home, bound: times.ofARange, reaches: reaches, say: say)
+      home: home, among: all, bound: times.ofARange, reaches: reaches, say: say)
   case (.command(let command), _):
     let repository = try reviewedName(of: clone)
     var notedHere: (range: RangeAsked, findings: String)?

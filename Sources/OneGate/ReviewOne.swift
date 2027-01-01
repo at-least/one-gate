@@ -334,7 +334,9 @@ extension NamedReview {
     }
     try refuseWhatIsNotItsToReview(by: reviewer, among: machine.reviewers, in: clone, say: say)
     let had = try turnHad(
-      turn, of: clone, by: reviewer, shown: shown, home: home, reaches: reaches, say: say)
+      turn, of: clone, by: reviewer, among: machine.reviewers, shown: shown, home: home,
+      reaches: reaches,
+      say: say)
     if let why = had?.failure { say(.failed("one-gate review: \(why)")) }
     return EndOfOneReview(had?.end)
   }

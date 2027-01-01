@@ -166,7 +166,8 @@ func reviewRangeOfACheckout(
       isARange
         ? .range(.next(dueAt: nil), findings: findings, startsAReviewer: true)
         : .part(part, findings: findings),
-      of: root, by: reviewer, shown: shown, home: home, reaches: reaches, say: say)
+      of: root, by: reviewer, among: asked.all, shown: shown, home: home, reaches: reaches, say: say
+    )
   }
 }
 
@@ -215,7 +216,7 @@ func reviewPlan(
     var stage = StageOfATurn.beforeTheReviewer
     do {
       let had = try turnHad(
-        .plan(plan, .now), of: root, by: reviewer, shown: shown, home: home,
+        .plan(plan, .now), of: root, by: reviewer, among: asked.all, shown: shown, home: home,
         reaches: {
           stage = $0
           reaches($0)

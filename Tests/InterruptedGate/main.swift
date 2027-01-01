@@ -765,7 +765,8 @@ if place == "range-with-a-bound" {
         }
         let had = try turnHad(
           .range(asked, findings: machine.findingsOrigin(), startsAReviewer: true),
-          of: FileManager.default.currentDirectoryPath, by: reviewer, shown: machine.shown,
+          of: FileManager.default.currentDirectoryPath, by: reviewer, among: machine.reviewers,
+          shown: machine.shown,
           home: NSHomeDirectory(), times: TimesOfARun(ofARange: bound), say: say)
         if let why = had?.failure { say(.failed(why)) }
         return EndOfOneReview(had?.end).status

@@ -351,4 +351,34 @@ import Testing
           == ["standby a-model read-part-1-of-1 ./ \(tip) 0"], "\(text)")
     }
   }
+
+  /// The first review of all in a repository may be a branch's, made by one that stands by as agy wrote its commit: the start
+  /// that is noted before its line is the first other entry's, where nothing counts yet and where ranges of an old program count
+  /// with no start, as one that stands by notes no start of a repository.
+  @Test(arguments: ["start", "range 1234567890abcdef1234567890abcdef12345678.."])
+  func aBranchReviewedByOneThatStandsByNotesItsStartByTheFirstOther(before: String) throws {
+    try withAReviewedRepository { reviewed in
+      try reviewed.haveOneThatStandsBy()
+      let checkout = reviewed.checkout
+      let start = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+      if before != "start" {
+        try reviewed.note("fake a-model \(before)\(start) 0", on: start)
+      }
+      try git(["switch", "--quiet", "--create", "kites"], in: checkout)
+      let tip = try reviewed.committed(["kite.txt": "a kite\n"], "A kite\n\n\(byAgy)")
+      try git(["push", "--quiet", "origin", "kites"], in: checkout)
+      try git(["switch", "--quiet", "main"], in: checkout)
+      let (end, text) = try reviewed.asked(["branch", "kites"])
+      #expect(end == .exited(0), "\(text)")
+      #expect(text.contains("fake is not asked to review the branch kites, as "), "\(text)")
+      #expect(try reviewed.lines(of: "order") == ["standby"], "\(text)")
+      #expect(
+        try reviewed.noted(on: tip, by: "standby") == ["standby a-model range \(start)..\(tip) 0"],
+        "\(text)")
+      // where ranges of an old program count with no start, the start stands where the next range begins, after them
+      #expect(try reviewed.noted(on: start).last == "fake a-model start \(start)", "\(text)")
+      #expect(try reviewed.noted(on: start, by: "standby") == [], "\(text)")
+      #expect(try reviewed.noted(on: tip, by: "fake") == [], "\(text)")
+    }
+  }
 #endif
