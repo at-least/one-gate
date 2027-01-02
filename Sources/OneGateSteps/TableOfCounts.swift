@@ -48,11 +48,10 @@ package let countsOfSteps = CountsOfSteps(
         sha256: "bc5ae188")
     case .xcodebuildTest:
       StepCount(
-        7,
-        "a folder of the run's record tells the numbers of the processes of the bundle alone whose name stands before a "
-          + "hyphen and the run's UUID, where one of a bundle that has no result counted for another whose name begins its own, "
-          + "and a run passed with the numbers of that one missing",
-        sha256: "a146f925")
+        8,
+        "the run of a scheme's tests is given -test-timeouts-enabled YES, so a test that runs past xcodebuild's allowance "
+          + "for one test fails, where it passed as long as the run was within its bound",
+        sha256: "abb2077a")
     case .gradleTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .detekt:
@@ -74,13 +73,17 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "e2ada76d95e015a4361151d28db0041792e2226f77770e424b87582d278e5aba"
+package let hashOfWhatRunsAStep = "595c820fa5dac960f08d0b43a406e471b3665d8d1fa6f8c55c45f7815f5343ec"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "e2ada76d: "
+  "595c820f: "
+  + "the run of an \"xcodebuild-test\"'s tests is given -test-timeouts-enabled YES, as a \"run\"'s xcodebuild is asked to "
+  + "give, so a test past xcodebuild's allowance fails where it passed, which raises the count of \"xcodebuild-test\" alone, "
+  + "as no other kind's words are changed: the build and the listing are started as before; and since the hash before that, "
+  + "e2ada76d: "
   + "a swift-test held to the silence of its tests is given no temporary folder of its call's own: it has the run's, by "
   + "TMPDIR and, on macOS, the variable of the system's folders, unless its entry names a TMPDIR, and each product's stream "
   + "is read in the folder TMPDIR names, where a folder of SwiftPM's that stood there before is passed over; the step is "

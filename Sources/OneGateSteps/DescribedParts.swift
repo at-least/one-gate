@@ -640,9 +640,7 @@ private final class DescribedRun {
     let reportsBefore = Result { try CrashReportsHeld(in: questions.reports) }
     let ((end, output), secondsOfTheTests) = try time.timed {
       try running.attemptInOneLog(
-        tests.words(
-          ["test-without-building", "-resultBundlePath", bundle] + choice,
-          destination: destination),
+        tests.wordsOfTheRun(resultBundle: bundle, choice: choice, destination: destination),
         in: root, fix: "mend the test that hangs",
         asItHangs: tellingBuildSettings(endWithStacksOfTheApps))
     }

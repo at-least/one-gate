@@ -670,8 +670,12 @@ is `true` is left out where it is not so.
     alone.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
     none before any test runs; then it runs them and holds the result bundle to the list. A line says how long the
-    build, the list and the tests each took, and the wait for a turn. To list them xcodebuild starts the app they run
-    in. `"under"` is put before the run alone, not before the build nor the listing: an app that stops where it is told
+    build, the list and the tests each took, and the wait for a turn. The run is given `-test-timeouts-enabled YES`, so a
+    test that runs past xcodebuild's allowance for one test fails, of XCTest or of Swift Testing: 10 minutes by default,
+    whatever the step's `"stops-after"` (`executionTimeAllowance` in Xcode's XCTestCase.h; `man xcodebuild` states no
+    default). A test that needs longer asks for it, by XCTest's `executionTimeAllowance`, which is rounded up to a whole
+    minute, or Swift Testing's `.timeLimit`. It bounds no hang outside a test's body. To list them xcodebuild starts the
+    app they run in. `"under"` is put before the run alone, not before the build nor the listing: an app that stops where it is told
     no address ends the gate before any test ran, so it is to start without one; and a build setting (`NAME=value`) that
     `"under"` adds to the run's words is refused, as nothing is built by it. An address found at the run goes to the
     tests as the variable `TEST_RUNNER_<NAME>` of the environment `"under"` starts xcodebuild in, which a test reads as
