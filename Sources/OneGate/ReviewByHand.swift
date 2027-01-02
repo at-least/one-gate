@@ -27,7 +27,8 @@ struct ReviewersAsked {
     return some
   }
 
-  /// Those of them that a part of a path is given to: one that stands by reads none unless it is named.
+  /// Those of them that a part of a path is said to be due to: one that stands by reads none unless it is named, as `--reviewer`
+  /// names it (`partDueLongest`).
   var ofParts: ReviewersAsked { isOfOneName ? self : only { !$0.standsBy } }
 
   /// The refusal of a name that the file of `machine` does not give, but those of `all`.
@@ -113,7 +114,10 @@ func reviewRangeOfACheckout(
     return []
   }
   let isARange = try !begin.waiting(upTo: begin.last).isEmpty
-  var asked = isARange ? asked : asked.ofParts
+  // the part asked for where no range waits: one that stands by has one that is of no baseline of its own only where --reviewer
+  // names it, and else a baseline of its own alone, as by its own accord
+  let part = PartsAsked.anyNow(named: asked.isOfOneName)
+  var asked = asked
   if isARange, !asked.all.allSatisfy(\.writers.mayHaveAll), let first = try begin.steps().first {
     asked = try asked.only(
       thoseThatMayReview: "what waits first in \(root)", attributed(first, in: root),
@@ -131,7 +135,7 @@ func reviewRangeOfACheckout(
     let reads = try pathsBeingRead(in: root).reads.filter { !$0.open.isEmpty }
     guard !reads.isEmpty else { return [] }
     let named = asked.inOrder.map(\.name).joined(separator: ", ")
-    asked = asked.only { partDueLongest(reads, .anyNow, for: $0) != nil }
+    asked = asked.only { partDueLongest(reads, part, for: $0) != nil }
     guard !asked.inOrder.isEmpty else {
       say(
         .passed(
@@ -161,8 +165,9 @@ func reviewRangeOfACheckout(
     return try turnHad(
       isARange
         ? .range(.next(dueAt: nil), findings: findings, startsAReviewer: true)
-        : .part(.anyNow, findings: findings),
-      of: root, by: reviewer, shown: shown, home: home, reaches: reaches, say: say)
+        : .part(part, findings: findings),
+      of: root, by: reviewer, among: asked.all, shown: shown, home: home, reaches: reaches, say: say
+    )
   }
 }
 
@@ -211,7 +216,7 @@ func reviewPlan(
     var stage = StageOfATurn.beforeTheReviewer
     do {
       let had = try turnHad(
-        .plan(plan, .now), of: root, by: reviewer, shown: shown, home: home,
+        .plan(plan, .now), of: root, by: reviewer, among: asked.all, shown: shown, home: home,
         reaches: {
           stage = $0
           reaches($0)

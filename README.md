@@ -293,7 +293,10 @@ below).
     repository up, with the first such commit, why each entry may not have it and what to write into the machine's file, and
     no run fails by it. The ranges of a repository are read in order, so its later ones wait behind that commit; its plans
     and parts and every other repository are reviewed on. A review asked for by `--reviewer`, or by `one-gate review one`,
-    that the named entry may not have is refused before anything is begun, with the command that has another make it.
+    that the named entry may not have is refused before anything is begun, with the command that has another make it: one
+    that reviews on this machine is named before one whose reviews are given to a command (`NotItsToReview` in
+    Sources/OneGate/WritersOfCommits.swift), and where there is none but such a one, `one-gate review one` names it with the
+    machine where it reviews, as on this one it would give the review on for ever.
   - Of the ranges and parts of one repository there is one review at a time on a machine, whoever makes it. A plan has
     one reader at a time, and waits for no range.
 - `one-gate review plan <commit> [--reviewer <name>]`, in a checkout, reviews the plan a pushed commit of documents alone

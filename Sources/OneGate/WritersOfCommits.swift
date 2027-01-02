@@ -21,7 +21,8 @@ struct EntryItStandsByFor: Equatable {
 /// A commit with the attribution lines of its message (`attributed`).
 struct AttributedCommit: Equatable {
   let commit: String
-  /// Each as it is written.
+  /// Each as it is written, cut to `bytesOfALineOfAMessage` bytes and `attributionLinesOfACommit` lines of a commit at the most
+  /// (`attributed`).
   let lines: [String]
 
   /// The first of its lines that names a writer by one of `words`.
@@ -55,9 +56,20 @@ func canNameAWriter(_ word: String) -> Bool {
 /// How many commits one git is asked about, whose ids are words of its command.
 private let commitsAskedAtOnce = 500
 
+/// How many bytes of a line of a commit's message are held as `attributed` reads it: an attribution line is far shorter and
+/// the name of its writer stands at the beginning of it, so what stands past them in a line is read past and changes nothing.
+let bytesOfALineOfAMessage = 4 * 1024
+
+/// How many attribution lines of one commit are kept, the first of its last paragraph: a message that holds more is read past
+/// after them, and names its writers in those alone.
+let attributionLinesOfACommit = 64
+
 /// `commits` of `clone`, in their order, each with the attribution lines of its message's last paragraph. They are read here and
 /// not by git's `%(trailers)`, which takes a paragraph for no trailers where too few of its lines look like one, and would so take a
-/// commit for one that nobody known wrote. The messages are read line by line, and those lines alone are kept.
+/// commit for one that nobody known wrote. What git prints is read as it comes, by a pipe, one line of a message in memory at
+/// once and `bytesOfALineOfAMessage` bytes of it at the most: what stands past them in a line is read past, as the name of a
+/// writer stands at its beginning, and a line whose first bytes are blank alone is taken for blank. Of a commit
+/// `attributionLinesOfACommit` attribution lines are kept, the first, and the rest are read past.
 func attributed(_ commits: [String], in clone: String) throws -> [AttributedCommit] {
   var lines: [String: [String]] = [:]
   for start in stride(from: 0, to: commits.count, by: commitsAskedAtOnce) {
@@ -65,24 +77,33 @@ func attributed(_ commits: [String], in clone: String) throws -> [AttributedComm
     var commit = ""
     var isAfterABlankLine = false
     // no message holds a NUL, as git ends one there
-    let words = git([
-      "log", "--no-walk=unsorted", "--no-show-signature", "--no-notes", "--no-patch",
-      "--format=%x00%H%n%B",
-    ])
-    try eachLine(printedBy: words + some, in: clone) { line in
-      if line.hasPrefix("\0") {
-        commit = String(line.dropFirst())
-        isAfterABlankLine = false
-      } else if line.allSatisfy(\.isWhitespace) {
-        isAfterABlankLine = true
-      } else {
+    let words =
+      git([
+        "log", "--no-walk=unsorted", "--no-show-signature", "--no-notes", "--no-patch",
+        "--format=%x00%H%n%B",
+      ]) + some
+    try reading(whatIsPrintedBy: words, in: clone) { printed in
+      while let line = try printed.part(
+        endedBy: UInt8(ascii: "\n"), keepingTheFirst: bytesOfALineOfAMessage)
+      {
+        // by its bytes: a text's hasPrefix walks a line of combining marks in time that grows with the square of its length
+        if line.first == 0 {
+          commit = String(decoding: line.dropFirst(), as: UTF8.self)
+          isAfterABlankLine = false
+          continue
+        }
+        let text = String(decoding: line, as: UTF8.self)
+        if text.allSatisfy(\.isWhitespace) {
+          isAfterABlankLine = true
+          continue
+        }
         if isAfterABlankLine { lines[commit] = nil }
         isAfterABlankLine = false
-        if line.range(of: attributionAsWritten, options: [.caseInsensitive, .anchored]) != nil {
-          lines[commit, default: []].append(line.trimmingCharacters(in: .whitespaces))
-        }
+        guard text.range(of: attributionAsWritten, options: [.caseInsensitive, .anchored]) != nil,
+          lines[commit, default: []].count < attributionLinesOfACommit
+        else { continue }
+        lines[commit, default: []].append(text.trimmingCharacters(in: .whitespaces))
       }
-      return false
     }
   }
   return commits.map { AttributedCommit(commit: $0, lines: lines[$0] ?? []) }
@@ -149,17 +170,28 @@ func withoutThoseThatStandBy(_ reviewers: [Reviewer]) -> [Reviewer] {
 struct NotItsToReview: Error, CustomStringConvertible {
   let description: String
 
-  /// Of `what` by `reviewer`. `instead` is the command that has it made by another, for the name of that one.
+  /// Of `what` by `reviewer`. `instead` is the command that has it made by another, for the name of that one. Of those that
+  /// may, one that reviews here is named before one whose reviews are given to a command, and where there is none but such a
+  /// one and `whereGivenTo` is given, that says, for its name, where its command is to run, which stands before the command:
+  /// `one-gate review one` gives such a review on for ever where it is started (`reviewOne`), so that is a machine where the
+  /// other reviews.
   init(
     _ what: String, by reviewer: Reviewer, _ why: WhyNotItsToReview, _ commits: [AttributedCommit],
-    among all: [Reviewer], instead: (_ another: String) -> String
+    among all: [Reviewer], instead: (_ another: String) -> String,
+    whereGivenTo: ((_ another: String) -> String)? = nil
   ) {
     let refused = "\(reviewer.name) does not review \(what), as \(why.said)"
-    if let another = all.first(where: { $0.whyNotIts(commits) == nil }) {
+    let may = all.filter { $0.whyNotIts(commits) == nil }
+    guard let another = may.first(where: { $0.agent != nil }) ?? may.first else {
+      description = "\(refused), nor may another entry: \(mendOfWhatNobodyMayReview)"
+      return
+    }
+    if another.agent == nil, let whereGivenTo {
+      description =
+        "\(refused): have it reviewed by \(another.name), which may, \(whereGivenTo(another.name)): \(instead(another.name))"
+    } else {
       description =
         "\(refused): have it reviewed by \(another.name), which may: \(instead(another.name))"
-    } else {
-      description = "\(refused), nor may another entry: \(mendOfWhatNobodyMayReview)"
     }
   }
 

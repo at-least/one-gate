@@ -173,7 +173,7 @@ func reviewABranch(
         hasAsked = true
         var review = ReviewOfABranch(
           branch: asked.branch, range: range, task: task, clone: clone, repository: repository,
-          shown: machine.shown, findings: findings, home: home, times: times)
+          shown: machine.shown, findings: findings, home: home, times: times, ofTheFile: given)
         if let end = try review.endOnOrigin(afterAFetch: false, say: say) { return end }
         var those = try ReviewersAsked(asked.reviewer, of: machine)
         if !given.allSatisfy(\.writers.mayHaveAll) {
@@ -225,16 +225,18 @@ private struct ReviewOfABranch {
   let findings: String
   let home: String
   let times: TimesOfARun
+  /// The machine's file's reviewers, by the first of which that does not stand by a start is noted where none stands.
+  let ofTheFile: [Reviewer]
   /// What each reviewer said of its spent quota, by its name.
   private var saidOfQuotas: [String: String] = [:]
 
   init(
     branch: String, range: NamedRange, task: Data, clone: String, repository: String,
-    shown: [String], findings: String, home: String, times: TimesOfARun
+    shown: [String], findings: String, home: String, times: TimesOfARun, ofTheFile: [Reviewer]
   ) {
     (self.branch, self.range, self.task) = (branch, range, task)
     (self.clone, self.repository, self.shown) = (clone, repository, shown)
-    (self.findings, self.home, self.times) = (findings, home, times)
+    (self.findings, self.home, self.times, self.ofTheFile) = (findings, home, times, ofTheFile)
   }
 
   /// The review had by the first of `reviewers` whose quota is not spent.
@@ -307,8 +309,8 @@ private struct ReviewOfABranch {
       let why: String
       do {
         let had = try turnHad(
-          .branch(range, task: task, findings: findings), of: clone, by: reviewer, shown: shown,
-          home: home, times: times, reaches: { comes(to: $0) },
+          .branch(range, task: task, findings: findings), of: clone, by: reviewer, among: ofTheFile,
+          shown: shown, home: home, times: times, reaches: { comes(to: $0) },
           say: { line in
             // wherever it stands in the line, as the command may begin each with words of its own
             if let words = line.text.range(of: saidOfASpentQuota) {

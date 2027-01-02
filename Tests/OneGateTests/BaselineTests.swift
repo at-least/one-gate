@@ -110,7 +110,7 @@ private func inAClone(_ work: (Clone) throws -> Void) throws {
     try clone.note("fake m baseline \(commit)", on: commit)
     let reads = try clone.reads()
     #expect(partDueLongest(reads, .due(at: Date()), for: "fake") != nil)
-    #expect(partDueLongest(reads, .anyNow, for: "other") == nil)
+    #expect(partDueLongest(reads, .anyNow(named: false), for: "other") == nil)
     let named = PartsAsked.named(
       NamedPart(path: "./", commit: commit, part: RangePart(index: 1, of: 1)))
     #expect(partDueLongest(reads, named, for: "other") == nil)
