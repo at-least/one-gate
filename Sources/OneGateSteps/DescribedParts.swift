@@ -817,6 +817,9 @@ private final class DescribedRun {
             + "runs where the gate runs in a sandbox too, as xcodebuild runs no exit test in one; or have the program end "
             + "with a status, where it is a tool of its own")
       }
+      // after the last refusal, as each runner of tests tells its count: a step refused for a crash keeps none, as one
+      // whose tests failed
+      TimeOfAStep.current?.ran(tests: whatRan.ends.count, skipped: whatRan.skipped.count)
     }
   }
 
@@ -829,7 +832,6 @@ private final class DescribedRun {
     let off = Set(listed.off.filter(tests.holds)).union(
       tests.heldByNone(listed.off, others: others)
     ).sorted()
-    TimeOfAStep.current?.ran(tests: ran.ends.count, skipped: ran.skipped.count)
     steps.say(
       "\(name): \(ran.ends.count) tests ran, as xcodebuild lists them"
         + saidSkipped(ran.skipped, noReason: XcodeTestsRan.noReason)

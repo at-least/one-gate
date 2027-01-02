@@ -73,13 +73,18 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "a33849b8daff9a6a575f8fdceef2f14ae127b0cdeee894065a9dea7d050aadeb"
+package let hashOfWhatRunsAStep = "afb985947ff0700cb25f1a69ef832fb73cc74a7c9117767436ee771df20d9b12"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "a33849b8: "
+  "afb98594: "
+  + "an \"xcodebuild-test\" tells TimeOfAStep how many tests it ran, the skipped among them, after its last refusal, where it "
+  + "told it before the reports of crashes were read, so that a step refused for a crash of what it built after every test passed "
+  + "keeps no count with its times, as a step whose tests failed keeps none: every step that passed runs and is judged as before, "
+  + "and no step that passed before could fail now nor runs otherwise; and since the hash before that, "
+  + "a33849b8: "
   + "the run of an \"xcodebuild-test\"'s tests is given -test-timeouts-enabled YES, as a \"run\"'s xcodebuild is asked to "
   + "give, so a test past xcodebuild's allowance fails where it passed, which raises the count of \"xcodebuild-test\" alone, "
   + "as no other kind's words are changed: the build and the listing are started as before; and since the hash before that, "

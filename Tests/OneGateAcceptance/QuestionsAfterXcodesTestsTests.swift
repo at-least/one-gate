@@ -150,6 +150,8 @@ private struct Ran {
   let record: String?
   /// Where the gate stopped, as it tells the program that started it.
   let stopped: String
+  /// The times the run kept in its clone, as a gate keeps them by RunTimer; nil where it kept none, as where no step ran.
+  let times: RunTimes?
 
   /// Whether `words` stand after the line that says how many tests ran.
   func says(_ words: String) -> Bool {
@@ -235,8 +237,29 @@ private func run(
         .split(separator: "\n").count,
       xcodeAsked: try String(contentsOfFile: "\(state)/xcode-asked", encoding: .utf8),
       record: record.flatMap { try? String(contentsOfFile: "\($0)/record", encoding: .utf8) },
-      stopped: (try? String(contentsOfFile: "\(state)/stopped", encoding: .utf8)) ?? "")
+      stopped: (try? String(contentsOfFile: "\(state)/stopped", encoding: .utf8)) ?? "",
+      times: try timesKept(in: folder))
   }
+}
+
+/// The times a run of the gate kept in the clone at `folder`, where `one-gate times` reads them: one line, the run's. Nil where no
+/// file is there; one that is there and cannot be read is a failure of the test, not a run that kept none.
+private func timesKept(in folder: String) throws -> RunTimes? {
+  let file = "\(folder)/.git/gate-records/times"
+  guard FileManager.default.fileExists(atPath: file) else { return nil }
+  let decoder = JSONDecoder()
+  decoder.dateDecodingStrategy = .iso8601
+  let text = try String(contentsOfFile: file, encoding: .utf8)
+  return try decoder.decode(
+    RunTimes.self,
+    from: Data(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8))
+}
+
+/// How many tests a step ran, the skipped among them, as RunTimes.Tests keeps them with the step's time. That type is read here,
+/// not made: its memberwise initializer is OneGateSteps' own, and this target takes the module through OneGate alone.
+private struct Count: Equatable {
+  let ran: Int
+  let skipped: Int
 }
 
 /// The build and the tests each make the clock of their part go on by a second or more, where a list takes what it takes.
@@ -250,6 +273,49 @@ private func run(
     ), "\(ran.text)")
   #expect(try #require(Int(line.1)) >= 2)
   #expect(try #require(Int(line.2)) >= 1)
+}
+
+/// What the step ran is kept with its time after its last refusal, as each runner of tests keeps it: by what the record says ran
+/// and was skipped where the step passed, and by nothing where the step was refused for a crash of what it built after every test
+/// passed, or for a test that failed.
+@Test func aStepOfXcodesTestsKeepsItsCountWithItsTimeAfterItsLastRefusal() throws {
+  /// How many the step ran and skipped among them, as the run kept them with its time; nil where it kept no count.
+  func counted(_ ran: Ran) -> Count? {
+    ran.times?.steps.first { $0.name == "p/tests" }?.tests.map {
+      Count(ran: $0.ran, skipped: $0.skipped)
+    }
+  }
+  // two tests, one skipped for a reason of its own
+  let skipped = try run([
+    "lists-lands": "",
+    "record.json": """
+    {"testNodes": [{"name": "KiteTests", "nodeType": "Unit test bundle", "children": [
+      {"name": "flies()", "nodeType": "Test Case", "nodeIdentifier": "flies()", "result": "Passed"},
+      {"name": "lands()", "nodeType": "Test Case", "nodeIdentifier": "lands()", "result": "Skipped", "children": [
+        {"name": "Test skipped: no wind", "nodeType": "Skip Message"}]}]}]}
+    """,
+    "xcresulttool-does": #"cat "$state/record.json"; exit"#,
+  ])
+  #expect(skipped.end == .exited(0), "\(skipped.text)")
+  #expect(
+    skipped.text.contains(
+      "tests: 2 tests ran, as xcodebuild lists them, 1 of them skipped: KiteTests/lands() (the reason given: no wind)"
+    ),
+    "\(skipped.text)")
+  #expect(counted(skipped) == Count(ran: 2, skipped: 1), "\(skipped.text)")
+  // one test, none skipped
+  let one = try run([:])
+  #expect(one.end == .exited(0), "\(one.text)")
+  #expect(counted(one) == Count(ran: 1, skipped: 0), "\(one.text)")
+  // every test passed, and the step was refused for a crash of what it built: a step that passed alone keeps its count
+  let crashed = try run(withNoLog.merging(["crashed": ofTheTests]) { $1 })
+  #expect(crashed.end == .exited(1), "\(crashed.text)")
+  #expect(crashed.text.contains(testsRan), "\(crashed.text)")
+  #expect(counted(crashed) == nil, "\(crashed.text)")
+  // a test failed before the count of what ran was kept
+  let failed = try runOfTestsThatFail(["flies()": ["no wind"]], reports: [:])
+  #expect(failed.end == .exited(1), "\(failed.text)")
+  #expect(counted(failed) == nil, "\(failed.text)")
 }
 
 /// Its build is stopped at the bound, or its tests are: no test need have failed.

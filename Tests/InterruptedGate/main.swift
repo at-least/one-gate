@@ -475,7 +475,8 @@ func questions(_ words: [String]) -> QuestionsAfterXcodesTests {
 }
 if place == "steps-of-xcodebuild" {
   // every step of the folder's one-gate.json, with the questions after its tests that the first eight words tell; a word after
-  // them is the text that the names of the first step's tests to run hold, as a run by hand asks
+  // them is the text that the names of the first step's tests to run hold, as a run by hand asks. The times of the run are kept
+  // in the repository as a gate keeps them, by RunTimer, for a test to read what a step counted
   let words = Array(CommandLine.arguments.dropFirst(2))
   let repository = FileManager.default.currentDirectoryPath
   let parts = exitOnError {
@@ -487,7 +488,17 @@ if place == "steps-of-xcodebuild" {
     }
     return described.gateParts(of: whole, afterXcodesTests: questions(words))
   }
-  exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
+  let timer = RunTimer()
+  let status =
+    saidWhenSignalled {
+      RunTimer.$current.withValue(timer) { runGate(parts, repository: repository, run: .all) }
+    }
+  if let times = timer.times(commit: nil, on: "macOS, Swift 1", passed: status == 0) {
+    exitOnError {
+      try times.keep(in: try RunTimes.file(in: try Repository(holding: repository)))
+    }
+  }
+  exit(status)
 }
 if place == "crashes-in-the-log" {
   // what the log tells of crashes since the second given, by the questions that the words after it tell or, with none, those

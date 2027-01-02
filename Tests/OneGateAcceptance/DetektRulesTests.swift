@@ -1,5 +1,6 @@
 import Foundation
 import OneGate
+import OneGateFixtures
 import Testing
 
 /// Each rule a detekt configuration states, by its rule set, read as both files are written: a rule set at the left
@@ -159,3 +160,95 @@ private struct RulesStated {
   #expect(read.stated.keys.sorted() == ["comments", "style"])
   #expect(read.stated["style"]?.keys.sorted() == ["ForbiddenMethodCall", "MaxLineLength"])
 }
+
+#if os(Linux)  // Java is on the Linux machines alone, as KindsOfStepsTests and TimesTests say of Gradle
+  /// A `when` over kotlinx.serialization.descriptors.SerialKind may hold an `else` case, by ignoredSubjectTypes of
+  /// ElseCaseInsteadOfExhaustiveWhen in detektConfiguration, and one over a sealed class of a project's own may not: the pinned
+  /// detekt, by the words of a step with OneGate's configuration, reads sources that declare the library's class and a class of
+  /// their own, resolves each `when`'s subject (no line is left to the compiler's errors, which would blind the rule) and reports
+  /// the `else` of the second alone. Each class takes a constructor parameter, as AbstractClassCanBeInterface, on, refuses a sealed
+  /// class with no state of its own, and has three subtypes, so that UseIfInsteadOfWhen, which asks `if` for a `when` of two
+  /// branches, says nothing. The detekt jar is the classpath, as it holds the Kotlin library.
+  @Test func aWhenOverSerialKindMayHoldAnElseCaseAndOneOverASealedClassOfTheProjectMayNot() throws {
+    let jar = try Jar.detekt.fetched(into: jarFolder)
+    let jdk = URL(fileURLWithPath: try programOnPath("java")).resolvingSymlinksInPath()
+      .deletingLastPathComponent().deletingLastPathComponent().path
+    let files = [
+      "kotlinx/serialization/descriptors/SerialKind.kt": """
+      package kotlinx.serialization.descriptors
+
+      sealed class SerialKind(val number: Int)
+
+      data object A : SerialKind(1)
+
+      data object B : SerialKind(2)
+
+      data object C : SerialKind(3)
+
+      """,
+      "example/Local.kt": """
+      package example
+
+      sealed class Local(val number: Int)
+
+      data object One : Local(1)
+
+      data object Two : Local(2)
+
+      data object Three : Local(3)
+
+      """,
+      "example/Checks.kt": """
+      package example
+
+      import kotlinx.serialization.descriptors.A
+      import kotlinx.serialization.descriptors.B
+      import kotlinx.serialization.descriptors.C
+      import kotlinx.serialization.descriptors.SerialKind
+
+      fun overSerialKind(kind: SerialKind): Int =
+        when (kind) {
+          A -> 1
+          B -> 2
+          C -> 3
+          else -> 0
+        }
+
+      fun overLocal(value: Local): Int =
+        when (value) {
+          One -> 1
+          Two -> 2
+          Three -> 3
+          else -> 0
+        }
+
+      """,
+    ]
+    try inFolder { folder in
+      try write(files, in: folder)
+      // started in the folder of the sources, as a step starts detekt in the repository's root: it names each finding by its
+      // path from there
+      let ran = try attemptInOneLog(
+        detekt(reading: folder, classpath: jar, jdkHome: jdk, jvmTarget: "21"), in: folder)
+      #expect(!ran.log.contains("compiler errors found during analysis"), "\(ran.log)")
+      #expect(ran.end == .exited(2), "\(ran.log)")
+      // at the `when` of overLocal, and nowhere else
+      let checks = try #require(files["example/Checks.kt"]).split(
+        separator: "\n", omittingEmptySubsequences: false)
+      let overLocal = try #require(checks.firstIndex { $0.contains("when (value)") }) + 1
+      #expect(
+        findings(in: ran.log)
+          == [
+            "e: \(folder)/example/Checks.kt:\(overLocal):3 When expression with sealed class subject should not contain an "
+              + "`else` case. [ElseCaseInsteadOfExhaustiveWhen]"
+          ], "\(ran.log)")
+    }
+  }
+
+  /// The lines of detekt's output that report a finding: `e: path:line:column message [Rule]`.
+  private func findings(in log: String) -> [String] {
+    log.split(separator: "\n").filter {
+      $0.hasSuffix("]") && $0.range(of: #"\.kt:\d+:\d+ "#, options: .regularExpression) != nil
+    }.map(String.init)
+  }
+#endif
