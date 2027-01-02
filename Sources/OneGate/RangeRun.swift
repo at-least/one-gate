@@ -53,12 +53,14 @@ func howToReviewInACopy(
 /// The prompt of a range: the machine's words, then what is given, what is reviewed, and how to answer
 /// (`howToReviewInACopy`). `notReviewed` are the entries that count for the range (`RangeNotReviewed`), and `bound` is the
 /// seconds that the review has. Where `isBegunBefore`, the titles that `titlesKept` gives stand beside the copy, and of a
-/// range that `stands` on another branch than the default one the task that it was written for.
+/// range that `stands` on another branch than the default one the task that it was written for. `filesToReview` and
+/// `whyNotDivided` are those of its `RangeDivision`.
 func rangePrompt(
   own: String, repository: String, in clone: String, layout: ReviewSandboxLayout,
   on system: GateSystem = .current, range: ReviewRange,
   stands: WhereARangeStands, form: RangeCopyForm,
-  notReviewed: [PathNotReviewed], closed: ClosedHosts?, bound: Int, isBegunBefore: Bool
+  notReviewed: [PathNotReviewed], closed: ClosedHosts?, bound: Int, isBegunBefore: Bool,
+  filesToReview: [String]? = nil, whyNotDivided: String? = nil
 ) throws -> String {
   let leftOut = leftOutOfAReview.joined(separator: " ")
   let count = "\(range.commits.count) commit\(range.commits.count == 1 ? "" : "s")"
@@ -81,6 +83,24 @@ func rangePrompt(
       + "them. One exception: a fault in one of them that breaks what is under review is a point, which names the file at "
       + "fault and each file outside those paths that it breaks. \(descriptionFile) is reviewed itself, a change of those "
       + "entries too."
+  let divided =
+    filesToReview.map { files in
+      let other = GateSystem.allCases.filter { $0 != system }.map(\.rawValue).joined(
+        separator: " and ")
+      let list = "\(layout.range)/\(filesToReviewOfTheRange)"
+      return
+        " The gate of this repository runs on Linux and on macOS, and each has its own review of the range. This one, on "
+        + "\(system.rawValue), judges \(system.rawValue)'s files: the \(files.count) file\(files.count == 1 ? "" : "s") that \(list) "
+        + "names, one on each line, as a JSON string where a line cannot hold the name. The rest of the tree and of the "
+        + "difference is there for you to build with and to understand those files by, and is judged by the review on \(other). Raise a point "
+        + "about a file of \(other)'s only where a fault in it breaks a file that \(filesToReviewOfTheRange) names, and name both files in it."
+    } ?? ""
+  let notDivided =
+    whyNotDivided.map {
+      " The range could not be divided among the systems of the repository's gate, as \(onOneLineWithoutKeys($0)): all of it is "
+        + "yours to review, on \(system.rawValue), where a file that macOS alone builds can be read and not built. Say so in a point about "
+        + "such a file."
+    } ?? ""
   let raised =
     isBegunBefore
     ? " \(layout.range)/raised.txt holds the titles of the points that were raised of commits of this range in reviews that were "
@@ -99,7 +119,7 @@ func rangePrompt(
       + "password or address of it in a point."
   return own.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + """
     The repository is \(repository). Review the range \(range.words) \(whose), \(count). \(given) The \
-    paths that may hold secrets are left out (\(leftOut)).\(standing)\(task)\(raised)
+    paths that may hold secrets are left out (\(leftOut)).\(standing)\(divided)\(notDivided)\(task)\(raised)
 
     \(try howToReviewInACopy(
       of: range.tip, in: clone, layout: layout, on: system, closed: closed, bound: bound)) \
@@ -112,21 +132,29 @@ func rangePrompt(
 /// reviewer's program, as Linux starts none with a word of 128 KiB.
 let taskOfTheRange = "task.txt"
 
-/// The range of a clone reviewed by one of the machine's reviewers, under the repository's lock, and the end noted on origin as R2's
-/// line on the range's tip: its points written as findings first, in one commit with their proofs, and a failure as the
-/// range's failed finding. A spent quota says nothing of the commits: it is said, noted nowhere and written as no finding,
-/// so the range stays due as it was, and the next run tries it again. The range that is `asked` for is looked for once the
-/// lock is held, as another run may have had it meanwhile: nil, and said, where none is left, or where the one that is left
-/// is not due by the time that is given, as one that failed meanwhile. It may be another machine's too, by its name or as the
-/// next one there, so origin's notes are fetched again just before anything of it is written: where it was noted by then
-/// (`whyNoLongerWritten`), nothing is written, noted or told, and it is nil. A review that finished closes the failed findings
-/// whose tip it holds, of whichever reviewer, as reviewed. Where findings of the reviewer stand with no note (a run ended
-/// between its two pushes), of whichever range, the note is written from them first (`noteTheEndsThatStand`), and where they
-/// are of the range that is had here nothing is reviewed. What is wrong with the
-/// machine, for any range, is refused before the range is begun; any error past that is the range's failure, noted as
-/// one, as a range with no note would be the one due longest at each run, and hold back every other. One whose every commit
-/// changes only paths that are not reviewed starts no reviewer, and is noted as finished with 0 points: with no `agent` that
-/// alone is asked, as such a range takes no place of a run's and is given to no command, and any other is left, and nil.
+/// The file beside the reviewer's copy that names the files its review judges, where the other system's review judges the rest
+/// (`RangeDivision.filesToReview`).
+let filesToReviewOfTheRange = "files-to-review.txt"
+
+/// The range of a clone reviewed by one of the machine's reviewers, under the repository's lock, and the end noted on origin
+/// as R2's line on the range's tip: its points written as findings first, in one commit with their proofs, and a failure as
+/// the range's failed finding. A spent quota says nothing of the commits: it is said, noted nowhere and written as no
+/// finding, so the range stays due as it was, and the next run tries it again. The range that is `asked` for is looked for
+/// once the lock is held, as another run may have had it meanwhile: nil, and said, where none is left, or where the one that
+/// is left is not due by the time that is given, as one that failed meanwhile. It may be another machine's too, by its name
+/// or as the next one there, so origin's notes are fetched again just before anything of it is written: where it was noted
+/// by then (`whyNoLongerWritten`), nothing is written, noted or told, and it is nil. A review that finished closes the
+/// failed findings whose tip it holds, of whichever reviewer, as reviewed. Where findings of the reviewer stand with no note
+/// (a run ended between its two pushes), of whichever range, the note is written from them first (`noteTheEndsThatStand`),
+/// and where they are of the range that is had here nothing is reviewed. What is wrong with the machine, for any range, is
+/// refused before the range is begun; any error past that is the range's failure, noted as one, as a range with no note
+/// would be the one due longest at each run, and hold back every other. One whose every commit changes only paths that are
+/// not reviewed, or that changes no file of `system`, starts no reviewer, and is noted as finished with 0 points: with no
+/// `agent` that alone is asked, as such a range takes no place of a run's and is given to no command, and any other is left,
+/// and nil.
+///
+/// The review is that of `system`, the one this machine has, and what the other's reviews noted neither ends nor delays it.
+/// The files of the range are divided between the two by `rangeDivision`.
 ///
 /// A review that came to its `bound` is a failure whose points are kept: each is a finding, in the one commit with the failed
 /// one, and each of these holds the line that is to be noted, by which a run that ended before it noted that is completed
@@ -136,8 +164,8 @@ let taskOfTheRange = "task.txt"
 /// reviewers, that do not stand by, as one that stands by reads no part but a baseline's (`sayWhatIsToBeRead`).
 func reviewRange(
   of clone: String, by reviewer: Reviewer, among all: [Reviewer], as agent: Agent?, shown: [String],
-  findings: String, home: String, _ asked: RangeAsked, bound: Int = rangeReviewBound,
-  reaches: (StageOfATurn) -> Void = { _ in }, say: (Line) -> Void
+  findings: String, home: String, _ asked: RangeAsked, for system: GateSystem = .current,
+  bound: Int = rangeReviewBound, reaches: (StageOfATurn) -> Void = { _ in }, say: (Line) -> Void
 ) throws -> RangeTurn? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
@@ -158,34 +186,39 @@ func reviewRange(
       in: clone, by: withoutThoseThatStandBy(all), findings: findings, home: home, wentIn: tip,
       say: say)
   }
-  let turn: RangeTurn? = try inTurn(.rangesAndParts, of: repository, home: home, say: say) {
-    () -> RangeTurn? in
+  let turn: RangeTurn? = try inTurn(
+    .rangesAndParts(system), of: repository, home: home, say: say
+  ) { () -> RangeTurn? in
     try fetchForReviews(clone, say: say)
     /// The range that is asked for, by the notes as they were fetched last: nil, and said, where there is none.
     func rangeAsked() throws -> ReviewRange? {
       switch asked {
       case .named(let named):
-        switch try rangeNamed(named, in: clone, by: reviewer.name) {
+        switch try rangeNamed(named, in: clone, by: reviewer.name, for: system) {
         case .toBeMade(let found): return found
         case .noLonger(let why):
           say(
             .passed("one-gate review: the range \(named.words) is to be made no longer, as \(why)"))
           return nil
         }
-      case .next(let dueAt): return try nextRange(of: clone, by: reviewer, dueAt: dueAt, say: say)
+      case .next(let dueAt):
+        return try nextRange(of: clone, by: reviewer, for: system, dueAt: dueAt, say: say)
       }
     }
+    // Linux is what a command says that names none, and a machine has the reviews of its own system alone
+    let named = system == .linux ? nil : system
     let again =
       switch asked {
-      case .named(let named): NamedReview(reviewer: reviewer.name, kind: .range(named)).command
-      case .next: "one-gate review range"
+      case .named(let range):
+        NamedReview(reviewer: reviewer.name, kind: .range(range), system: named).command
+      case .next: "one-gate review range" + (named.map { " \(onSystem) \($0.reviewName)" } ?? "")
       }
     guard var range = try rangeAsked() else { return nil }
     let written = try withFindings(at: findings, home: home, say: say) { findings in
       try findings.of(repository)
     }
     let looked = try noteTheEndsThatStand(
-      of: clone, repository, by: reviewer, among: written, askedFor: range.named,
+      of: clone, repository, by: reviewer, for: system, among: written, askedFor: range.named,
       again: "\(again) in \(clone)", reaches: { comes(to: $0) }, say: say)
     var own: LookForEnds.NotedNow?
     if case .andNoted(let ends) = looked {
@@ -212,7 +245,7 @@ func reviewRange(
         return .ended(own.end)
       }
     }
-    let begin = try WhereRangesBegin(in: clone)
+    let begin = try WhereRangesBegin(in: clone, for: system)
     /// What the review has to write, kept until origin has it: said as the run leaves it, where it did not get there.
     var kept: KeptReview?
     defer { kept?.saysWhereItStays(say: say) }
@@ -224,7 +257,8 @@ func reviewRange(
     func mayBeWritten() throws -> Bool {
       let why = try lookingAgain {
         try fetchReviewNotes(repository: clone, bound: networkBound, say: say)
-        return try whyNoLongerWritten(range.named, in: clone, by: reviewer.name, since: before)
+        return try whyNoLongerWritten(
+          range.named, in: clone, by: reviewer.name, since: before, for: system)
       }
       if let why {
         say(
@@ -245,7 +279,14 @@ func reviewRange(
     // a range that cannot be looked at fails, and is noted so, as any other does
     var notReviewed = RangeNotReviewed.notLookedAt
     var notLookedAt: (any Error)?
-    do { notReviewed = try RangeNotReviewed(range, of: clone) } catch {
+    var division = RangeDivision.singleSystem(system, whyNotDivided: nil)
+    // asked by itself, so that the line of a range whose files cannot be looked at names its system too
+    var notedSystem = division.notedSystem(for: system)
+    do {
+      notedSystem = try systemsToReview(at: range.tip, in: clone).notedSystem(for: system)
+      notReviewed = try RangeNotReviewed(range, of: clone)
+      division = try rangeDivision(range, notReviewed: notReviewed.counting, in: clone)
+    } catch {
       try refuseIfInterrupted()
       notLookedAt = error
     }
@@ -254,19 +295,24 @@ func reviewRange(
         of: clone, as: "the one up to \(range.tip.prefix(12)) asks for a reviewer now", say: say)
       return nil
     }
-    guard agent != nil || notReviewed.isNoneToReview else { return asksForAReviewer() }
-    for line in notReviewed.said { say(.passed("one-gate review: \(line)")) }
+    let isForNobody = notReviewed.isNoneToReview || !division.hasFiles(for: system)
+    guard agent != nil || isForNobody else { return asksForAReviewer() }
+    for line in notReviewed.said + division.said(for: system) {
+      say(.passed("one-gate review: \(line)"))
+    }
     let answer =
       "\(home)/\(reviewsFolderInHome)/\(repository)/"
       + nameOfARangesAnswer(endingAt: range.tip, by: reviewer.name)
     /// The line of `end` and what is noted beside it, none for an end that is noted nowhere.
     func lines(of end: RangeReviewEnd) -> [String] {
       guard
-        let line = rangeNoteLine(reviewer, excluded: range.excluded, tip: range.tip, end: end)
+        let line = rangeNoteLine(
+          reviewer, excluded: range.excluded, tip: range.tip, end: end, for: notedSystem)
       else { return [] }
       // a failed range is in the next one, whose note says of the same commits what this one's would, but for one that is
       // given to the reviewer no more
-      guard end.isTheLast(ofARangeThatIs: isTheLastTry) else { return [line] }
+      guard end.isTheLast(ofARangeThatIs: isTheLastTry), division.ownsNotReviewedLines(for: system)
+      else { return [line] }
       return [line] + notReviewed.lines(of: reviewer, reviewed: reviewed)
     }
     /// The line noted, nil for an end that is noted nowhere. What is kept goes once origin has the end, a failure in place of
@@ -284,12 +330,15 @@ func reviewRange(
       kept?.remove(say: say)
       return line
     }
-    if notReviewed.isNoneToReview, try !mayBeWritten() { return nil }
-    if notReviewed.isNoneToReview, let line = try note(.points(0)) {
+    if isForNobody, try !mayBeWritten() { return nil }
+    if isForNobody, let line = try note(.points(0)) {
+      let why =
+        notReviewed.isNoneToReview
+        ? "each commit of the range changes only paths that are not reviewed, \(OneGate.named(notReviewed.counting))"
+        : "the range changes no file that is \(system.rawValue)'s to review"
       say(
         .passed(
-          "one-gate review: no reviewer was started, as each commit of the range changes only paths that are not "
-            + "reviewed, \(named(notReviewed.counting)): noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line) "
+          "one-gate review: no reviewer was started, as \(why): noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line) "
             + "(\(seconds(since: began))s)"))
       return .passedOver
     }
@@ -303,7 +352,9 @@ func reviewRange(
     let underReview = RangeUnderReview(
       range: range, clone: clone, repository: repository, reviewer: reviewer, agent: agent,
       notReviewed: notReviewed.counting, closed: closed, answer: answer, written: written,
-      stands: .onTheDefaultBranch(followsTheBound: followsTheBound), task: nil)
+      stands: .onTheDefaultBranch(followsTheBound: followsTheBound), task: nil, system: system,
+      notedSystem: notedSystem, filesToReview: division.filesToReview(for: system),
+      whyNotDivided: division.whyNotDivided)
     let ended: RangeReviewEnd? = try withAReviewsFolder(home: home, say: say) { folder in
       var answered =
         if let notLookedAt {
@@ -362,7 +413,7 @@ func reviewRange(
       .passed(
         "one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line); the answer is "
           + "\(underReview.answer) (\(seconds(since: began))s)"))
-    if end.isTheLast(ofARangeThatIs: isTheLastTry) {
+    if end.isTheLast(ofARangeThatIs: isTheLastTry), division.ownsNotReviewedLines(for: system) {
       try sayWhatWent(notReviewed, upTo: range.tip)
     }
     return .ended(end)
@@ -387,7 +438,7 @@ extension RangeReviewEnd {
 struct EndThatStands: Equatable {
   let range: NamedRange
   let end: RangeReviewEnd
-  let line: String
+  var line: String
 }
 
 /// Whether `noteTheEndsThatStand` fetched the notes, after which what was read of them before says nothing.
@@ -408,12 +459,14 @@ private enum LookForEnds: Equatable {
   }
 }
 
-/// The ends of reviews of ranges by `reviewer` whose findings are among `written` and that no line of `lines` tells. Each
-/// finding of an end at the bound holds the line; of one that finished it is made of the range that its points name and of
-/// their count.
+/// The ends of reviews of ranges on `system` by `reviewer` whose findings are among `written` and that no line of `lines`
+/// tells. Each finding of an end at the bound holds the line; of one that finished it is made of the range that its points
+/// name and of their count, and of `notedSystem`, which a range's line names.
 func endsThatStand(
-  of repository: String, by reviewer: Reviewer, among written: [Finding], lines: [String]
+  of repository: String, by reviewer: Reviewer, among all: [Finding], lines: [String],
+  for system: GateSystem = .linux, notedSystem: GateSystem? = nil
 ) -> [EndThatStands] {
+  let written = all.filter { $0.systemOfItsReview == system }
   let read = lines.compactMap { RangeLine($0) }
   let atTheBound = Set(written.compactMap { $0["note"] }).subtracting(lines).sorted()
     .compactMap { line -> EndThatStands? in
@@ -431,35 +484,38 @@ func endsThatStand(
     if let range = finding["reviewed"] { points[range, default: 0] += 1 }
   }
   let finished = points.sorted { $0.key < $1.key }.compactMap { range, count -> EndThatStands? in
-    let line = "\(reviewer.name) \(reviewer.model) range \(range) \(count)"
-    guard let its = RangeLine(line),
+    guard let its = NamedRange(words: range),
+      let line = rangeNoteLine(
+        reviewer, excluded: its.excluded, tip: its.tip, end: .points(count), for: notedSystem),
       !read.contains(where: { other in
         guard case .points = other.end, other.reviewer == reviewer.name else { return false }
-        return other.range.isTheSame(as: its.range)
+        return other.applies(to: system) && other.range.isTheSame(as: its)
       })
     else { return nil }
-    return EndThatStands(range: its.range, end: .points(count), line: line)
+    return EndThatStands(range: its, end: .points(count), line: line)
   }
   return atTheBound + finished
 }
 
-/// Notes each end of a review by `reviewer` whose findings stand with no line of it, as a run ended between its two pushes,
-/// whichever range is asked for now: a commit that came on top meanwhile makes the next range another one, and it would be read
-/// whole though a review came to its bound with less, or finished most of it. An end at the bound is noted while the branch
-/// holds the range, and a finished one while its commits still wait, as what is gone or was reviewed since needs neither. It goes
-/// by the notes fetched again, as the run may be another machine's that goes on. The stage follows the end of the range that
-/// is `askedFor` alone, and tells of it as noted only once origin showed its note: an older one says nothing of that range.
+/// Notes each end of a review on `system` by `reviewer` whose findings stand with no line of it, as a run ended between its
+/// two pushes, whichever range is asked for now: a commit that came on top meanwhile makes the next range another one, and
+/// it would be read whole though a review came to its bound with less, or finished most of it. An end at the bound is noted
+/// while the branch holds the range, and a finished one while its commits still wait, as what is gone or was reviewed since
+/// needs neither. It goes by the notes fetched again, as the run may be another machine's that goes on. The stage follows
+/// the end of the range that is `askedFor` alone, and tells of it as noted only once origin showed its note: an older one
+/// says nothing of that range.
 private func noteTheEndsThatStand(
-  of clone: String, _ repository: String, by reviewer: Reviewer, among written: [Finding],
-  askedFor asked: NamedRange, again: String, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
+  of clone: String, _ repository: String, by reviewer: Reviewer, for system: GateSystem,
+  among written: [Finding], askedFor asked: NamedRange, again: String,
+  reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> LookForEnds {
   /// The next that is to be noted, by the notes as they are fetched now, and the range where it still waits.
   func next() throws -> (one: EndThatStands, range: ReviewRange?, follows: WhatFollowsTheBound)? {
     let standing = endsThatStand(
-      of: repository, by: reviewer, among: written, lines: try linesNoted(in: clone))
+      of: repository, by: reviewer, among: written, lines: try linesNoted(in: clone), for: system)
     guard !standing.isEmpty else { return nil }
-    let begin = try WhereRangesBegin(in: clone)
-    for one in standing {
+    let begin = try WhereRangesBegin(in: clone, for: system)
+    for var one in standing {
       var waits: ReviewRange?
       if case .toBeMade(let range) = try begin.stillWaiting(one.range, for: reviewer.name) {
         waits = range
@@ -468,8 +524,14 @@ private func noteTheEndsThatStand(
         guard
           try commits(of: one.range, reachedBy: begin.last, called: begin.branch, in: clone) != nil
         else { continue }
-      } else if waits == nil {
-        continue
+      } else {
+        guard let waits else { continue }
+        // the systems are those of the range's own last commit, which the clone holds as it waits
+        let noted = try systemsToReview(at: waits.tip, in: clone).notedSystem(for: system)
+        one.line =
+          rangeNoteLine(
+            reviewer, excluded: one.range.excluded, tip: one.range.tip, end: one.end, for: noted)
+          ?? one.line
       }
       return (one, waits, try begin.whatFollowsTheBound(of: one.range))
     }
@@ -481,7 +543,11 @@ private func noteTheEndsThatStand(
   while let (one, range, follows) = try next() {
     var notReviewed = RangeNotReviewed.notLookedAt
     if let range, one.end.isTheLast(ofARangeThatIs: follows == .nobody) {
-      do { notReviewed = try RangeNotReviewed(range, of: clone) } catch {
+      do {
+        if try systemsToReview(at: range.tip, in: clone).ownsNotReviewedLines(for: system) {
+          notReviewed = try RangeNotReviewed(range, of: clone)
+        }
+      } catch {
         try refuseIfInterrupted()
         say(.failed("one-gate review: what \(one.range.words) passed over is not noted: \(error)"))
       }
@@ -517,18 +583,19 @@ private func noteTheEndsThatStand(
 
 /// The range of `clone` that `reviewer` has next, by origin as it was fetched: nil, and said, where none is left, or where it
 /// is not due by `dueAt`, where that is given.
-func nextRange(of clone: String, by reviewer: Reviewer, dueAt: Date?, say: (Line) -> Void) throws
-  -> ReviewRange?
-{
+func nextRange(
+  of clone: String, by reviewer: Reviewer, for system: GateSystem, dueAt: Date?,
+  say: (Line) -> Void
+) throws -> ReviewRange? {
   func none(as why: String) -> ReviewRange? {
     sayNoRange(of: clone, as: why, say: say)
     return nil
   }
-  switch try rangeToReview(in: clone, by: reviewer).found {
+  switch try rangeToReview(in: clone, by: reviewer, for: system).found {
   case .notIts(let step, _):
     return none(as: "what waits first is not \(reviewer.name)'s to review: \(step.why.said)")
   case .reviewed(let tip):
-    let by = try WhereRangesBegin(in: clone).reviewThatRead(tip)
+    let by = try WhereRangesBegin(in: clone, for: system).reviewThatRead(tip)
     return none(as: "another run reviewed it meanwhile\(by.map { ": \($0)" } ?? "")")
   case .passedOver(let tip):
     return none(
@@ -548,10 +615,16 @@ private func sayNoRange(of clone: String, as why: String, say: (Line) -> Void) {
   say(.passed("one-gate review: \(clone) has no range to review now, as \(why)"))
 }
 
-/// Whether each commit of the range changes only paths that are not reviewed, so that nobody is asked. One that cannot be
-/// looked at asks for a reviewer: its review cannot look at it either, and notes that as the range's failure.
-func asksNobody(_ range: ReviewRange, of clone: String) throws -> Bool {
-  do { return try RangeNotReviewed(range, of: clone).isNoneToReview } catch {
+/// Whether each commit of the range changes only paths that are not reviewed, or none a file of `system`, so that nobody is
+/// asked. One that cannot be looked at asks for a reviewer: its review cannot look at it either, and notes that as the
+/// range's failure.
+func asksNobody(_ range: ReviewRange, of clone: String, for system: GateSystem) throws -> Bool {
+  do {
+    let notReviewed = try RangeNotReviewed(range, of: clone)
+    if notReviewed.isNoneToReview { return true }
+    return try !rangeDivision(range, notReviewed: notReviewed.counting, in: clone)
+      .hasFiles(for: system)
+  } catch {
     try refuseIfInterrupted()
     return false
   }
@@ -702,6 +775,11 @@ struct RangeUnderReview {
   let stands: WhereARangeStands
   /// What a branch's commits were written for (`taskOfTheRange`), nil for a range of the default branch.
   let task: Data?
+  /// The system it is reviewed on, and what its `RangeDivision` has for that one.
+  let system: GateSystem
+  let notedSystem: GateSystem?
+  let filesToReview: [String]?
+  let whyNotDivided: String?
 
   /// The reviewer run on the range; any error but a signal's and `NotSignedIn` is the range's failure, or, once the reviewer
   /// was ended at the bound, that end with no point kept.
@@ -726,12 +804,17 @@ struct RangeUnderReview {
       if case .lastTree(let why) = answered.form {
         say(.passed("one-gate review: the range is given as the tip's tree alone, as \(why)"))
       }
-      let raised = try titlesKept(ofReviewsOfCommitsIn: range, among: written, in: clone)
+      let raised = try titlesKept(
+        ofReviewsOfCommitsIn: range, among: written, in: clone, for: system)
       var texts: [String: Data] = [:]
       if !raised.isEmpty {
         texts["raised.txt"] = Data((raised.joined(separator: "\n") + "\n").utf8)
       }
       if let task { texts[taskOfTheRange] = task }
+      if let filesToReview {
+        let names = try filesToReview.map(nameOnALine).joined(separator: "\n")
+        texts[filesToReviewOfTheRange] = Data("\(names)\n".utf8)
+      }
       try FileManager.default.createDirectory(atPath: beside, withIntermediateDirectories: true)
       for (name, text) in texts { try text.write(to: URL(fileURLWithPath: "\(beside)/\(name)")) }
       if answered.form != .history || !texts.isEmpty {
@@ -739,9 +822,10 @@ struct RangeUnderReview {
       }
       let prompt = try rangePrompt(
         own: try textOfAll(ofFile: agent.rangePrompt),
-        repository: repository, in: clone, layout: layout, range: range, stands: stands,
-        form: answered.form,
-        notReviewed: notReviewed, closed: closed, bound: bound, isBegunBefore: !raised.isEmpty)
+        repository: repository, in: clone, layout: layout, on: system, range: range,
+        stands: stands, form: answered.form,
+        notReviewed: notReviewed, closed: closed, bound: bound, isBegunBefore: !raised.isEmpty,
+        filesToReview: filesToReview, whyNotDivided: whyNotDivided)
       reaches(.reviewing)
       let given = try runReviewer(
         reviewer.name, as: agent, prompt: prompt, shown: shown, closed: closed, mounts: mounts,
@@ -807,7 +891,8 @@ struct RangeUnderReview {
     let review = RangeReviewed(
       repository: repository, range: range, reviewer: reviewer, form: answered.form,
       commits: subjects, machine: shortHostName(), answer: answer,
-      raised: raised, stands: stands)
+      raised: raised, stands: stands, system: system, notedSystem: notedSystem,
+      whyNotDivided: whyNotDivided)
     let written = try findingsOfARange(
       review, end: answered.end, why: answered.failure, given: answered.given,
       isOnTheDefaultBranch: isOnTheDefaultBranch, standing: standing)
@@ -850,7 +935,6 @@ struct RangeUnderReview {
     var isLeft = false
     // read once, before the findings are fetched, as what lies between that fetch and the push is what others can come in
     let subjects = try subjects()
-    var begin: WhereRangesBegin?
     var said: [String] = []
     let pushed = try changeFindings(
       at: findings, home: home,
@@ -858,8 +942,6 @@ struct RangeUnderReview {
       mend: mend, say: say,
       before: {
         isLeft = try !mayBeWritten()
-        // by the notes as that look has just fetched them
-        if !isLeft { begin = try WhereRangesBegin(in: clone) }
         return !isLeft
       },
       { standing in
@@ -867,9 +949,9 @@ struct RangeUnderReview {
         var change = try change(
           of: answered, raised: raised, folder: folder, subjects: subjects,
           isOnTheDefaultBranch: try isOnTheDefaultBranch(), over: held)
-        if let begin {
-          (change, said) = try withTheFailuresRead(change, over: held, by: begin, at: raised)
-        }
+        // by the notes as the look before this has just fetched them
+        (change, said) = try withTheFailuresRead(
+          change, over: held, by: { try WhereRangesBegin(in: clone, for: $0) }, at: raised)
         count = change.findings.count
         return change.findings.isEmpty ? nil : change
       })
@@ -922,7 +1004,8 @@ func refusal(ofAFailureOf turn: PartTurn?) -> String? {
 func noteAStartWhereNoneStands(
   in clone: String, among reviewers: [Reviewer], again: String, say: (Line) -> Void
 ) throws {
-  let begin = try WhereRangesBegin(in: clone)
+  // a start is one for both systems, so a line of one of them alone is no reason to begin after it
+  let begin = try WhereRangesBegin(ofBothSystemsIn: clone)
   guard begin.counted.starts.isEmpty else { return }
   guard let noting = withoutThoseThatStandBy(reviewers).first else {
     throw Refused(
@@ -941,6 +1024,12 @@ func noteAStartWhereNoneStands(
       "one-gate review: the ranges that count on \(clone)'s default branch were noted with no start, so one is noted where "
         + "the next range begins, before the first line of a branch: \(lines.joined(separator: "; "))"
     ))
+}
+
+/// Whether a start on the last commit of the default branch, after which the ranges of both systems begin, leaves out no
+/// commit that waits for one of them: `begins` are those of each.
+func aStartHidesNothing(of begins: [WhereRangesBegin]) throws -> Bool {
+  try begins.allSatisfy { try $0.excluded.isEmpty || $0.waiting(upTo: $0.last).isEmpty }
 }
 
 /// The start line noted on a tip by one of the reviewers, for all of them: the ranges begin after it. A refusal names the command

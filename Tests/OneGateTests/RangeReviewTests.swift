@@ -408,7 +408,7 @@ func aSpentQuotaNotedOnTheTipDelaysNoRange(whys: [String], failure: Int?) throws
       let end = try reviewRange(
         of: clone, by: reviewer, among: [reviewer], as: reviewer.agent, shown: [], findings: "none",
         home: home,
-        .next(dueAt: Date(timeIntervalSince1970: 0))
+        .next(dueAt: Date(timeIntervalSince1970: 0)), for: .linux
       ) { said.append("\($0)") }
       #expect(end == nil)
       return said.joined(separator: "\n")
@@ -1124,4 +1124,152 @@ func aHeadOfOriginsThatMayNotBeReadIsNotTakenForNone() throws {
         == "\(clone) does not know origin's default branch, as refs/remotes/origin/HEAD names none: set it with git remote "
         + "set-head origin --auto, then run the command again")
   }
+}
+
+/// A line names no system, and is then of each, or the one whose files were reviewed: both are read back as they were noted,
+/// and no one of them is a plan's.
+@Test(
+  arguments: [(nil, "range"), (.linux, "range-linux"), (.macOS, "range-macos")]
+    as [(GateSystem?, String)])
+func aRangesLineNamesTheSystemOfItsReview(system: GateSystem?, word: String) throws {
+  let ends: [(RangeReviewEnd, RangeLineEnd, String)] = [
+    (.points(4), .points(4), "4"),
+    (
+      .failed(at: days.first, why: "it broke"), .failed(at: days.first, why: "it broke"),
+      "failed at \(days.first): it broke"
+    ),
+    (
+      .atTheBound(at: days.first, minutes: 90), .atTheBound(at: days.first, minutes: 90),
+      "failed at \(days.first): OneGate ended the review at its bound of 90 minutes, before the range was read whole"
+    ),
+  ]
+  for (end, read, words) in ends {
+    let noted = try #require(
+      rangeNoteLine(reviewer, excluded: [a, c], tip: b, end: end, for: system))
+    #expect(noted == "fake a-model \(word) \(a),\(c)..\(b) \(words)")
+    let line = try #require(RangeLine(noted), "\(noted)")
+    #expect(line.system == system)
+    #expect(line.end == read)
+    #expect(line.range == NamedRange(excluded: [a, c], tip: b))
+    #expect(!isOfAPlan(noted), "\(noted)")
+    #expect(!isAFinishedPlanReview(noted), "\(noted)")
+    #expect(
+      GateSystem.allCases.filter(line.applies(to:)) == system.map { [$0] } ?? GateSystem.allCases,
+      "\(noted)")
+  }
+  for none in ["range-macOS", "range-windows", "range-", "range-linux-part-1-of-2"] {
+    #expect(RangeLine("fake m \(none) \(a)..\(b) 0") == nil, "\(none)")
+  }
+}
+
+/// What was noted before a repository's ranges were divided counts for both of its systems, and what one of them reviewed
+/// since is still to be reviewed by the other.
+@Test func whatOneSystemReviewedIsStillTheOthersToReview() throws {
+  try cloneWithCommits(["two", "three", "four"]) { clone, commits in
+    func excluded(_ system: GateSystem) throws -> [String] {
+      try WhereRangesBegin(in: clone, for: system).excluded
+    }
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    try noted("fake m range \(commits[0])..\(commits[1]) 0", on: commits[1], in: clone)
+    #expect(try excluded(.linux) == [commits[1]])
+    #expect(try excluded(.macOS) == [commits[1]])
+    try noted("fake m range-linux \(commits[1])..\(commits[3]) 0", on: commits[3], in: clone)
+    #expect(try excluded(.linux) == [commits[3]])
+    #expect(try excluded(.macOS) == [commits[1]])
+    try noted("fake m range-macos \(commits[1])..\(commits[2]) 0", on: commits[2], in: clone)
+    #expect(try excluded(.linux) == [commits[3]])
+    #expect(try excluded(.macOS) == [commits[2]])
+  }
+}
+
+/// A failure, and an end at the bound, neither delay the other system's range nor make it smaller.
+@Test(arguments: GateSystem.allCases)
+func whatOneSystemFailedAtDelaysAndHalvesItsOwnRangesAlone(system: GateSystem) throws {
+  let own = "range-\(system.reviewName)"
+  try cloneWithCommits(numbered(6)) { clone, commits in
+    let fake = Reviewer(
+      name: "fake", model: "m", atOnce: 1, rangeCommits: 6, madeBy: .command(["true"]))
+    func range(for system: GateSystem) throws -> ReviewRange {
+      let found = try rangeToReview(in: clone, by: fake, for: system).found
+      guard case .range(let range) = found else { throw Refused("no range, but \(found)") }
+      return range
+    }
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    let untried = try range(for: system.other)
+    try noted(
+      "fake m \(own) \(commits[0])..\(commits[6]) failed at 2100-12-22T07:00:00+0800: it broke",
+      on: commits[6], in: clone)
+    let failed = try #require(rangeLineTime("2100-12-22T07:00:00+0800"))
+    #expect(try range(for: system).due == failed + rangeWait)
+    #expect(try range(for: system.other) == untried)
+    try noted(
+      atTheBound(commits[0], commits[6], at: "2100-12-23T07:00:00+0800").replacing(
+        " range ", with: " \(own) ", maxReplacements: 1), on: commits[6], in: clone)
+    #expect(try range(for: system).tip == commits[3])
+    #expect(try range(for: system.other) == untried)
+  }
+}
+
+/// Origin has the end of a review where its very line stands, or that of another finished one of the range on the same system.
+@Test func anEndOfOneSystemEndsNoReviewOfTheOther() throws {
+  try cloneWithCommits(["two"]) { clone, commits in
+    let range = "\(commits[0])..\(commits[1])"
+    let ofLinux = "other m range-linux \(range) 1"
+    try noted(ofLinux, on: commits[1], in: clone)
+    func ends(_ line: String) throws -> String? {
+      try lineThatEnds(line, on: commits[1], in: clone)
+    }
+    #expect(try ends("fake m range-linux \(range) 3") == ofLinux)
+    #expect(try ends("fake m range \(range) 3") == ofLinux)
+    #expect(try ends("fake m range-macos \(range) 3") == nil)
+    let ofMacOS = "other m range-macos \(range) 2"
+    try noted(ofMacOS, on: commits[1], in: clone)
+    #expect(try ends("fake m range-macos \(range) 3") == ofMacOS)
+    #expect(try ends("fake m range-linux \(range) 3") == ofLinux)
+  }
+}
+
+/// The prompt of a review on `system` of the range of one commit, as the files of the range are divided.
+private func prompt(
+  on system: GateSystem, filesToReview: [String]? = nil, whyNotDivided: String? = nil
+) throws -> String {
+  try inRepository(["a": "1"]) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    return try rangePrompt(
+      own: "Review.", repository: "app", in: folder, layout: onLinux, on: system,
+      range: ReviewRange(
+        branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
+        failedOnTip: [:], behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
+      stands: .onTheDefaultBranch(followsTheBound: .theSameRange), form: .history, notReviewed: [],
+      closed: nil, bound: rangeReviewBound, isBegunBefore: false, filesToReview: filesToReview,
+      whyNotDivided: whyNotDivided)
+  }
+}
+
+/// A reviewer sees the whole tree, so what it is to judge, and what of the other system's is a point all the same, its
+/// prompt says.
+@Test func thePromptOfADividedRangeNamesTheFilesOfItsSystem() throws {
+  let list = "/review/range/files-to-review.txt"
+  let whole = try prompt(on: .linux)
+  #expect(!whole.contains("files-to-review.txt"), "\(whole)")
+  #expect(!whole.contains("could not be divided"), "\(whole)")
+  let ofMacOS = try prompt(on: .macOS, filesToReview: ["ios/a", "ios/b"])
+  for told in [
+    "This one, on macOS, judges macOS's files: the 2 files that \(list) names",
+    "is judged by the review on Linux",
+    "Raise a point about a file of Linux's only where a fault in it breaks a file that files-to-review.txt names",
+  ] { #expect(ofMacOS.contains(told), "\(told)\n\(ofMacOS)") }
+  let ofLinux = try prompt(on: .linux, filesToReview: ["server/a"])
+  #expect(ofLinux.contains("judges Linux's files: the 1 file that \(list) names"), "\(ofLinux)")
+  #expect(ofLinux.contains("is judged by the review on macOS"), "\(ofLinux)")
+}
+
+/// A reviewer on Linux that has macOS's files too, as nothing told them apart, says so of a point about one.
+@Test func thePromptOfARangeThatWasNotDividedSaysWhy() throws {
+  let told = try prompt(
+    on: .linux, whyNotDivided: "one-gate.json of 0123 does not read: no \"parts\"")
+  #expect(
+    told.contains(
+      " The range could not be divided among the systems of the repository's gate, as one-gate.json of 0123 does not read: no "
+        + "\"parts\": all of it is yours to review, on Linux, "), "\(told)")
 }

@@ -42,9 +42,9 @@ package struct DescribedEntry: Equatable, Sendable {
   var why: String?
   var fix = ""
   /// Nil where a step always runs, and of a check that keeps its part from being skipped.
-  var reads: [String]?
+  package var reads: [String]?
   /// The folders of the targets its `swift-test` names, and of those they depend on, are read too.
-  var readsItsSources = false
+  package var readsItsSources = false
   var onlyInAll = false
   package var ships: DescribedShipping?
   package var needs: [String] = []

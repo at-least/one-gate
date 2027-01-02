@@ -73,3 +73,32 @@ private func withASide(_ work: (_ clone: String, _ base: String, _ tip: String) 
     }
   }
 }
+
+/// A branch that changes files of both systems is two reviews of one range: the line of the one leaves the other to be made,
+/// and a line that names no system, as of a branch that was reviewed before there were two, ends both.
+@Test func aBranchIsToBeMadeForEachSystemByItself() throws {
+  try withASide { clone, base, tip in
+    let named = NamedRange(excluded: [base], tip: tip)
+    func reviewed(for system: GateSystem) throws -> String? {
+      guard case .reviewed(let line) = try branchNamed(named, in: clone, for: system) else {
+        return nil
+      }
+      return line
+    }
+    let ofLinux = "fake m range-linux \(named.words) 0"
+    try noted(ofLinux, on: tip, in: clone)
+    #expect(try reviewed(for: .linux) == ofLinux)
+    #expect(try reviewed(for: .macOS) == nil)
+    let ofMacOS = "fake m range-macos \(named.words) 1"
+    try noted(ofMacOS, on: tip, in: clone)
+    #expect(try reviewed(for: .macOS) == ofMacOS)
+  }
+  try withASide { clone, base, tip in
+    let named = NamedRange(excluded: [base], tip: tip)
+    let line = "fake m range \(named.words) 0"
+    try noted(line, on: tip, in: clone)
+    for system in GateSystem.allCases {
+      #expect(try branchNamed(named, in: clone, for: system) == .reviewed(line: line))
+    }
+  }
+}

@@ -516,12 +516,20 @@ private func failing(
 
 /// What has one review at a time on a machine, whichever reviewer makes it.
 enum ReviewsInTurn {
-  /// The ranges of a repository and the parts of its paths, together: the next one is told by what the last one noted.
-  case rangesAndParts
+  /// The ranges of a repository that are that system's and the parts of its paths, together: the next one is told by what
+  /// the last one noted. The other system's wait for none of them.
+  case rangesAndParts(GateSystem)
   /// One plan, which waits for no range.
   case plan(commit: String)
-  /// The range of a branch that ends at that commit, by that reviewer: it waits for no daily range and holds none up.
-  case branch(commit: String, reviewer: String)
+  /// The range of a branch that ends at that commit, by that reviewer on that system: it waits for no daily range and holds
+  /// none up.
+  case branch(commit: String, reviewer: String, system: GateSystem)
+}
+
+/// What the name of a lock has for a review on `system`: none for Linux, whose locks are named as they were before macOS had
+/// its own.
+private func ofALock(for system: GateSystem) -> String {
+  system == .linux ? "" : "-\(system.reviewName)"
 }
 
 /// `work` as the one review of its kind of `repository` at a time on this machine, so that a call by hand and the timer's run
@@ -534,16 +542,21 @@ func inTurn<Made>(
   try FileManager.default.createDirectory(atPath: locks, withIntermediateDirectories: true)
   let (lock, what) =
     switch reviews {
-    case .rangesAndParts: ("reviews", "the reviews of \(repository)")
+    case .rangesAndParts(let system):
+      (
+        "reviews\(ofALock(for: system))",
+        "the reviews of \(repository)\(system == .linux ? "" : " on \(system.rawValue)")"
+      )
     case .plan(let commit):
       (
         "review-plan-\(commit.prefix(12))",
         "the reviews of the plan \(commit.prefix(12)) of \(repository)"
       )
-    case .branch(let commit, let reviewer):
+    case .branch(let commit, let reviewer, let system):
       (
-        "review-branch-\(commit.prefix(12))-\(reviewer)",
+        "review-branch-\(commit.prefix(12))-\(reviewer)\(ofALock(for: system))",
         "the review of the branch at \(commit.prefix(12)) of \(repository) by \(reviewer)"
+          + (system == .linux ? "" : " on \(system.rawValue)")
       )
     }
   return try whileHolding("\(locks)/\(lock)@\(repository).lock", what: what, say: say, work)

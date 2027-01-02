@@ -32,8 +32,9 @@ struct PartAnswered {
   var failure = ""
 }
 
-/// How `files.txt` beside the copy of a part and a reviewer name a file: by its path, or as a JSON string where a line cannot hold that.
-private func nameOnALine(_ file: String) throws -> String {
+/// How `files.txt` beside the copy of a part, `files-to-review.txt` beside that of a range and a reviewer name a file: by
+/// its path, or as a JSON string where a line cannot hold that.
+func nameOnALine(_ file: String) throws -> String {
   if PathNotReviewed.fitsALine(file) { return file }
   let encoder = JSONEncoder()
   encoder.outputFormatting = .withoutEscapingSlashes
@@ -311,7 +312,7 @@ extension PartUnderReview {
       return try mayBeWritten()
     }
     var isLeft = false
-    var begin: WhereRangesBegin?
+    var isFetched = false
     var said: [String] = []
     let pushed = try changeFindings(
       at: findings, home: home,
@@ -321,7 +322,7 @@ extension PartUnderReview {
         isLeft = try !mayBeWritten()
         if !isLeft {
           try fetchReviewNotes(repository: clone, bound: networkBound, say: say)
-          begin = try WhereRangesBegin(in: clone)
+          isFetched = true
         }
         return !isLeft
       },
@@ -329,8 +330,9 @@ extension PartUnderReview {
         let held = try standing.of(repository)
         var change = try change(
           of: answered, line: line, raised: raised, folder: folder, over: held)
-        if let begin {
-          (change, said) = try withTheFailuresRead(change, over: held, by: begin, at: raised)
+        if isFetched {
+          (change, said) = try withTheFailuresRead(
+            change, over: held, by: { try WhereRangesBegin(in: clone, for: $0) }, at: raised)
         }
         return change
       })
@@ -367,7 +369,7 @@ extension PartUnderReview {
       part: \(part.part.index) of \(part.part.of)
       note: \(line)
       machine: \(machine)
-      system: \(system.rawValue.lowercased())
+      system: \(system.reviewName)
       raised: \(raised)
       ---
       # \(point.title)
@@ -446,21 +448,21 @@ struct PartTurn: Equatable {
   }
 }
 
-/// The next open part of a path of `clone` read by `reviewer`, under the repository's lock, as `reviewRange` reviews a range: its points
-/// written as findings first, then its line noted on the commit the path is read at. One that a spent quota ended before it
-/// had written a point is noted nowhere, as a range is not. Which part is next is looked for once
-/// the lock is held (`partDueLongest`); nil where none is, which is said. A part whose files were left unread by a
-/// `turnsOfAPart`th turn is told to the repository's session. How far it came is told to `reaches`. Of a part that is named
-/// origin's notes are fetched again just before anything is written, as `reviewRange` does with a range: nil where another
-/// machine noted a turn of it by then.
+/// The next open part of a path of `clone` read by `reviewer`, under the lock of the repository's reviews for `system`, as
+/// `reviewRange` reviews a range: its points written as findings first, then its line noted on the commit the path is read
+/// at. One that a spent quota ended before it had written a point is noted nowhere, as a range is not. Which part is next is
+/// looked for once the lock is held (`partDueLongest`); nil where none is, which is said. A part whose files were left
+/// unread by a `turnsOfAPart`th turn is told to the repository's session. How far it came is told to `reaches`. Of a part
+/// that is named origin's notes are fetched again just before anything is written, as `reviewRange` does with a range: nil
+/// where another machine noted a turn of it by then.
 func readNextPart(
   of clone: String, by reviewer: Reviewer, as agent: Agent, shown: [String], findings: String,
-  home: String, _ asked: PartsAsked, bound: Int = rangeReviewBound,
+  home: String, _ asked: PartsAsked, for system: GateSystem, bound: Int = rangeReviewBound,
   reaches: (StageOfATurn) -> Void = { _ in }, say: (Line) -> Void
 ) throws -> PartTurn? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
-  return try inTurn(.rangesAndParts, of: repository, home: home, say: say) {
+  return try inTurn(.rangesAndParts(system), of: repository, home: home, say: say) {
     try fetchForReviews(clone, say: say)
     // where no part is named, how far the note of such a turn came says nothing of the turn that is had after it
     let stood = try noteTheTurnsThatStand(

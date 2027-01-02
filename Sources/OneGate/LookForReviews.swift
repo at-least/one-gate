@@ -67,7 +67,12 @@ func look(
   func isLeftOut(_ reviewer: Reviewer) -> Bool {
     isHeld(reviewer)
       && reviewers.contains {
-        !isHeld($0) && $0.standsBy == reviewer.standsBy && $0.writers.neverReviewed.isEmpty
+        other in
+        !isHeld(other) && other.standsBy == reviewer.standsBy
+          && other.writers.neverReviewed.isEmpty
+          && GateSystem.allCases.allSatisfy {
+            !reviewer.canReview(on: $0) || other.canReview(on: $0)
+          }
       }
   }
   let reviewers = reviewers.filter { !isLeftOut($0) }
@@ -90,7 +95,10 @@ func look(
     for read in reads {
       if let reviewer = read.onlyBy { one.openOfABaseline[reviewer] = read.open.count }
     }
-    for reviewer in reviewers {
+    let system = try systemOfTheParts(of: clone)
+    one.systemOfTheParts = system
+    let able = reviewers.filter { $0.canReview(on: system) }
+    for reviewer in able {
       let next = partDueLongest(reads, .due(at: .distantFuture), for: reviewer)
       one.partsDue[reviewer.name] = next?.part.due(for: reviewer.name)
     }
@@ -100,7 +108,13 @@ func look(
     {
       read.append((path.path, path.commit))
     }
-    return (said + saidOfTheParts(of: reads, for: withoutThoseThatStandBy(reviewers).map(\.name)))
+    var told = said + saidOfTheParts(of: reads, for: withoutThoseThatStandBy(able).map(\.name))
+    if one.openParts > 0, !machine.reviewers.contains(where: { $0.canReview(on: system) }) {
+      told.append(
+        "the parts of its paths wait, as \(whyNoneReviews(on: system, by: machine.path))")
+    }
+    return
+      told
       .map { "\(clone): \($0)" }
   }
   one.isKnown = found.failed.isEmpty
@@ -153,27 +167,80 @@ private func plansThatWait(
   return (waiting, said)
 }
 
-/// The range of a clone that waits as each reviewer would have it, how many commits do, and what is to be said of it, with when
-/// it is due: none where the tip is reviewed, or ends a range that is given to nobody any more, or no line of any reviewer
-/// counts there, where a start is then noted by the first of them that does not stand by. Where no entry of the file of
-/// `machine` may have what waits first, that is said as what holds the ranges of the clone up.
+/// Why what waits for a review on `system` is begun by nobody, where no entry of the machine's file at `path` can review
+/// there, and what has it reviewed.
+func whyNoneReviews(on system: GateSystem, by path: String) -> String {
+  "no entry of \(path) has a review made on \(system.rawValue): add \"\(Reviewer.systemWord)\" to the \"given-to\" of one whose "
+    + "command reaches a machine that runs \(system.rawValue), or review on such a machine"
+}
+
+/// The ranges of a clone that wait, of each system that its gate runs on, as each reviewer that can review there would have
+/// them, how many commits do, each counted once though both systems wait for it, and what is to be said of them. Where no
+/// line of any reviewer counts for a system a start, which is one for both, is noted by the first of `reviewers` that does
+/// not stand by, once nothing waits for the other that it would hide.
 private func rangesThatWait(
   in clone: String, for reviewers: [Reviewer], of machine: ReviewMachineFile, at now: Date
+) throws -> ([RangeKey: RangeThatWaits], behind: CommitsBehind?, said: [String]) {
+  let its = try systemsToReview(at: defaultBranch(of: clone).tip, in: clone)
+  var said = its.whyNotDivided.map { ["\(clone): \(saidOfARangeNotDivided(why: $0))"] } ?? []
+  let begins = try its.systems.map { try WhereRangesBegin(in: clone, for: $0) }
+  let withNoLine = begins.filter(\.excluded.isEmpty)
+  if let first = withNoLine.first,
+    let noting = withoutThoseThatStandBy(reviewers).first ?? reviewers.first
+  {
+    guard try aStartHidesNothing(of: begins) else {
+      said.append(
+        "\(clone)\(first.system.saidBesideLinux): no line of a reviewer counts, and a start is noted once what waits for the "
+          + "other system is reviewed")
+      return try ranges(by: begins.filter { !$0.excluded.isEmpty }, said)
+    }
+    try noteStart(at: first.last, in: clone, by: noting) { said.append($0.ofTheReviews) }
+    return ([:], nil, said)
+  }
+  return try ranges(by: begins, said)
+
+  func ranges(by begins: [WhereRangesBegin], _ before: [String]) throws -> (
+    [RangeKey: RangeThatWaits], behind: CommitsBehind?, said: [String]
+  ) {
+    var all: [RangeKey: RangeThatWaits] = [:]
+    var (most, said): (CommitsBehind?, [String]) = (nil, before)
+    for begin in begins {
+      let (ranges, behind, told) = try rangesThatWait(
+        by: begin, for: reviewers, of: machine, at: now)
+      for (name, range) in ranges { all[RangeKey(reviewer: name, system: begin.system)] = range }
+      said += told
+      // both are of one history up to one tip, so the longer holds the other
+      if let behind, behind.commits > (most?.commits ?? 0) { most = behind }
+    }
+    return (all, most, said)
+  }
+}
+
+/// The range of a clone that waits for the system of `begin` as each reviewer that can review there would have it, how many
+/// commits do, and what is to be said of it, with when it is due: none where the tip is reviewed, or ends a range that is
+/// given to nobody any more. Where no entry of the file of `machine` may have what waits first, that is said as what holds
+/// the ranges up.
+///
+/// Where none of `reviewers` can review there, that is said and the range waits, but for one that asks nobody anything, which
+/// any of them notes.
+private func rangesThatWait(
+  by begin: WhereRangesBegin, for reviewers: [Reviewer], of machine: ReviewMachineFile,
+  at now: Date
 ) throws -> ([String: RangeThatWaits], behind: CommitsBehind?, said: [String]) {
-  let begin = try WhereRangesBegin(in: clone)
+  let system = begin.system
+  let clone = begin.clone + system.saidBesideLinux
   var said = begin.saidOfTheBeginning.map { "\(clone): \($0)" }
   var ranges: [String: RangeThatWaits] = [:]
   var behind: CommitsBehind?
   // most reviewers have the same range
   var asksNobodyUpTo: [String: Bool] = [:]
-  for reviewer in reviewers {
+  let able = reviewers.filter { $0.canReview(on: system) }
+  let noting = withoutThoseThatStandBy(reviewers).first ?? reviewers.first
+  for reviewer in able.isEmpty ? [noting].compactMap(\.self) : able {
     let (found, told) = try begin.next(for: reviewer)
     switch found {
-    case .start(let tip):
-      try noteStart(
-        at: tip, in: clone, by: withoutThoseThatStandBy(reviewers).first ?? reviewer
-      ) { said.append($0.ofTheReviews) }
-      return ([:], nil, said)
+    // told of every system at once, before this
+    case .start: return ([:], nil, said)
     case .reviewed(let tip):
       return ([:], nil, said + ["\(clone): reviewed up to its tip, \(tip.prefix(12))"])
     case .passedOver(let tip):
@@ -181,6 +248,13 @@ private func rangesThatWait(
         [:], nil,
         said + [
           "\(clone): nothing waits up to its tip, \(tip.prefix(12)), which is not reviewed"
+        ]
+      )
+    case .notIts(_, let commits) where able.isEmpty:
+      return (
+        [:], commits,
+        said + [
+          "\(clone): \(commits.commits) commits wait, as \(whyNoneReviews(on: system, by: machine.path))"
         ]
       )
     case .notIts(let step, let commits):
@@ -200,6 +274,14 @@ private func rangesThatWait(
         "\(clone) by \(reviewer.name): no range waits for it now, as what is first is not its to review: "
           + step.why.said)
     case .range(let range):
+      if able.isEmpty, try !asksNobody(range, of: begin.clone, for: system) {
+        return (
+          [:], range.behind,
+          said + [
+            "\(clone): \(range.behind.commits) commits wait, as \(whyNoneReviews(on: system, by: machine.path))"
+          ]
+        )
+      }
       let begins = "\(clone) by \(reviewer.name): "
       said += told.map { begins + $0 }
       said.append(
@@ -207,7 +289,9 @@ private func rangesThatWait(
           + reviewTimeFormat().string(from: range.due))
       var startsNoReviewer = false
       if range.due <= now {
-        startsNoReviewer = try asksNobodyUpTo[range.tip] ?? asksNobody(range, of: clone)
+        startsNoReviewer =
+          try asksNobodyUpTo[range.tip]
+          ?? asksNobody(range, of: begin.clone, for: system)
         asksNobodyUpTo[range.tip] = startsNoReviewer
       }
       ranges[reviewer.name] = RangeThatWaits(
@@ -233,13 +317,14 @@ extension Line {
 }
 
 /// `say` for a review that runs beside others, whose lines come between one another: each names the reviewer and the
-/// repository, each line of what a program printed too.
-func naming(_ pair: ReviewerOfARepository, _ say: @escaping @Sendable (Line) -> Void)
-  -> @Sendable (Line) -> Void
-{
+/// repository, each line of what a program printed too, and the system where it is not Linux's.
+func naming(
+  _ pair: ReviewerOfARepository, on system: GateSystem,
+  _ say: @escaping @Sendable (Line) -> Void
+) -> @Sendable (Line) -> Void {
   @Sendable func of(_ text: String) -> String {
     text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
-      "\(reviewLineBegins)\(pair.repository) by \(pair.reviewer): "
+      "\(reviewLineBegins)\(pair.repository)\(system.saidBesideLinux) by \(pair.reviewer): "
         + (line.hasPrefix(reviewLineBegins) ? line.dropFirst(reviewLineBegins.count) : line)
     }.joined(separator: "\n")
   }

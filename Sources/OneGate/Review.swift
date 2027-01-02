@@ -190,13 +190,14 @@ package func review(
     try refuse(
       failed: try reviewPlan(
         words[1], in: folder, by: reviewers, shown: machine.shown, home: home, say: say))
-  case "range" where words.count == 1 || words.count == 3 && words[1] == byAReviewer:
+  case "range":
+    guard let by = try ReviewerAndSystem(words.dropFirst()) else { fallthrough }
     let machine = try ReviewMachineFile(home: home)
-    let reviewers = try ReviewersAsked(words.dropFirst().last, of: machine)
+    let reviewers = try ReviewersAsked(by.reviewer, of: machine)
     try refuse(
       failed: try reviewRangeOfACheckout(
-        in: folder, by: reviewers, shown: machine.shown, findings: machine.findingsOrigin(),
-        home: home, say: say))
+        in: folder, by: reviewers, for: by.system, shown: machine.shown,
+        findings: machine.findingsOrigin(), home: home, say: say))
   case "baseline" where [3, 4].contains(words.count) && words[1] == byAReviewer:
     try noteABaseline(
       at: words.count == 4 ? words[3] : nil, by: words[2], in: folder,
@@ -243,7 +244,7 @@ private func close(
     // by the outcome's word alone, as each commit that mends one is another
     var before: [String: Int] = [:]
     let count = "\(ids.count) finding\(ids.count == 1 ? "" : "s") of \(checkout.name)"
-    var begin: WhereRangesBegin?
+    var begin: ((GateSystem) -> WhereRangesBegin)?
     var said: [String] = []
     var answered: [String] = []
     var left: [String] = []
@@ -253,7 +254,9 @@ private func close(
       said = []
       do {
         try fetchForReviews(checkout.root, say: say)
-        begin = try WhereRangesBegin(in: checkout.root)
+        let linux = try WhereRangesBegin(in: checkout.root, for: .linux)
+        let macOS = try WhereRangesBegin(in: checkout.root, for: .macOS)
+        begin = { $0 == .macOS ? macOS : linux }
       } catch {
         try refuseIfInterrupted()
         begin = nil

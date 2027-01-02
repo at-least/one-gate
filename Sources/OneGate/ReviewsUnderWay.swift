@@ -6,6 +6,18 @@ struct ReviewerOfARepository: Hashable, Sendable {
   let repository: String
 }
 
+/// The reviews of a repository that are made on one system: those of the other are held up by none of them.
+private struct RepositoryOnASystem: Hashable {
+  let repository: String
+  let system: GateSystem
+}
+
+/// A reviewer, by its name, and the system for which it would have a range.
+struct RangeKey: Hashable, Sendable {
+  let reviewer: String
+  let system: GateSystem
+}
+
 /// What a look at one clone found that waits there, for whichever reviewer can have it.
 struct WhatWaits: Equatable, Sendable {
   let clone: String
@@ -20,11 +32,13 @@ struct WhatWaits: Equatable, Sendable {
   var openOfABaseline: [String: Int] = [:]
   /// Its plans that nobody has finished a review of.
   var plans: [PlanThatWaits] = []
-  /// The next range as each reviewer would have it, by its name.
-  var ranges: [String: RangeThatWaits] = [:]
+  /// The next range of each system as each reviewer that can review there would have it.
+  var ranges: [RangeKey: RangeThatWaits] = [:]
   /// When the part of a path that is due longest is due for each reviewer, by its name: none where none is that has a turn
   /// before someone asks.
   var partsDue: [String: Date] = [:]
+  /// The system on which those parts are read.
+  var systemOfTheParts = GateSystem.linux
 }
 
 extension WhatWaits {
@@ -34,15 +48,19 @@ extension WhatWaits {
     left.plans = plans.map { plan in
       PlanThatWaits(commit: plan.commit, by: plan.by.filter { !reviewers.contains($0) })
     }
-    left.ranges = ranges.filter { !reviewers.contains($0.key) || $0.value.startsNoReviewer }
+    left.ranges = ranges.filter {
+      !reviewers.contains($0.key.reviewer) || $0.value.startsNoReviewer
+    }
     left.partsDue = partsDue.filter { !reviewers.contains($0.key) }
     return left
   }
 
-  /// How many plans there are that some reviewer may have at `now`, and whether there is a range and a part, 1 for each.
+  /// How many plans there are that some reviewer may have at `now`, and of how many systems there is a range, and whether
+  /// there is a part, 1 for one.
   func kindsDue(at now: Date) -> [Int] {
     [
-      plans.count { !$0.by.isEmpty }, ranges.values.contains { $0.due <= now } ? 1 : 0,
+      plans.count { !$0.by.isEmpty },
+      Set(ranges.filter { $0.value.due <= now }.map(\.key.system)).count,
       partsDue.values.contains { $0 <= now } ? 1 : 0,
     ]
   }
@@ -74,17 +92,25 @@ struct PlacesOfAReviewer: Equatable, Sendable {
 struct ReviewTurn: Equatable, Sendable {
   enum Kind: Equatable, Sendable {
     case plan(commit: String)
-    case range
+    case range(GateSystem)
     /// A range that is noted and asked of nobody, which takes no place.
-    case rangeOfNoReviewer
+    case rangeOfNoReviewer(GateSystem)
     /// The part of a path due longest.
-    case part
+    case part(GateSystem)
   }
   let clone: String
   let pair: ReviewerOfARepository
   let kind: Kind
 
-  var takesAPlace: Bool { kind != .rangeOfNoReviewer }
+  var takesAPlace: Bool { if case .rangeOfNoReviewer = kind { false } else { true } }
+
+  /// The system for which it is made: a plan's is Linux, as it is of documents.
+  var system: GateSystem {
+    switch kind {
+    case .plan: .linux
+    case .range(let system), .rangeOfNoReviewer(let system), .part(let system): system
+    }
+  }
 
   /// The commit of the plan that it reviews, nil for a range and a part.
   var plan: String? { if case .plan(let commit) = kind { commit } else { nil } }
@@ -187,8 +213,9 @@ struct RestsAfterAnError: Equatable, Sendable {
 /// What a run leaves alone for a while: once its time has come it is begun again.
 struct LeftAlone: Hashable, Sendable {
   enum What: Hashable, Sendable {
-    case everything
-    case rangesAndParts
+    /// The plans, and the ranges and the parts of Linux.
+    case everythingOnLinux
+    case rangesAndParts(GateSystem)
     case plan(String)
   }
   let repository: String
@@ -266,9 +293,9 @@ struct ReviewsUnderWay: Equatable {
   private let rests: RestsAfterAnError
   /// What is left alone whose end is on origin nowhere: it would be begun at each look else.
   private var pauses: [LeftAlone: Pause] = [:]
-  /// Those whose command gave no end, or a false one, of the last review it was given there: they come after the others where one
-  /// can have what they were given, or a command that never answers would be asked first for ever.
-  private var comesLast: Set<ReviewerOfARepository> = []
+  /// Those whose command gave no end, or a false one, of the last review it was given there for the system: they come after
+  /// the others where one can have what they were given, or a command that never answers would be asked first for ever.
+  private var comesLast: [GateSystem: Set<ReviewerOfARepository>] = [:]
   /// The repositories of which this run knows what the runs before it kept.
   private var known: Set<String> = []
   private(set) var plans: [PlanOfARun] = []
@@ -283,8 +310,11 @@ struct ReviewsUnderWay: Equatable {
         repository: repository, reviewer: one.isForAll ? nil : one.pause.by, what: one.what)
       pauses[left] = one.pause
     }
-    for name in kept.last {
-      comesLast.insert(ReviewerOfARepository(reviewer: name, repository: repository))
+    for (system, names) in [(GateSystem.linux, kept.last), (.macOS, kept.lastOnMacOS ?? [])] {
+      for name in names {
+        comesLast[system, default: []].insert(
+          ReviewerOfARepository(reviewer: name, repository: repository))
+      }
     }
   }
 
@@ -296,6 +326,11 @@ struct ReviewsUnderWay: Equatable {
     let kept = pauses.filter {
       $0.key.repository == repository && $0.value.cause.outlastsTheRun && $0.value.until > now
     }
+    func last(on system: GateSystem) -> [String] {
+      comesLast[system, default: []]
+        .filter { $0.repository == repository && reviewers.contains($0.reviewer) }
+        .map(\.reviewer).sorted()
+    }
     return PausesOfARepository(
       pauses: kept.map { left, pause in
         PausesOfARepository.Kept(
@@ -305,21 +340,20 @@ struct ReviewsUnderWay: Equatable {
         ($0.what.written, $0.pause.by, $0.isForAll ? 1 : 0)
           < ($1.what.written, $1.pause.by, $1.isForAll ? 1 : 0)
       },
-      last: comesLast.filter { $0.repository == repository && reviewers.contains($0.reviewer) }
-        .map(\.reviewer).sorted())
+      last: last(on: .linux), lastOnMacOS: last(on: .macOS))
   }
 
   func placesTaken(by reviewer: String) -> Int {
     turns.count { $0.pair.reviewer == reviewer && $0.takesAPlace }
   }
 
-  /// What begins now: the plans first, as a plan holds work back, then the ranges that are due, the one due longest first, then
-  /// the parts of paths, alike. Each goes to the first of `places`, in the order of `inOrder`, that has a free place,
+  /// What begins now: the plans first, as a plan holds work back, then the ranges that are due, the one due longest first,
+  /// then the parts of paths, alike. Each goes to the first of `places`, in the order of `inOrder`, that has a free place,
   /// whose quota is not spent and which may have it, so that one that cannot holds back nothing that another can. A plan has
-  /// one reader at a time and waits for no range; of the ranges and parts of a repository there is one review at a time,
-  /// whoever makes it. A part leaves a range its turn that is due and waits for a place alone. A range that asks nothing of a
-  /// reviewer begins whether a place is free or not. A reviewer whose quota is spent begins nothing until it is tried again,
-  /// and then one review alone, until that has ended.
+  /// one reader at a time and waits for no range; of the ranges and parts of a repository there is one review at a time for
+  /// each system, whoever makes it. A part leaves a range its turn that is due and waits for a place alone. A range that
+  /// asks nothing of a reviewer begins whether a place is free or not. A reviewer whose quota is spent begins nothing until
+  /// it is tried again, and then one review alone, until that has ended.
   func whatBegins(of waiting: [WhatWaits], places: [PlacesOfAReviewer], at now: Date)
     -> [ReviewTurn]
   {
@@ -342,59 +376,80 @@ struct ReviewsUnderWay: Equatable {
     for one in waiting {
       for plan in one.plans
       where !(turns + begun).contains(where: { $0.clone == one.clone && $0.plan == plan.commit }) {
-        let reader = inOrder(names, for: one).first {
+        let reader = inOrder(names, for: one, on: .linux).first {
           hasAPlace($0) && plan.by.contains($0) && mayRead(plan.commit, of: one, by: $0, at: now)
         }
         if let reader { begin(.plan(commit: plan.commit), of: one, by: reader) }
       }
     }
-    var busy = Set(turns.filter { $0.plan == nil }.map(\.pair.repository))
-    let ranges = waiting.map { one in (one: one, due: rangesDue(of: one, for: names, at: now)) }
-    let longestFirst = ranges.compactMap { one, due in
-      due.map(\.range.due).min().map { (one: one, ranges: due, since: $0) }
+    var busy = Set(
+      turns.filter { $0.plan == nil }.map {
+        RepositoryOnASystem(repository: $0.pair.repository, system: $0.system)
+      })
+    let longestFirst = waiting.flatMap { one in
+      GateSystem.allCases.compactMap { system in
+        let due = rangesDue(of: one, on: system, for: names, at: now)
+        return due.map(\.range.due).min().map {
+          (
+            one: one, its: RepositoryOnASystem(repository: one.repository, system: system),
+            ranges: due, since: $0
+          )
+        }
+      }
     }.sorted { $0.since < $1.since }
-    for (one, ranges, _) in longestFirst where !busy.contains(one.repository) {
-      guard let its = ranges.first(where: { $0.range.startsNoReviewer || hasAPlace($0.reviewer) })
+    for (one, its, ranges, _) in longestFirst where !busy.contains(its) {
+      guard let next = ranges.first(where: { $0.range.startsNoReviewer || hasAPlace($0.reviewer) })
       else { continue }
-      busy.insert(one.repository)
-      begin(its.range.startsNoReviewer ? .rangeOfNoReviewer : .range, of: one, by: its.reviewer)
+      busy.insert(its)
+      begin(
+        next.range.startsNoReviewer ? .rangeOfNoReviewer(its.system) : .range(its.system), of: one,
+        by: next.reviewer)
     }
-    for (one, ranges, _) in longestFirst
+    for (_, its, ranges, _) in longestFirst
     where ranges.contains(where: { mayBegin($0.reviewer, at: now) }) {
-      busy.insert(one.repository)
+      busy.insert(its)
     }
     let parts = waiting.compactMap { one in
-      let due = inOrder(names, for: one).compactMap { name in
+      let system = one.systemOfTheParts
+      let due = inOrder(names, for: one, on: system).compactMap { name in
         one.partsDue[name].map { (reviewer: name, due: $0) }
       }
-      .filter { $0.due <= now && !isLeftAlone(.rangesAndParts, of: one, by: $0.reviewer, at: now) }
+      .filter {
+        $0.due <= now && !isLeftAlone(.rangesAndParts(system), of: one, by: $0.reviewer, at: now)
+      }
       return due.map(\.due).min().map { (one: one, by: due.map(\.reviewer), since: $0) }
     }.sorted { $0.since < $1.since }
-    for (one, by, _) in parts where !busy.contains(one.repository) {
-      guard let reader = by.first(where: hasAPlace) else { continue }
-      busy.insert(one.repository)
-      begin(.part, of: one, by: reader)
+    for (one, by, _) in parts {
+      let its = RepositoryOnASystem(repository: one.repository, system: one.systemOfTheParts)
+      guard !busy.contains(its), let reader = by.first(where: hasAPlace) else { continue }
+      busy.insert(its)
+      begin(.part(its.system), of: one, by: reader)
     }
     return begun
   }
 
-  /// `reviewers` in the order of the machine's file, those last whose command gave no end of what it had there, or a false one.
-  private func inOrder(_ reviewers: [String], for one: WhatWaits) -> [String] {
+  /// `reviewers` in the order of the machine's file, those last whose command gave no end of what it had there for
+  /// `system`, or a false one.
+  private func inOrder(_ reviewers: [String], for one: WhatWaits, on system: GateSystem) -> [String]
+  {
     func isLast(_ name: String) -> Bool {
-      comesLast.contains(ReviewerOfARepository(reviewer: name, repository: one.repository))
+      comesLast[system, default: []].contains(
+        ReviewerOfARepository(reviewer: name, repository: one.repository))
     }
     return reviewers.filter { !isLast($0) } + reviewers.filter(isLast)
   }
 
-  /// The ranges of a clone that are due for those of `reviewers` that may have them, in their order, a place or not.
-  private func rangesDue(of one: WhatWaits, for reviewers: [String], at now: Date) -> [(
-    reviewer: String, range: RangeThatWaits
-  )] {
-    inOrder(reviewers, for: one).compactMap { name in
-      one.ranges[name].map { (reviewer: name, range: $0) }
+  /// The ranges of a clone on `system` that are due for those of `reviewers` that may have them, in their order, a place or
+  /// not.
+  private func rangesDue(
+    of one: WhatWaits, on system: GateSystem, for reviewers: [String], at now: Date
+  ) -> [(reviewer: String, range: RangeThatWaits)] {
+    inOrder(reviewers, for: one, on: system).compactMap { name in
+      one.ranges[RangeKey(reviewer: name, system: system)].map { (reviewer: name, range: $0) }
     }
     .filter {
-      $0.range.due <= now && !isLeftAlone(.rangesAndParts, of: one, by: $0.reviewer, at: now)
+      $0.range.due <= now
+        && !isLeftAlone(.rangesAndParts(system), of: one, by: $0.reviewer, at: now)
     }
   }
 
@@ -424,13 +479,13 @@ struct ReviewsUnderWay: Equatable {
     let unknown = waiting.count { !$0.isKnown }
     if unknown > 0 { said.append("\(unknown) clones could not be looked at, as said above") }
     let names = places.map(\.reviewer)
-    for one in waiting {
+    for (one, system) in waiting.flatMap({ one in GateSystem.allCases.map { (one, $0) } }) {
       // a reviewer that the repository closes a host to has none, and is not waited for
-      let ranges = names.compactMap { one.ranges[$0] }
+      let ranges = names.compactMap { one.ranges[RangeKey(reviewer: $0, system: system)] }
       guard ranges.allSatisfy(\.hasFailed), let next = ranges.map(\.due).min(), next > now
       else { continue }
       said.append(
-        "\(one.repository) waits until \(time(next)), as the review of its next range failed by each reviewer: one-gate review "
+        "\(one.repository)\(system.saidBesideLinux) waits until \(time(next)), as the review of its next range failed by each reviewer: one-gate review "
           + "findings there names each failure")
     }
     said += saidOfPauses(of: nil, at: now)
@@ -446,16 +501,23 @@ struct ReviewsUnderWay: Equatable {
       }
       its += saidOfPauses(of: name, at: now)
       if places.count > 1 {
-        its += comesLast.filter { $0.reviewer == name }.map(\.repository).sorted().map {
+        its += GateSystem.allCases.flatMap { system in
+          comesLast[system, default: []].filter { $0.reviewer == name }.map(\.repository).sorted()
+            .map { $0 + system.saidBesideLinux }
+        }.map {
           "it comes after the others in \($0), until a review by it there comes to a known end"
         }
       }
       if !its.isEmpty { said.append("\(name): \(its.joined(separator: ", "))") }
     }
-    let waitsForAPlace = waiting.contains { one in
-      guard !turns.contains(where: { $0.pair.repository == one.repository && $0.plan == nil })
+    let waitsForAPlace = waiting.flatMap { one in GateSystem.allCases.map { (one, $0) } }.contains {
+      one, system in
+      guard
+        !turns.contains(where: {
+          $0.pair.repository == one.repository && $0.plan == nil && $0.system == system
+        })
       else { return false }
-      let can = rangesDue(of: one, for: names, at: now).filter {
+      let can = rangesDue(of: one, on: system, for: names, at: now).filter {
         mayBegin($0.reviewer, at: now) && !$0.range.startsNoReviewer
       }
       return !can.isEmpty
@@ -479,8 +541,8 @@ struct ReviewsUnderWay: Equatable {
     let kept = its.filter { $0.value.cause.outlastsTheRun }.map { left, pause in
       let one =
         switch left.what {
-        case .everything: "anything"
-        case .rangesAndParts: "a range or a part"
+        case .everythingOnLinux: "anything for Linux"
+        case .rangesAndParts(let system): "a range or a part\(system.saidBesideLinux)"
         case .plan(let commit): "the plan \(commit.prefix(12))"
         }
       let whose = reviewer == nil ? "the command of \(pause.by)" : "its command"
@@ -514,7 +576,7 @@ struct ReviewsUnderWay: Equatable {
     _ what: LeftAlone.What, of one: WhatWaits, by reviewer: String, at now: Date
   ) -> Bool {
     [nil, reviewer].contains { by in
-      [LeftAlone.What.everything, what].contains {
+      (what == .rangesAndParts(.macOS) ? [what] : [.everythingOnLinux, what]).contains {
         let left = LeftAlone(repository: one.repository, reviewer: by, what: $0)
         return pauses[left].map { $0.until > now } ?? false
       }
@@ -583,13 +645,15 @@ struct ReviewsUnderWay: Equatable {
       let left = LeftAlone(repository: turn.pair.repository, reviewer: one, what: what)
       pauses[left] = Pause(until: now.addingTimeInterval(rest), by: reviewer, cause: cause)
     }
-    let its = turn.plan.map(LeftAlone.What.plan) ?? .rangesAndParts
+    let its = turn.plan.map(LeftAlone.What.plan) ?? .rangesAndParts(turn.system)
+    // a machine of one system that takes nothing says nothing of those of the other
+    let allOfItsSystem = turn.system == .linux ? LeftAlone.What.everythingOnLinux : its
     switch end {
-    case .noEndCame, .falseEnd: comesLast.insert(turn.pair)
+    case .noEndCame, .falseEnd: comesLast[turn.system, default: []].insert(turn.pair)
     // of these nothing is known of a review by it
     case .notBegun, .nothingStarted: break
     case .done where !turn.takesAPlace: break
-    default: comesLast.remove(turn.pair)
+    default: comesLast[turn.system]?.remove(turn.pair)
     }
     switch end {
     case .quotaSpent, .answered(.quotaSpent):
@@ -601,9 +665,9 @@ struct ReviewsUnderWay: Equatable {
       // of a plan another may answer at once, as work waits for it
       leaveAlone(by: turn.plan == nil ? nil : reviewer, its, for: rests.ofALostEnd)
     case .nothingStarted:
-      leaveAlone(by: reviewer, .everything, for: rests.ofNoEnd, as: .nothingStarted)
+      leaveAlone(by: reviewer, allOfItsSystem, for: rests.ofNoEnd, as: .nothingStarted)
     case .noEndCame:
-      leaveAlone(by: reviewer, .everything, for: rests.ofNoEnd, as: .noEndCame)
+      leaveAlone(by: reviewer, allOfItsSystem, for: rests.ofNoEnd, as: .noEndCame)
       leaveAlone(by: nil, its, for: rests.ofNoEnd, as: .noEndCame)
     // that command has ended, so that no review goes on beside which another's would be a second one of the same
     case .falseEnd: leaveAlone(by: reviewer, its, for: rests.ofALostEnd, as: .falseEnd)

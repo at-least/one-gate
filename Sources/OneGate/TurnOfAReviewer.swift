@@ -4,10 +4,19 @@ import Foundation
 enum TurnAsked {
   case plan(PlanToReview, PlanAsked)
   /// `findings` is their address. Where it `startsAReviewer` not, a range that asks nobody anything is taken alone.
-  case range(RangeAsked, findings: String, startsAReviewer: Bool)
-  case part(PartsAsked, findings: String)
+  case range(RangeAsked, for: GateSystem, findings: String, startsAReviewer: Bool)
+  /// A part is read whole by one review, on macOS where the repository's gate runs there alone (`SystemsToReview.ofTheParts`).
+  case part(PartsAsked, for: GateSystem, findings: String)
   /// The range of a branch before it lands, with the task that it was written for.
-  case branch(NamedRange, task: Data, findings: String)
+  case branch(NamedRange, for: GateSystem, task: Data, findings: String)
+
+  /// The system whose machine has the review made. That of a plan is Linux's, as of documents that no gate builds.
+  var system: GateSystem {
+    switch self {
+    case .plan: .linux
+    case .range(_, let system, _, _), .part(_, let system, _), .branch(_, let system, _, _): system
+    }
+  }
 }
 
 /// How a turn ended that a reviewer had.
@@ -33,17 +42,18 @@ func turnHad(
   home: String, times: TimesOfARun = TimesOfARun(), reaches: (StageOfATurn) -> Void = { _ in },
   say: (Line) -> Void
 ) throws -> TurnHad? {
+  let system = asked.system
   func range(_ range: RangeAsked, as agent: Agent?, findings: String) throws -> TurnHad? {
     let turn = try reviewRange(
       of: clone, by: reviewer, among: all, as: agent, shown: shown, findings: findings, home: home,
-      range,
+      range, for: system,
       bound: times.ofARange, reaches: reaches, say: say)
     return turn.map { TurnHad(end: $0.end, failure: refusal(ofAFailureOf: $0)) }
   }
   switch (reviewer.madeBy, asked) {
-  case (_, .range(let next, let findings, startsAReviewer: false)):
+  case (_, .range(let next, _, let findings, startsAReviewer: false)):
     return try range(next, as: nil, findings: findings)
-  case (.agent(let agent), .range(let next, let findings, startsAReviewer: true)):
+  case (.agent(let agent), .range(let next, _, let findings, startsAReviewer: true)):
     return try range(next, as: agent, findings: findings)
   case (.agent(let agent), .plan(let plan, let how)):
     let answer = try answerOnAPlan(
@@ -55,24 +65,26 @@ func turnHad(
       return TurnHad(end: .failed, failure: refusal(ofAFailedPlan: told))
     }
     return TurnHad(end: .answered(answer))
-  case (.agent(let agent), .part(let part, let findings)):
+  case (.agent(let agent), .part(let part, _, let findings)):
     let turn = try readNextPart(
       of: clone, by: reviewer, as: agent, shown: shown, findings: findings, home: home, part,
+      for: system,
       bound: times.ofARange, reaches: reaches, say: say)
     return turn.map { TurnHad(end: $0.endOfTheTurn, failure: refusal(ofAFailureOf: $0)) }
-  case (.agent(let agent), .branch(let range, let task, let findings)):
+  case (.agent(let agent), .branch(let range, _, let task, let findings)):
     return try reviewBranch(
-      range, of: clone, by: reviewer, as: agent, task: task, shown: shown, findings: findings,
+      range, for: system, of: clone, by: reviewer, as: agent, task: task, shown: shown,
+      findings: findings,
       home: home, among: all, bound: times.ofARange, reaches: reaches, say: say)
   case (.command(let command), _):
     let repository = try reviewedName(of: clone)
     var notedHere: (range: RangeAsked, findings: String)?
-    var turn = ReviewsInTurn.rangesAndParts
+    var turn = ReviewsInTurn.rangesAndParts(system)
     var task: Data?
     switch asked {
     case .plan(let plan, _): turn = .plan(commit: plan.commit)
-    case .branch(let range, let its, _):
-      turn = .branch(commit: range.tip, reviewer: reviewer.name)
+    case .branch(let range, _, let its, _):
+      turn = .branch(commit: range.tip, reviewer: reviewer.name, system: system)
       task = its
     case .range, .part: break
     }
@@ -81,7 +93,8 @@ func turnHad(
       case .named(let named):
         let before = Set(try linesNoted(in: clone))
         let had = try givenOut(
-          named, task, to: command, of: repository, in: clone, times: times, reaches: reaches,
+          named, task, to: command, of: repository, on: system, in: clone, times: times,
+          reaches: reaches,
           say: say)
         guard had.end.saysThatItIsNoted else { return had }
         // whose failure origin is told nothing of
@@ -143,8 +156,16 @@ extension TurnAsked {
   fileprivate func reviewToGive(
     of clone: String, by reviewer: Reviewer, say: (Line) -> Void
   ) throws -> ReviewToGive {
+    /// A command that is told of no system has one on the other side that may know none either, so it is given the words it was
+    /// always given, which mean Linux there.
     func named(_ kind: NamedReview.Kind) -> ReviewToGive {
-      .named(NamedReview(reviewer: reviewer.name, kind: kind))
+      switch kind {
+      case .range, .branch:
+        .named(
+          NamedReview(
+            reviewer: reviewer.name, kind: kind, system: reviewer.givesSystem ? system : nil))
+      case .plan, .part: .named(NamedReview(reviewer: reviewer.name, kind: kind))
+      }
     }
     switch self {
     case .plan(let plan, let how):
@@ -153,18 +174,18 @@ extension TurnAsked {
       }
       return named(.plan(commit: plan.commit))
     // asked for by one-gate review one alone, which gives none out
-    case .range(.named(let range), _, _): return named(.range(range))
-    case .range(.next(let dueAt), let findings, _):
+    case .range(.named(let range), _, _, _): return named(.range(range))
+    case .range(.next(let dueAt), _, let findings, _):
       try fetchForReviews(clone, say: say)
-      let next = try nextRange(of: clone, by: reviewer, dueAt: dueAt, say: say)
+      let next = try nextRange(of: clone, by: reviewer, for: system, dueAt: dueAt, say: say)
       guard let next else { return .none }
-      if try asksNobody(next, of: clone) {
+      if try asksNobody(next, of: clone, for: system) {
         return .asksNobody(.next(dueAt: dueAt), findings: findings)
       }
       return named(.range(NamedRange(excluded: next.excluded, tip: next.tip)))
-    case .branch(let range, _, _):
+    case .branch(let range, _, _, _):
       try fetchForReviews(clone, say: say)
-      switch try branchNamed(range, in: clone) {
+      switch try branchNamed(range, in: clone, for: system) {
       case .toBeMade: return named(.branch(range))
       case .reviewed(let line):
         let when = try notedAt(line, in: clone)
@@ -179,7 +200,7 @@ extension TurnAsked {
           ))
       }
       return .none
-    case .part(let asked, _):
+    case .part(let asked, _, _):
       try fetchForReviews(clone, say: say)
       let reads = try pathsBeingRead(in: clone).reads
       guard let (read, part) = partDueLongest(reads, asked, for: reviewer) else {
@@ -204,13 +225,15 @@ extension TurnAsked {
       try fetchForReviews(clone) { _ in }
       // by its own line, as after an end at the bound a smaller range that begins where it did is due at once, and as the
       // machine that was named it judges it, which makes none that is to be cut smaller by now
-      guard case .toBeMade = try rangeNamed(range, in: clone, by: reviewer.name) else {
+      guard case .toBeMade = try rangeNamed(range, in: clone, by: reviewer.name, for: system)
+      else {
         return false
       }
-      return try whyNoLongerWritten(range, in: clone, by: reviewer.name, since: before) == nil
+      return try whyNoLongerWritten(
+        range, in: clone, by: reviewer.name, since: before, for: system) == nil
     case .branch(let range):
       try fetchForReviews(clone) { _ in }
-      if case .toBeMade = try branchNamed(range, in: clone) { return true }
+      if case .toBeMade = try branchNamed(range, in: clone, for: system) { return true }
       return false
     case .part(let part):
       try fetchForReviews(clone) { _ in }
@@ -321,11 +344,17 @@ enum EndOfTheCommand: CaseIterable {
 /// go on elsewhere is told for the signal's last line.
 private func givenOut(
   _ named: NamedReview, _ task: Data?, to command: [String], of repository: String,
-  in clone: String,
+  on system: GateSystem, in clone: String,
   times: TimesOfARun, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> TurnHad {
   let began = ContinuousClock.now
-  let command = command.map { $0 == "{repository}" ? repository : $0 }
+  let command = command.map { word in
+    switch word {
+    case "{repository}": repository
+    case Reviewer.systemWord: system.reviewName
+    default: word
+    }
+  }
   let its = "\(named.said), given to \(OneGate.named(command))"
   let isAPlan = if case .plan = named.kind { true } else { false }
   let bound = (isAPlan ? times.ofAPlan : times.ofARange) + times.aroundAGivenReview

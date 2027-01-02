@@ -88,12 +88,16 @@
   /// `work` with a commit that waits for a review by `script`, in a home whose machine's file gives the reviewer `fake` the
   /// variable A_KEY from the command's KEY_OF_KITE and shows its folder `tools`, once `prepare` is done there. The script says at
   /// its end that it `raises` so many points.
+  ///
+  /// The repository's gate runs on macOS alone: one with no gate of its own is Linux's to review.
   private func withACommitThatWaits<Given>(
     for body: String, raises count: Int = 0,
     beside prepare: (_ home: String) throws -> Void = { _ in },
     _ work: (Waiting) throws -> Given
   ) throws -> Given {
-    try inRepository(["README.md": "kite\n"]) { checkout in
+    let unit = #"{"step": "unit", "run": ["true"], "always-runs": true, "fix": "mend it"}"#
+    let gate = describedGate([unit], systems: "\"macOS\"")
+    return try inRepository(["README.md": "kite\n", "one-gate.json": gate]) { checkout in
       let folder = (checkout as NSString).deletingLastPathComponent
       let (origin, findings) = ("\(folder)/kite.git", "\(folder)/findings.git")
       for bare in [origin, findings] {
@@ -327,7 +331,7 @@
       let answers = try waiting.answers()
       try #require(end == .exited(0), "\(log)\n\(answers)")
       let tip = waiting.tip
-      #expect(try waiting.noted(on: tip) == "fake a-model range \(start)..\(tip) 1", "\(log)")
+      #expect(try waiting.noted(on: tip) == "fake a-model range-macos \(start)..\(tip) 1", "\(log)")
       let id = "kite/range-\(tip.prefix(12))-fake-1"
       let finding = try #require(try waiting.findingsFile("\(id).md"), "\(log)")
       #expect(finding.contains("\nsystem: macos\n"), "\(finding)")
@@ -392,7 +396,7 @@
         environment: waiting.environment)
       let answers = try waiting.answers()
       #expect(end == .exited(0), "\(log)\n\(answers)")
-      #expect(try waiting.noted(on: waiting.tip) == "fake a-model range \(range) 0", "\(log)")
+      #expect(try waiting.noted(on: waiting.tip) == "fake a-model range-macos \(range) 0", "\(log)")
       #expect(try waiting.foldersLeft() == [], "\(log)")
     }
   }

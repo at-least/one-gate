@@ -5,10 +5,13 @@ import Foundation
 /// range, either with `failed: <why>` in place of the points, R2's own `<reviewer> <model> range <A>[,<A>…]..<B>
 /// failed at <time>: <why>`, by the words of `whyAtTheBound` for one that OneGate ended at its bound, and R2's
 /// `<reviewer> <model> start <B>`, where a repository's ranges begin when it had no
-/// finished line. A plan's line, and any other, is none.
+/// finished line. `range-linux` and `range-macos` in the place of `range` are those of a review of one system's files, in a
+/// repository whose gate runs on both or on macOS alone. A plan's line, and any other, is none.
 struct RangeLine: Equatable {
   let reviewer: String
   let model: String
+  /// The system whose files were reviewed: nil for a line that says it of each, as every start does.
+  let system: GateSystem?
   /// The commits whose history the range leaves out: empty for a start line.
   let excluded: [String]
   /// The range's last commit, B.
@@ -24,6 +27,7 @@ struct RangeLine: Equatable {
     reviewer = words[0]
     model = words[1]
     if words[2] == "start", words.count == 4, isAHash(words[3]) {
+      system = nil
       excluded = []
       tip = words[3]
       part = nil
@@ -31,11 +35,13 @@ struct RangeLine: Equatable {
       return
     }
     if words[2] == "range" {
-      part = nil
+      (system, part) = (nil, nil)
+    } else if let named = GateSystem.allCases.first(where: { words[2] == wordOfARange(for: $0) }) {
+      (system, part) = (named, nil)
     } else if let found = words[2].wholeMatch(of: /range-part-([0-9]+)-of-([0-9]+)/),
       let index = Int(found.output.1), let of = Int(found.output.2), index >= 1, index <= of
     {
-      part = RangePart(index: index, of: of)
+      (system, part) = (nil, RangePart(index: index, of: of))
     } else {
       return nil
     }
@@ -64,6 +70,20 @@ struct RangeLine: Equatable {
 
 extension RangeLine {
   var range: NamedRange { NamedRange(excluded: excluded, tip: tip) }
+
+  /// Whether it says anything of the files of `system`.
+  func applies(to system: GateSystem) -> Bool { self.system == nil || self.system == system }
+}
+
+/// The word of a range's line that says what was reviewed: every file, or those of `system` alone.
+private func wordOfARange(for system: GateSystem?) -> String {
+  system.map { "range-\($0.reviewName)" } ?? "range"
+}
+
+/// `lines` without those of ranges that were reviewed on the other system alone, by which nothing is told of `system`: what
+/// one of the two finished, failed at or came to its bound with neither counts for the other nor delays it.
+func lines(_ lines: [String], thatBearOn system: GateSystem) -> [String] {
+  lines.filter { RangeLine($0)?.applies(to: system) ?? true }
 }
 
 /// Why a range's review failed that OneGate ended at its bound, as its line says it: no reviewer's failure is said by these
@@ -132,9 +152,10 @@ private func ends(atTheBoundOf range: NamedRange, in lines: [String]) -> Set<Str
 /// reviewers, and that cannot be cut smaller, as `canBeCut` says of each that came to it so often: no smaller one can take the
 /// place of such a range, so the ranges go on after it, though nobody has read it whole at any time. The count says nothing
 /// alone, as two reviewers, or two machines at once, may each have come to the bound once with one that holds many commits.
-func rangesPassedOver(lines: [String], canBeCut: (NamedRange) throws -> Bool) rethrows
-  -> [RangePassedOver]
-{
+func rangesPassedOver(
+  lines all: [String], for system: GateSystem = .linux, canBeCut: (NamedRange) throws -> Bool
+) rethrows -> [RangePassedOver] {
+  let lines = lines(all, thatBearOn: system)
   var tried: [(range: NamedRange, reviewers: [String])] = []
   for line in lines {
     guard let read = RangeLine(line), read.part == nil, case .atTheBound = read.end else {
@@ -169,8 +190,10 @@ private func linesThatFinishARange(with index: Int, of read: [RangeLine]) -> [In
 /// one reviewer finished, or one of `passedOver`, which are given to nobody any more (`rangesPassedOver`). Any other failed range is none, nor is
 /// one whose reviewer's quota was spent, so its commits are in the next range. Whether it counts is told by the commits it
 /// begins after (`CountedCommits`).
-func rangesFinished(lines: [String], passedOver: [RangePassedOver]) -> [NamedRange] {
-  let read = lines.compactMap { RangeLine($0) }
+func rangesFinished(
+  lines all: [String], for system: GateSystem = .linux, passedOver: [RangePassedOver]
+) -> [NamedRange] {
+  let read = lines(all, thatBearOn: system).compactMap { RangeLine($0) }
   var finished: [NamedRange] = []
   for (index, line) in read.enumerated() {
     let isFinished =
@@ -185,10 +208,12 @@ func rangesFinished(lines: [String], passedOver: [RangePassedOver]) -> [NamedRan
 }
 
 /// The line R2 notes on B for a range of `reviewer`, which `RangeLine` reads back: its count of points, or `failed at
-/// <time>: <why>`; nil for a spent quota, which says nothing of the commits and is noted nowhere.
-func rangeNoteLine(_ reviewer: Reviewer, excluded: [String], tip: String, end: RangeReviewEnd)
-  -> String?
-{
+/// <time>: <why>`; nil for a spent quota, which says nothing of the commits and is noted nowhere. `system` is the one that it
+/// names (`RangeDivision.notedSystem`).
+func rangeNoteLine(
+  _ reviewer: Reviewer, excluded: [String], tip: String, end: RangeReviewEnd,
+  for system: GateSystem? = nil
+) -> String? {
   let given =
     switch end {
     case .points(let points): String(points)
@@ -199,7 +224,8 @@ func rangeNoteLine(_ reviewer: Reviewer, excluded: [String], tip: String, end: R
     }
   guard let given else { return nil }
   return
-    "\(reviewer.name) \(reviewer.model) range \(excluded.joined(separator: ","))..\(tip) \(given)"
+    "\(reviewer.name) \(reviewer.model) \(wordOfARange(for: system)) "
+    + "\(excluded.joined(separator: ","))..\(tip) \(given)"
 }
 
 /// The line R2 notes on a repository's default branch's tip where no line of any reviewer counts there: the ranges begin
@@ -504,8 +530,12 @@ struct CountedCommits: Equatable {
   /// The ranges that are given to nobody any more, whether they count or not.
   let passedOver: [RangePassedOver]
 
-  /// Of the clone that has `tip` as the last commit of `branch`.
-  init(lines: [String], in clone: String, branch: String, tip: String) throws {
+  /// Of the clone that has `tip` as the last commit of `branch`, for the reviews of `system`.
+  init(
+    lines all: [String], in clone: String, branch: String, tip: String,
+    for system: GateSystem = .linux
+  ) throws {
+    let lines = OneGate.lines(all, thatBearOn: system)
     var said: [String] = []
     let read = lines.compactMap { RangeLine($0) }
     let ancestry = try Ancestry(
@@ -529,10 +559,10 @@ struct CountedCommits: Equatable {
       let tip: String
     }
     var finished: [Finished] = []
-    let passedOver = try rangesPassedOver(lines: lines) {
+    let passedOver = try rangesPassedOver(lines: lines, for: system) {
       try canBeCut($0, of: branch, endingAt: tip, in: clone)
     }
-    for range in rangesFinished(lines: lines, passedOver: passedOver) {
+    for range in rangesFinished(lines: lines, for: system, passedOver: passedOver) {
       guard let last = lastCommit(range.tip) else { continue }
       let after = range.excluded.compactMap { ancestry.commitOnTheBranch($0) }
       finished.append(
@@ -669,24 +699,37 @@ enum WhereARangeStands: Equatable {
   }
 }
 
-/// Where the next range of a clone begins, whoever reviews it, and how far it can go.
+/// Where the next range of a clone begins for the reviews of one system, whoever makes them, and how far it can go.
 struct WhereRangesBegin {
   let clone: String
+  let system: GateSystem
   let branch: String
   /// The last commit of `branch`.
   let last: String
-  /// Every line of every reviewer's notes.
+  /// The lines of every reviewer's notes, but for those of ranges reviewed on the other system alone.
   let lines: [String]
   /// The commits that the next range begins after: empty where no line counts.
   let excluded: [String]
   let counted: CountedCommits
 
   /// By the notes fetched into `reviewNotesFetched`.
-  init(in clone: String) throws {
+  init(in clone: String, for system: GateSystem = .linux) throws {
+    try self.init(
+      in: clone, for: system, by: OneGate.lines(try linesNoted(in: clone), thatBearOn: system))
+  }
+
+  /// By those lines alone that count for both systems.
+  init(ofBothSystemsIn clone: String) throws {
+    let lines = try linesNoted(in: clone).filter { RangeLine($0)?.system == nil }
+    try self.init(in: clone, for: .linux, by: lines)
+  }
+
+  private init(in clone: String, for system: GateSystem, by lines: [String]) throws {
     self.clone = clone
+    self.system = system
+    self.lines = lines
     (branch, last) = try defaultBranch(of: clone)
-    lines = try linesNoted(in: clone)
-    counted = try CountedCommits(lines: lines, in: clone, branch: branch, tip: last)
+    counted = try CountedCommits(lines: lines, in: clone, branch: branch, tip: last, for: system)
     excluded =
       counted.all.isEmpty
       ? []
@@ -873,7 +916,7 @@ struct WhereRangesBegin {
   /// The range of a finished review that holds `commit`, one that counts (`waiting`): nil where no finished line's range
   /// holds it, as of one before the first line, or of a range that nobody is given any more.
   private func finishedRange(holding commit: String) throws -> NamedRange? {
-    let finished = rangesFinished(lines: lines, passedOver: [])
+    let finished = rangesFinished(lines: lines, for: system, passedOver: [])
     guard !finished.isEmpty else { return nil }
     // a range holds the commit whose last is it or comes from it, and that begins after no such commit: one question
     // of git, however many the lines
@@ -976,7 +1019,9 @@ struct WhereRangesBegin {
   var saidOfTheBeginning: [String] {
     counted.said
       + passedOver.map { one in
-        let findings = one.reviewers.map { "failed-range-\(one.range.tip.prefix(12))-\($0)" }
+        let findings = one.reviewers.map {
+          nameOfAFailedRange(tip: one.range.tip, reviewer: $0, system: system)
+        }
         return
           "the range \(one.range.words) came to its bound \(triesAtTheBound) times, so the ranges begin after it, and it is "
           + "reviewed by nobody: the finding \(findings.joined(separator: " or ")) names its commits"
@@ -1004,8 +1049,10 @@ func notedAt(_ line: String, in clone: String) throws -> String {
 /// holds its last commit, which nobody has reviewed. Else why it is to be made no longer. Nor is it where it holds more
 /// commits than a range does since one came to its bound, whoever had that (`WhereRangesBegin.mostCommits`), and can be cut:
 /// the smaller one is due in its place. How many commits it holds is not asked else: it was cut by the machine that names it.
-func rangeNamed(_ named: NamedRange, in clone: String, by reviewer: String) throws -> RangeNamed {
-  try WhereRangesBegin(in: clone).named(named, for: reviewer)
+func rangeNamed(
+  _ named: NamedRange, in clone: String, by reviewer: String, for system: GateSystem = .linux
+) throws -> RangeNamed {
+  try WhereRangesBegin(in: clone, for: system).named(named, for: reviewer)
 }
 
 /// Why nothing that came of a review of the range `named` is to be written any more, by the notes fetched into
@@ -1014,9 +1061,10 @@ func rangeNamed(_ named: NamedRange, in clone: String, by reviewer: String) thro
 /// is so. Where the ranges begin by now, as after a shorter one that ended meanwhile, and how many commits one is to hold is not
 /// asked, as the review is made.
 func whyNoLongerWritten(
-  _ named: NamedRange, in clone: String, by reviewer: String, since before: Set<String>
+  _ named: NamedRange, in clone: String, by reviewer: String, since before: Set<String>,
+  for system: GateSystem = .linux
 ) throws -> String? {
-  let begin = try WhereRangesBegin(in: clone)
+  let begin = try WhereRangesBegin(in: clone, for: system)
   if case .noLonger(let why) = try begin.stillWaiting(
     named, for: reviewer, whoseReviewIsMade: true)
   {
@@ -1033,10 +1081,10 @@ func whyNoLongerWritten(
 /// `reviewNotesFetched` (the caller fetches origin and its notes first), as `reviewer` has it, and what was passed over, each
 /// said as a line. It holds the reviewer's own number of commits at the most (`Reviewer.rangeCommits`), and fewer after a
 /// range with which any reviewer came to its bound (`mostCommits`), or where the reviewer may not have what follows.
-func rangeToReview(in clone: String, by reviewer: Reviewer) throws -> (
-  found: RangeFound, said: [String]
-) {
-  let begin = try WhereRangesBegin(in: clone)
+func rangeToReview(in clone: String, by reviewer: Reviewer, for system: GateSystem = .linux) throws
+  -> (found: RangeFound, said: [String])
+{
+  let begin = try WhereRangesBegin(in: clone, for: system)
   let (found, said) = try begin.next(for: reviewer)
   return (found, begin.saidOfTheBeginning + said)
 }

@@ -391,7 +391,7 @@ private struct RunOfReviews {
     underWay.begin(turn)
     turnsHad[reviewer.name, default: [:]][turn.kind.counted, default: 0] += 1
     let (shown, findings, home) = (given.machine.shown, given.findings, home)
-    let (times, ends, say) = (times, ends, naming(turn.pair, say))
+    let (times, ends, say) = (times, ends, naming(turn.pair, on: turn.system, say))
     let reviewers = given.reviewers
     let carried = CarriedToAThread()
     let thread = Thread {
@@ -460,9 +460,9 @@ extension ReviewTurn.Kind {
   fileprivate var counted: String {
     switch self {
     case .plan: "plans"
-    case .range: "ranges"
-    case .rangeOfNoReviewer: "ranges of paths that are not reviewed alone"
-    case .part: "parts of paths"
+    case .range(let system): "ranges\(system.saidBesideLinux)"
+    case .rangeOfNoReviewer(let system): "ranges\(system.saidBesideLinux) that ask nobody anything"
+    case .part(let system): "parts of paths\(system.saidBesideLinux)"
     }
   }
 }
@@ -481,8 +481,9 @@ extension ReviewTurn {
         case .plan(let commit):
           .plan(try PlanToReview(commit, in: clone, of: pair.repository), .unlessNoted)
         case .range, .rangeOfNoReviewer:
-          .range(.next(dueAt: now), findings: findings, startsAReviewer: kind == .range)
-        case .part: .part(.due(at: now), findings: findings)
+          .range(
+            .next(dueAt: now), for: system, findings: findings, startsAReviewer: takesAPlace)
+        case .part: .part(.due(at: now), for: system, findings: findings)
         }
       let had = try turnHad(
         asked, of: clone, by: reviewer, among: all, shown: shown, home: home, times: times,
@@ -519,13 +520,13 @@ extension ReviewTurn {
       "; the review's end is not on origin: one-gate review send of the folder that a line before names sends what was "
         + "kept, and else \(again(in: rests.ofALostEnd))"
     case .nothingStarted:
-      "; the command is given nothing of \(pair.repository) by \(pair.reviewer) for \(Int(rests.ofNoEnd / 60)) minutes, or "
+      "; the command is given nothing of \(pair.repository)\(system.saidBesideLinux) by \(pair.reviewer) for \(Int(rests.ofNoEnd / 60)) minutes, or "
         + "until the next run where that begins before"
     case .noEndCame:
-      "; the command is given nothing of \(pair.repository) by \(pair.reviewer) for \(Int(rests.ofNoEnd / 60)) minutes, and nobody "
+      "; the command is given nothing of \(pair.repository)\(system.saidBesideLinux) by \(pair.reviewer) for \(Int(rests.ofNoEnd / 60)) minutes, and nobody "
         + "else has this review for as long, by the next run neither; after that \(pair.reviewer) comes after the others there"
     case .falseEnd:
-      "; the command is given \(plan == nil ? "no range and no part of \(pair.repository)" : "this plan") by \(pair.reviewer) for "
+      "; the command is given \(plan == nil ? "no range and no part of \(pair.repository)\(system.saidBesideLinux)" : "this plan") by \(pair.reviewer) for "
         + "\(Int(rests.ofALostEnd / 60)) minutes, by the next run neither, and \(pair.reviewer) comes after the others there, "
         + "who may have it at once"
     case .failedOnceNoted: "; its end is on origin, so it is not made again"

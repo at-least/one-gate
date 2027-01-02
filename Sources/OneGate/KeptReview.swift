@@ -495,12 +495,12 @@ func keptIfItCanBe(say: (Line) -> Void, _ keep: () throws -> KeptReview) -> Kept
 }
 
 /// The line of origin's notes, fetched into `clone`, by which origin has the end that `line` notes already: the line itself,
-/// or a finished review of the very range or plan.
+/// or a finished review of the very range, on the same system, or plan.
 func lineThatEnds(_ line: String, on commit: String, in clone: String) throws -> String? {
   let lines = try linesNoted(in: clone)
   if lines.contains(line) { return line }
   if let read = RangeLine(line), read.part == nil {
-    return lineOfAFinishedReview(of: read.range, among: lines)
+    return lineOfAFinishedReview(of: read.range, among: lines, for: read.system ?? .linux)
   }
   if isOfAPlan(line) {
     return try reviewLines(of: commit, repository: clone).first(where: isAFinishedPlanReview)
@@ -586,7 +586,7 @@ func sendKept(
         "one-gate review: nothing was to be sent, as \(path) holds neither a finding nor a line"))
   }
   guard let line = kept.lines.first, let commit = kept.commit else { return kept.remove(say: say) }
-  let ofTheRange = RangeLine(line)?.range
+  let ofTheRange = RangeLine(line)
   var isThere = false
   let isNoted = try appendNote(
     kept.lines, on: commit, of: reviewer, in: root, again: "one-gate review send \(path)",
@@ -594,7 +594,9 @@ func sendKept(
     unless: { other in
       if other == line { isThere = true }
       return other == line || isOfAPlan(line) && isAFinishedPlanReview(other)
-        || ofTheRange.map { lineOfAFinishedReview(of: $0, among: [other]) != nil } == true
+        || ofTheRange.map {
+          lineOfAFinishedReview(of: $0.range, among: [other], for: $0.system ?? .linux) != nil
+        } == true
     },
     saying: { other in
       other == line
@@ -619,13 +621,11 @@ private func sendFindings(
   clock: ClockOfPushes, say: (Line) -> Void
 ) throws {
   var count = 0
-  var begin: WhereRangesBegin?
   var said: [String] = []
   func lookAtTheNotes() throws -> Bool {
     // of the try that begins alone
     said = []
     try fetchForReviews(root, say: say)
-    begin = try WhereRangesBegin(in: root)
     return true
   }
   let pushed = try changeFindings(
@@ -633,9 +633,10 @@ private func sendFindings(
     mend: "run one-gate review send \(path) again", clock: clock, say: say, before: lookAtTheNotes
   ) { standing in
     var change = try kept.change(over: standing)
-    if let given = change, let begin {
+    if let given = change {
       let (read, lines) = try withTheFailuresRead(
-        given, over: try standing.of(kept.repository), by: begin, at: timestamp())
+        given, over: try standing.of(kept.repository),
+        by: { try WhereRangesBegin(in: root, for: $0) }, at: timestamp())
       said = lines
       change = read.findings.isEmpty ? nil : read
     }

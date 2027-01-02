@@ -355,7 +355,7 @@ below).
   OneGate's words; either is noted once a review of the plan finished or no entry is left to ask, so that a spent quota lets
   no work go on while another reviewer could still read the plan: where `--reviewer` left one unasked, it is noted nowhere,
   and that is said. A value of `environment` on either is a failure of which nothing is kept.
-- `one-gate review range [--reviewer <name>]`, in a checkout, reviews the commits of origin's default branch after those that
+- `one-gate review range [--reviewer <name>] [--system linux|macos]`, in a checkout, reviews the commits of origin's default branch after those that
   the reviewers' finished ranges cover, by the first entry of `reviewers` that can, or by the one alone that `--reviewer`
   names, and goes on to the next as `one-gate review plan` does, now, due or not, with the words of the machine's file's `range-prompt`: in a
   sandbox as a plan is, given a copy of its own to build and run tests in, of the range's history cut at its start, or,
@@ -365,7 +365,9 @@ below).
   closed as reviewed by the next review that holds its tip, whoever makes that and whoever failed, or, where a finished
   review read its tip before the failure was written, by the next writing of the repository's findings, a review's,
   `review send`'s or `review close`'s; none is raised by `review send` for a tip that is read by then. The end is appended
-  to the tip's note on origin.
+  to the tip's note on origin. Where the repository's gate runs on both systems, each has its own review of the range ("The
+  review of each system", below), and the command makes those that one of the reviewers can, Linux's first, or the one that
+  `--system` names, and says which it leaves.
   A review that OneGate ends at its own bound, `rangeReviewBound`, is a failure whose points are kept, and the prompt tells
   the reviewer how long it has and to write each point down as soon as it is checked. Each point it had written by then that
   can be read becomes a finding, which says, in its text and by `bound-minutes` in its header, that the range was not read
@@ -447,7 +449,7 @@ below).
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.
   `reviewRange` in Sources/OneGate/RangeRun.swift says each step.
-- `one-gate review branch <branch> [--reviewer <name>] < <the task>`, in a checkout, has a branch reviewed once before it lands,
+- `one-gate review branch <branch> [--reviewer <name>] [--system linux|macos] < <the task>`, in a checkout, has a branch reviewed once before it lands,
   by the same reviewers and in the same way, waits for the end by itself and names each finding ("A branch reviewed before it
   lands", below).
 - `one-gate review baseline --reviewer <name> [<commit>]`, in a checkout, has the repository read whole once by that reviewer, as
@@ -2180,16 +2182,19 @@ one says which and where, and reads the last line, or the exit status, which say
 and `waiting` (above) are for whoever works on one machine, and look for themselves what is to be reviewed.
 
 ```
-one-gate review one --reviewer <name> range <A>[,<A>…]..<B>
+one-gate review one --reviewer <name> range <A>[,<A>…]..<B> [--system linux|macos]
 one-gate review one --reviewer <name> plan <commit>
 one-gate review one --reviewer <name> part <path> <commit> <i>-of-<k>
-one-gate review one --reviewer <name> branch <A>..<B> < <the task>
+one-gate review one --reviewer <name> branch <A>..<B> [--system linux|macos] < <the task>
 ```
 
 It runs in a clone of the repository, for which one with no files checked out (`git clone --no-checkout <address>`) is
 enough, on a machine as `one-gate review range` needs it. Each commit is given by its whole hash. It fetches origin and
 the notes, looks whether exactly this review is still to be made, makes it as the others do, and ends. It takes no other in
-its place, and judges no time: whoever names a review has seen that it is due.
+its place, and judges no time: whoever names a review has seen that it is due. `--system` says for which system the review of
+a range or a branch is ("The review of each system", below): one for another than this machine's ends with 77 before any
+reviewer is started, and the lines before say which system it needs and which this machine has. So does one without the
+flag, which is Linux's, or macOS's where the gate of the repository runs there alone.
 
 - A range is still to be made while the next range of the repository begins after exactly the commits before the `..`, by
   the notes of every reviewer, and origin's default branch holds the last commit, which nobody has reviewed. That the branch moved on past it
@@ -2224,7 +2229,7 @@ an answer, so it is for the program that asked the reviewers to note it, once no
 | 81 | the review failed, and the failure is on origin, but for one of a branch, whose failure the lines before say and origin does not |
 | 82 | reviewed and noted, but a plan's points, or what is left unread of a part, did not reach the session, or may not have: the lines before say what to send to whom |
 | 75 | reviewed, but its end is not on origin: the lines before name the one-gate review send that sends what was kept |
-| 77 | no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong or closes a host that the reviewer needs, which is mended there: the lines before say which |
+| 77 | no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another machine may have, or as the review is another system's than this machine's, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong or closes a host that the reviewer needs, which is mended there: the lines before say which |
 | 1 | the words, or the machine's file as it is written, are refused, or by that file the review is not one that the reviewer may make |
 | 128 and a signal's number | a signal ended it, and the last lines say what of it is on origin |
 
@@ -2267,7 +2272,7 @@ The daily reviews read what stands on the default branch. A change that is to be
 once it is pushed, with the task that it was written for on standard input:
 
 ```
-one-gate review branch <branch> [--reviewer <name>] < <the task>
+one-gate review branch <branch> [--reviewer <name>] [--system linux|macos] < <the task>
 ```
 
 It fetches origin and has the commits of origin's `<branch>` reviewed from the one where it left the default branch to its
@@ -2281,6 +2286,9 @@ refused for want of one.
   highest, whole all the same; `--reviewer` names one alone. After a spent quota it goes on to the next such entry, and says
   so; where none is left the last lines say what each said of its quota, which may name when that is back. Nothing else
   sends it on to another.
+- Where the gate runs on both systems, the branch has a review for each whose files it changes ("The review of each system",
+  below), Linux's first, and ends as the first of them that did not end well. A system for which no reviewer can have one
+  has it end with 77, once the other's is made; `--system` asks for the review of one alone.
 - It is made here, or given to the entry's command as `one-gate review one --reviewer <name> branch <A>..<B>`, the task on the
   standard input of that. Where the command started nothing (3), as no place was free, it is asked again each minute
   (`untilABranchIsAskedAgain` in Sources/OneGate/ReviewWaiting.swift), for as long as that takes: what is waited for is said
@@ -2320,18 +2328,64 @@ refused for want of one.
 | 82 | reviewed, but its findings could not be read here |
 | 128 and a signal's number | a signal ended it, and the last line says what of it is on origin |
 
+### The review of each system
+
+A reviewer builds and runs what it judges, and Linux cannot build what macOS alone builds. So a range, and a branch, of a
+repository whose `one-gate.json` has both in `"systems"` has two reviews, one on each. Each is given the whole tree and the
+whole difference, judges its own files, and has a line, a turn and failures of its own: what one reviewed still waits for the
+other, and neither holds the other up.
+
+`rangeDivision` in Sources/OneGate/SystemOfReviewedFiles.swift says whose each file is (`SystemOfReviewedFilesTests` holds it):
+
+- A file is macOS's where a step that runs on macOS alone reads it and no other step does. Any other is Linux's, `one-gate.json`
+  too. Checks and steps of `"always-runs"` tell nothing, as they read all there is.
+- A file that the range deleted is looked for in the `one-gate.json` that the range begins after, where there is one such commit
+  and it can be read, as the step that read the file may be gone with it.
+- A repository with one system in `"systems"` is that one's whole, and one with no `one-gate.json` is Linux's.
+- So is a range whose last `one-gate.json` cannot be read, as one of another version: the log, the prompt and each finding
+  say so and why, as files that macOS alone builds may have been read there and not built.
+
+The line of a range names the system where the repository has macOS in `"systems"`, and no system where Linux has all of it. One
+that names none, as every line from before there were two, counts for both:
+
+```
+<reviewer> <model> range <A>[,<A>…]..<B> <points>
+<reviewer> <model> range-linux <A>[,<A>…]..<B> <points>
+<reviewer> <model> range-macos <A>[,<A>…]..<B> failed at <time>: <why>
+```
+
+A system that has no file in the range is noted with 0 points and starts no reviewer. Where both have some, `files-to-review.txt`
+beside the reviewer's copy names those that its review judges, one on each line, sorted, as a JSON string where a line
+cannot hold the name. The prompt says how many there are, and that a point about another file is raised only where a
+fault there breaks one of these.
+
+Plans are Linux's. The parts of a path that is read whole are not divided: Linux reads them, or macOS where the gate runs there
+alone.
+
+What waits for a system that no entry of the machine's file can review on is begun by nobody and noted nowhere. Each look of
+`one-gate review waiting` says so, with what has it reviewed: `{system}` in the `given-to` of an entry ("Reviews given to a
+command", below), or a machine of that system. No run fails for it.
+
 ### Reviews given to a command
 
 A machine may look for what is due and leave the reviews themselves to others. An entry of `reviewers` with the key
 `given-to`, a list of words, has that command make each of its reviews, by `one-gate review waiting`, `plan`, `range` and
-`branch` alike. The words are a program and what it takes, in which `{repository}` is the repository's name; after them stand those of
-the one review:
+`branch` alike. The words are a program and what it takes, in which `{repository}` is the repository's name and `{system}`, a
+word of its own, the system that the review needs, `linux` or `macos`; after them stand those of the one review:
 
 ```
 { "name": "fake", "model": "a-model", "at-once": 2, "given-to": ["send-review", "{repository}"] }
 
 send-review kite one-gate review one --reviewer fake plan <commit>
+
+{ "name": "fake", "model": "a-model", "at-once": 2, "given-to": ["send-review", "{repository}", "{system}"] }
+
+send-review kite macos one-gate review one --reviewer fake range <A>..<B> --system macos
 ```
+
+An entry with no `{system}` is given what is Linux's alone, in words that name no system, as its command could not know that a
+review needs macOS. With it, the words of a range and of a branch name the system too; a plan is always Linux's, and a part
+is macOS's where the gate runs there alone. An entry that reviews here has the reviews of this machine's system.
 
 It is started in the clone. Its standard input is empty but for the review of a branch, where it is a file that holds the
 task: the command passes it on, whichever review it is given, as the standard input of the words that it runs. Where it has the review made is its own matter: it runs the words from `one-gate` on in a clone of
@@ -2361,7 +2415,7 @@ the command has ended, so that none goes on beside theirs.
 What a run knows by 5, by a command past its time or ended with the run by a signal, and by a false end, the next run knows too: until
 when what is given to whom no more, why, and who comes last. It stands on this machine in
 `~/.cache/one-gate/reviews/<repository>/pauses.json` (`PausesOfARepository` in Sources/OneGate/PausesOfARepository.swift),
-written as each such review ends. An entry comes last until a review by it there came to a known end, and the file is gone
+written as each such review ends. What is known of a review for macOS holds up those for macOS alone, and the reverse. An entry comes last until a review by it there came to a known end, and the file is gone
 once that is so of each entry and no pause is left. Where the file cannot be read, the run says so and what to do, begins
 nothing of that repository and ends refused.
 

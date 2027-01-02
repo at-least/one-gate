@@ -462,6 +462,10 @@ struct RangeReviewed {
   let stands: WhereARangeStands
   /// The system it was reviewed on.
   var system: GateSystem = .current
+  /// The one that its line names (`RangeDivision.notedSystem`).
+  var notedSystem: GateSystem?
+  /// Why the range could not be divided among the systems, nil where nothing stood in the way.
+  var whyNotDivided: String?
 
   var given: String {
     switch form {
@@ -477,6 +481,13 @@ func rangeFindingId(repository: String, tip: String, reviewer: String, number: I
   "\(repository)/range-\(tip.prefix(12))-\(reviewer)-\(number)"
 }
 
+extension Finding {
+  /// The system whose review wrote it: Linux for one from before findings named theirs, as no other reviewed then.
+  var systemOfItsReview: GateSystem {
+    self["system"].flatMap(GateSystem.init(reviewName:)) ?? .linux
+  }
+}
+
 /// What the id of each point begins with that was kept of a review that came to its bound,
 /// `<repository>/bound-range-<B12>-<reviewer>-`, before a number that goes on through the tries of ranges that end there. It is
 /// another than a finished review's, whose points with no note are taken for a range that was read whole.
@@ -485,8 +496,8 @@ private func prefixOfPointsKept(repository: String, tip: String, reviewer: Strin
 }
 
 /// The id of each of `points`, those that a review which ended as `end` gave, in their order. `standing` is what the
-/// repository's findings hold: those of another range that ends at the same tip keep their ids, and the numbers go on after
-/// them.
+/// repository's findings hold: those of another range that ends at the same tip, or of the same one as the other system
+/// reviewed it, keep their ids, and the numbers go on after them.
 func idsOfThePoints(
   _ points: [FoundPoint], of review: RangeReviewed, end: RangeReviewEnd, standing: [Finding]
 ) -> [String] {
@@ -499,7 +510,7 @@ func idsOfThePoints(
   }
   guard case .atTheBound = end else {
     let before = last("\(repository)/range-\(tip.prefix(12))-\(name)-") {
-      $0["reviewed"] != review.range.words
+      $0["reviewed"] != review.range.words || $0.systemOfItsReview != review.system
     }
     return points.map {
       rangeFindingId(
@@ -514,15 +525,17 @@ func idsOfThePoints(
 /// The key of the header of each finding of a review that came to its bound: the minutes that it had.
 let minutesOfTheBound = "bound-minutes"
 
-/// The titles of the points kept of the reviews that came to their bound and had one of the commits of `range`, among the
-/// repository's findings, `written`, of whichever reviewer: a reviewer raises again what it is not told of. One whose commits the clone does not
-/// hold any more, or the branch of `range` does not reach, had none of them.
-func titlesKept(ofReviewsOfCommitsIn range: ReviewRange, among written: [Finding], in clone: String)
-  throws -> [String]
-{
+/// The titles of the points kept of the reviews on `system` that came to their bound and had one of the commits of `range`,
+/// among the repository's findings, `written`, of whichever reviewer: a reviewer raises again what it is not told of. One
+/// whose commits the clone does not hold any more, or the branch of `range` does not reach, had none of them.
+func titlesKept(
+  ofReviewsOfCommitsIn range: ReviewRange, among written: [Finding], in clone: String,
+  for system: GateSystem = .linux
+) throws -> [String] {
   var had: [String: Bool] = [:]
   return try written.filter { finding in
     guard finding["kind"] == "range", finding[minutesOfTheBound] != nil,
+      finding.systemOfItsReview == system,
       let its = finding["reviewed"].flatMap(NamedRange.init(words:))
     else { return false }
     if let known = had[its.words] { return known }
@@ -581,6 +594,10 @@ func rangeFinding(
 
       """
   }
+  let notDivided =
+    review.whyNotDivided.map {
+      "**\(saidOfARangeNotDivided(why: $0))**\n\n"
+    } ?? ""
   let proofs =
     point.proofs.isEmpty
     ? ["None taken."] : point.proofs.map { "- `\(id)/\($0)`" }
@@ -594,7 +611,7 @@ func rangeFinding(
     reviewed: \(review.range.words)
     \(header)\(review.stands.branches.map { "\nbranch: \($0)" } ?? "")
     machine: \(review.machine)
-    system: \(review.system.rawValue.lowercased())
+    system: \(review.system.reviewName)
     raised: \(review.raised)
     ---
     # \(point.title)
@@ -604,7 +621,7 @@ func rangeFinding(
     \(review.given). The whole answer is on \(review.machine) at \
     `\(review.answer)`.
 
-    \(whole)**The reviewer could build and run tests, and the point says what it ran, or that it ran nothing. Check it in the \
+    \(whole)\(notDivided)**The reviewer could build and run tests, and the point says what it ran, or that it ran nothing. Check it in the \
     code or by a test before anything else.**
 
     The range's \(review.commits.count) commit\(review.commits.count == 1 ? "" : "s"), newest first:
@@ -625,16 +642,32 @@ func rangeFinding(
   return try findingWritten(id, file)
 }
 
-/// The id of the finding of a range's failed review: `<repository>/failed-range-<B12>-<reviewer>`.
-func failedRangeFindingId(repository: String, tip: String, reviewer: String) -> String {
-  "\(repository)/failed-range-\(tip.prefix(12))-\(reviewer)"
+/// What a point's finding and the log of its review say of a range that `RangeDivision` left whole to Linux, as `why` tells.
+func saidOfARangeNotDivided(why: String) -> String {
+  "The range was not divided among the systems of the repository's gate, as \(onOneLineWithoutKeys(why)): all of it was "
+    + "reviewed on Linux, where a file that macOS alone builds could be read and not built."
+}
+
+/// The id of the finding of a range's failed review on `system`: `<repository>/failed-range-<B12>-<reviewer>`, and `-macos`
+/// after that where it was macOS, as the same range may fail on both.
+func failedRangeFindingId(
+  repository: String, tip: String, reviewer: String, system: GateSystem = .linux
+) -> String {
+  "\(repository)/\(nameOfAFailedRange(tip: tip, reviewer: reviewer, system: system))"
+}
+
+/// `failedRangeFindingId` without the repository.
+func nameOfAFailedRange(tip: String, reviewer: String, system: GateSystem) -> String {
+  "failed-range-\(tip.prefix(12))-\(reviewer)"
+    + (system == .linux ? "" : "-\(system.reviewName)")
 }
 
 /// The finding of a range's review that failed as `why`, at the time `raised` names: the `failures`th failure of a
 /// range ending at its tip.
 func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) throws -> Finding {
   let id = failedRangeFindingId(
-    repository: review.repository, tip: review.range.tip, reviewer: review.reviewer.name)
+    repository: review.repository, tip: review.range.tip, reviewer: review.reviewer.name,
+    system: review.system)
   let tip = String(review.range.tip.prefix(12))
   let file = """
     ---
@@ -646,7 +679,7 @@ func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) thr
     reviewed: \(review.range.words)
     failures: \(failures)
     machine: \(review.machine)
-    system: \(review.system.rawValue.lowercased())
+    system: \(review.system.reviewName)
     raised: \(review.raised)
     ---
     # Review failed (\(review.reviewer.name) \(review.reviewer.model)): the range ending at \(tip)
@@ -680,7 +713,7 @@ func rangeAtTheBoundFinding(
 ) throws -> Finding {
   let name = review.reviewer.name
   let id = failedRangeFindingId(
-    repository: review.repository, tip: review.range.tip, reviewer: name)
+    repository: review.repository, tip: review.range.tip, reviewer: name, system: review.system)
   let tip = String(review.range.tip.prefix(12))
   let count = review.range.commits.count
   let commits = "\(count) commit\(count == 1 ? "" : "s")"
@@ -740,7 +773,7 @@ func rangeAtTheBoundFinding(
     \(minutesOfTheBound): \(minutes)
     note: \(line)
     machine: \(review.machine)
-    system: \(review.system.rawValue.lowercased())
+    system: \(review.system.reviewName)
     raised: \(review.raised)
     ---
     # Review ended at its bound (\(name) \(review.reviewer.model)): the range ending at \(tip)
@@ -773,13 +806,14 @@ func findingWritten(_ id: String, _ file: String) throws -> Finding {
   return finding
 }
 
-/// What a review of a range that ended as `end` writes: its points, and closed as reviewed each open failure, of
-/// whichever reviewer, whose range ended at a commit of this one; or its failure, as `why`, counted on from the one that stands
-/// for the same tip; or, where it came to its bound, that failure and the points it had written by then; or for a spent quota
-/// nothing. `standing` is what the repository's findings hold. Of a range that stood on another branch than the default one
-/// its points alone are written where it did not finish: no daily review is told of its failure, which says nothing of what
-/// that one has to read. Nor does it close a failure but where the range `isOnTheDefaultBranch` by now, as one that landed while
-/// its review ran: a daily range that failed there is given to nobody again, as its commits count by this review.
+/// What a review of a range that ended as `end` writes: its points, and closed as reviewed each open failure, of whichever
+/// reviewer on the same system, whose range ended at a commit of this one; or its failure, as `why`, counted on from the one
+/// that stands for the same tip; or, where it came to its bound, that failure and the points it had written by then; or for
+/// a spent quota nothing. `standing` is what the repository's findings hold. Of a range that stood on another branch than
+/// the default one its points alone are written where it did not finish: no daily review is told of its failure, which says
+/// nothing of what that one has to read. Nor does it close a failure but where the range `isOnTheDefaultBranch` by now, as
+/// one that landed while its review ran: a daily range that failed there is given to nobody again, as its commits count by
+/// this review.
 func findingsOfARange(
   _ review: RangeReviewed, end: RangeReviewEnd, why: String, given: FoundAnswer,
   isOnTheDefaultBranch: Bool, standing: [Finding]
@@ -795,7 +829,7 @@ func findingsOfARange(
   /// How many failures of a range ending at the tip there are with this one.
   func failures() -> Int {
     let id = failedRangeFindingId(
-      repository: review.repository, tip: review.range.tip, reviewer: name)
+      repository: review.repository, tip: review.range.tip, reviewer: name, system: review.system)
     return (standing.first { $0.id == id }?["failures"].flatMap { Int($0) } ?? 0) + 1
   }
   switch (review.stands, end) {
@@ -806,7 +840,8 @@ func findingsOfARange(
   case (.onTheDefaultBranch(let follows), .atTheBound(_, let minutes)):
     guard
       let line = rangeNoteLine(
-        review.reviewer, excluded: review.range.excluded, tip: review.range.tip, end: end)
+        review.reviewer, excluded: review.range.excluded, tip: review.range.tip, end: end,
+        for: review.notedSystem)
     else { return [] }
     let failed = try rangeAtTheBoundFinding(
       review, minutes: minutes, line: line, kept: ids, leftOut: given.leftOut, why: why,
@@ -816,9 +851,9 @@ func findingsOfARange(
     let points = try points(.finished(points: given.points.count))
     guard isOnTheDefaultBranch else { return points }
     let mended = standing.filter { failed in
-      guard failed.isOpen, failed.id.hasPrefix(ofFailures) else {
-        return false
-      }
+      guard failed.isOpen, failed.id.hasPrefix(ofFailures),
+        failed.systemOfItsReview == review.system
+      else { return false }
       let tip = failed.id.dropFirst(ofFailures.count).prefix(12)
       return review.range.commits.contains { $0.hasPrefix(tip) }
     }
@@ -827,18 +862,25 @@ func findingsOfARange(
   }
 }
 
-/// What `change` writes by the notes that `begin` reads, of the failures of ranges whose last commit a finished review
-/// read by then: none is raised, and each that stands open in `standing`, the repository's findings, is closed as
-/// reviewed, at `time`. No later range holds such a commit, so nothing else would close it. Said is what that changes.
+/// What `change` writes by the notes, where `begin` says the ranges of each system begin, of the failures of ranges whose
+/// last commit a finished review on the failure's own system read by then: none is raised, and each that stands open in
+/// `standing`, the repository's findings, is closed as reviewed, at `time`. No later range holds such a commit, so nothing
+/// else would close it. Said is what that changes. `begin` is asked once at the most for each system, and for none of which
+/// no failure stands open.
 func withTheFailuresRead(
-  _ change: ChangeOfFindings, over standing: [Finding], by begin: WhereRangesBegin, at time: String
+  _ change: ChangeOfFindings, over standing: [Finding],
+  by begin: (GateSystem) throws -> WhereRangesBegin, at time: String
 ) throws -> (change: ChangeOfFindings, said: [String]) {
   func isAnOpenFailure(_ finding: Finding) -> Bool {
     finding["kind"] == "failed" && finding.isOpen
   }
+  var begins: [GateSystem: WhereRangesBegin] = [:]
   func rangeThatRead(_ failure: Finding) throws -> NamedRange? {
     guard let failed = failure["reviewed"].flatMap(NamedRange.init(words:)) else { return nil }
-    return try begin.rangeThatRead(failed.tip)
+    let system = failure.systemOfItsReview
+    let its = try begins[system] ?? begin(system)
+    begins[system] = its
+    return try its.rangeThatRead(failed.tip)
   }
   var said: [String] = []
   var findings: [Finding] = []

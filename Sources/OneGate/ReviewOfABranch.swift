@@ -4,7 +4,8 @@ import Foundation
 private let reviewOfABranch = "branch"
 
 /// How `one-gate review branch` is called: the task that the branch was written for is on its standard input.
-let usageOfABranchsReview = "\(reviewOfABranch) <branch> [\(byAReviewer) <name>] < <the task>"
+let usageOfABranchsReview =
+  "\(reviewOfABranch) <branch> [\(byAReviewer) <name>] \(usageOfTheSystem) < <the task>"
 
 /// Whether `words`, all that `one-gate` is given, ask for the review of a branch.
 func asksForABranchsReview(_ words: [String]) -> Bool {
@@ -76,17 +77,18 @@ enum EndOfABranchsReview: CaseIterable {
 private struct BranchAsked {
   let branch: String
   let reviewer: String?
+  let system: GateSystem?
 
   init(_ words: [String]) throws {
     guard let branch = words.first, !branch.isEmpty,
-      words.count == 1 || words.count == 3 && words[1] == byAReviewer
+      let by = try ReviewerAndSystem(words.dropFirst())
     else {
       throw Refused(
         "one-gate review \(usageOfABranchsReview) is how it is called, and it was given "
           + (words.isEmpty ? "nothing" : typedInAShell(words)))
     }
     self.branch = branch
-    reviewer = words.count == 3 ? words[2] : nil
+    (reviewer, system) = (by.reviewer, by.system)
   }
 }
 
@@ -119,10 +121,14 @@ struct LinesOfTries {
   mutating func beginAnother() { (before, now) = (now, []) }
 }
 
-/// `one-gate review branch <branch> [--reviewer <name>] < <the task>`, `words` those after `branch`, in a checkout: what
-/// origin's branch holds beyond the default one, reviewed as one range, which is never cut, before it lands, and held against
-/// the task. The daily reviews' reviewers have it in the way of theirs (`turnHad`), by `inTheOrderOfABranch`, or the one alone that
-/// is named: those that may have every commit of it by the machine's file (`Reviewer.whyNotIts`).
+/// `one-gate review branch <branch> [--reviewer <name>] [--system linux|macos] < <the task>`, `words` those after `branch`,
+/// in a checkout: what origin's branch holds beyond the default one, reviewed as one range, which is never cut, before it
+/// lands, and held against the task. The daily reviews' reviewers have it in the way of theirs (`turnHad`), by
+/// `inTheOrderOfABranch`, or the one alone that is named: those that may have every commit of it by the machine's file
+/// (`Reviewer.whyNotIts`).
+///
+/// Where the repository's gate runs on both systems and none is named, it has one review for each whose files the branch
+/// changes, Linux's first, and ends as the first of them that did not end well, or as one that no reviewer could make.
 ///
 /// It waits by itself for what a wait mends: a command that started nothing (`EndOfATurn.nothingStarted`) is asked again after
 /// `TimesOfARun.untilABranchIsAskedAgain`, for as long as that is so. That wait is this call's own: it is written nowhere, and
@@ -171,24 +177,53 @@ func reviewABranch(
             "one-gate review: the branch \(asked.branch) of \(repository) is reviewed as the range \(range.words), "
               + "\(count) commit\(count == 1 ? "" : "s")"))
         hasAsked = true
-        var review = ReviewOfABranch(
-          branch: asked.branch, range: range, task: task, clone: clone, repository: repository,
-          shown: machine.shown, findings: findings, home: home, times: times, ofTheFile: given)
-        if let end = try review.endOnOrigin(afterAFetch: false, say: say) { return end }
-        var those = try ReviewersAsked(asked.reviewer, of: machine)
-        if !given.allSatisfy(\.writers.mayHaveAll) {
-          those = try those.only(
-            thoseThatMayReview: "the branch \(asked.branch)",
-            attributed(commitsInOrder(of: range, in: clone), in: clone),
-            instead: {
-              "one-gate review branch \(typedInAShell([asked.branch])) \(byAReviewer) \($0) < <the task>"
-            }, say: say)
+        let (systems, areBoth) = try systemsOfTheBranch(
+          range, asked: asked.system, in: clone, say: say)
+        func review(on system: GateSystem) throws -> EndOfABranchsReview {
+          var review = ReviewOfABranch(
+            branch: asked.branch, range: range, system: system, task: task, clone: clone,
+            repository: repository,
+            shown: machine.shown, findings: findings, home: home, times: times, ofTheFile: given)
+          if let end = try review.endOnOrigin(afterAFetch: false, say: say) { return end }
+          var those = try ReviewersAsked(asked.reviewer, of: machine)
+          if !given.allSatisfy(\.writers.mayHaveAll) {
+            those = try those.only(
+              thoseThatMayReview: "the branch \(asked.branch)",
+              attributed(commitsInOrder(of: range, in: clone), in: clone),
+              instead: {
+                "one-gate review branch \(typedInAShell([asked.branch])) \(byAReviewer) \($0) < <the task>"
+              }, say: say)
+          }
+          let named = those.inOrder.map(\.name).joined(separator: ", ")
+          those = those.only { $0.canReview(on: system) }
+          guard !those.inOrder.isEmpty else {
+            say(
+              .failed(
+                "one-gate review: nobody reviews the branch \(asked.branch) on \(system.rawValue), asked was \(named), as "
+                  + whyNoneReviews(on: system, by: machine.path)
+                  + (areBoth
+                    ? "; \(onSystem) \(system.other.reviewName) has it reviewed for \(system.other.rawValue) alone"
+                    : "")))
+            return .noReviewerStarted
+          }
+          let reviewers = those.inOrder
+          try refuseWhatIsMissing(for: reviewers, shown: machine.shown, home: home)
+          return try review.had(
+            byTheFirstOf: inTheOrderOfABranch(reviewers, commits: count), commits: count,
+            reaches: { stage = $0 }, say: say)
         }
-        let reviewers = those.inOrder
-        try refuseWhatIsMissing(for: reviewers, shown: machine.shown, home: home)
-        return try review.had(
-          byTheFirstOf: inTheOrderOfABranch(reviewers, commits: count), commits: count,
-          reaches: { stage = $0 }, say: say)
+        var first: EndOfABranchsReview?
+        for system in systems {
+          let end = try review(on: system)
+          if systems.count > 1 {
+            say(
+              (end == .reviewed ? Line.passed : Line.failed)(
+                "one-gate review: \(what) on \(system.rawValue): \(end.said)"))
+          }
+          if end != .reviewed, first == nil { first = end }
+          if end == .noLongerToBeMade { break }
+        }
+        return first ?? .reviewed
       })
   } catch let refused as NotItsToReview {
     return ended(.refused, as: refused)
@@ -196,6 +231,37 @@ func reviewABranch(
     guard hasAsked else { return ended(.refused, as: error) }
     return ended(EndOfABranchsReview(stage.end(by: error)), as: error)
   }
+}
+
+/// The systems for which the range of a branch is reviewed: the one `asked` for, which is refused where the gate does not
+/// run on it, or else each whose files it changes, and Linux where it changes none that is reviewed, as a review there notes
+/// that. `areBoth` is whether the gate runs on both.
+private func systemsOfTheBranch(
+  _ named: NamedRange, asked: GateSystem?, in clone: String, say: (Line) -> Void
+) throws -> (systems: [GateSystem], areBoth: Bool) {
+  let its = try systemsToReview(at: named.tip, in: clone)
+  let areBoth = its.systems.count > 1
+  if let asked {
+    guard its.systems.contains(asked) else {
+      throw Refused(
+        "\(onSystem) \(asked.reviewName) asks for what the gate of the branch does not have as of \(named.tip.prefix(12)): it "
+          + "runs on \(its.systems.map(\.rawValue).joined(separator: " and ")) alone"
+          + (its.whyNotDivided.map { ", as far as is known: \($0)" } ?? ""))
+    }
+    return ([asked], areBoth)
+  }
+  guard areBoth else { return (its.systems, areBoth) }
+  let range = try theWhole(of: named, in: clone)
+  let division = try rangeDivision(
+    range, notReviewed: RangeNotReviewed(range, of: clone).counting, in: clone)
+  let changed = its.systems.filter(division.hasFiles)
+  for system in its.systems where !changed.contains(system) {
+    say(
+      .passed(
+        "one-gate review: the branch changes no file that is \(system.rawValue)'s to review"
+          + (changed.isEmpty ? "" : ", so it has no review there")))
+  }
+  return (changed.isEmpty ? [.linux] : changed, areBoth)
 }
 
 extension EndOfABranchsReview {
@@ -218,6 +284,7 @@ extension EndOfABranchsReview {
 private struct ReviewOfABranch {
   let branch: String
   let range: NamedRange
+  let system: GateSystem
   let task: Data
   let clone: String
   let repository: String
@@ -231,10 +298,11 @@ private struct ReviewOfABranch {
   private var saidOfQuotas: [String: String] = [:]
 
   init(
-    branch: String, range: NamedRange, task: Data, clone: String, repository: String,
+    branch: String, range: NamedRange, system: GateSystem, task: Data, clone: String,
+    repository: String,
     shown: [String], findings: String, home: String, times: TimesOfARun, ofTheFile: [Reviewer]
   ) {
-    (self.branch, self.range, self.task) = (branch, range, task)
+    (self.branch, self.range, self.system, self.task) = (branch, range, system, task)
     (self.clone, self.repository, self.shown) = (clone, repository, shown)
     (self.findings, self.home, self.times, self.ofTheFile) = (findings, home, times, ofTheFile)
   }
@@ -309,7 +377,8 @@ private struct ReviewOfABranch {
       let why: String
       do {
         let had = try turnHad(
-          .branch(range, task: task, findings: findings), of: clone, by: reviewer, among: ofTheFile,
+          .branch(range, for: system, task: task, findings: findings), of: clone, by: reviewer,
+          among: ofTheFile,
           shown: shown, home: home, times: times, reaches: { comes(to: $0) },
           say: { line in
             // wherever it stands in the line, as the command may begin each with words of its own
@@ -350,10 +419,12 @@ private struct ReviewOfABranch {
   /// the review is still to be made.
   func endOnOrigin(afterAFetch: Bool, say: (Line) -> Void) throws -> EndOfABranchsReview? {
     if afterAFetch { try fetchForReviews(clone, say: say) }
-    switch try branchNamed(range, in: clone) {
+    switch try branchNamed(range, in: clone, for: system) {
     case .reviewed(let line):
       say(
-        .passed("one-gate review: the branch \(branch) is reviewed, by the line on origin: \(line)")
+        .passed(
+          "one-gate review: the branch \(branch) is reviewed\(system.saidBesideLinux), by the line on origin: \(line)"
+        )
       )
       return tellFindings(ofAReviewWith: line, say: say) ? .reviewed : .pointsNotRead
     case .noLonger(let why):
@@ -363,16 +434,23 @@ private struct ReviewOfABranch {
     }
   }
 
-  /// Says each finding of the reviews of this very range by its id, its title and its file, or that there is none. `line` is
-  /// that of the finished review, whose count of points the findings are to bear out: false, and said, where they do not.
+  /// Says each finding of the reviews of this very range, of this system's where the line is one system's, by its id, its
+  /// title and its file, or that there is none. `line` is that of the finished review, whose count of points the findings
+  /// are to bear out: false, and said, where they do not.
   private func tellFindings(ofAReviewWith line: String?, say: (Line) -> Void) -> Bool {
     let found: [Finding]
     let folder: String
+    let read = line.flatMap { RangeLine($0) }
     do {
+      // a line that names no system is of every file, whichever system its reviewer ran on, and a failed review has no line
+      let isOfOne =
+        try read.map { $0.system != nil }
+        ?? (systemsToReview(at: range.tip, in: clone).systems.count > 1)
       (found, folder) = try withFindings(at: findings, home: home, say: say) { findings in
         let its = try findings.of(repository).filter { finding in
           finding["kind"] == "range"
             && finding["reviewed"].flatMap(NamedRange.init(words:))?.isTheSame(as: range) == true
+            && (!isOfOne || finding.systemOfItsReview == system)
         }
         return (its, findings.clone)
       }
@@ -395,7 +473,7 @@ private struct ReviewOfABranch {
           "one-gate review: weigh each and close it, several of one outcome by one call, by \(closingCommands("<id>"))"
         ))
     }
-    guard let read = line.flatMap({ RangeLine($0) }), case .points(let count) = read.end else {
+    guard let read, case .points(let count) = read.end else {
       return true
     }
     let itsOwn = found.count { $0["reviewer"] == read.reviewer && $0[minutesOfTheBound] == nil }

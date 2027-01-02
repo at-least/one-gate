@@ -2,13 +2,48 @@ import Foundation
 
 /// How `one-gate review one` is called, each kind of review by its own words.
 let usagesOfOneReview = [
-  "range <A>[,<A>…]..<B>", "plan <commit>", "part <path> <commit> <i>-of-<k>",
-  "branch <A>..<B> < <the task>",
+  "range <A>[,<A>…]..<B> \(usageOfTheSystem)", "plan <commit>",
+  "part <path> <commit> <i>-of-<k>", "branch <A>..<B> \(usageOfTheSystem) < <the task>",
 ].map { "\(oneReview) \(byAReviewer) <name> \($0)" }
 
 /// The word after `review` that asks for one review, and the flag that names its reviewer.
 private let oneReview = "one"
 let byAReviewer = "--reviewer"
+
+/// The flag that names the system whose files a range or a branch is reviewed for, and how a usage shows it.
+let onSystem = "--system"
+let usageOfTheSystem =
+  "[\(onSystem) \(GateSystem.allCases.map(\.reviewName).joined(separator: "|"))]"
+
+/// What `byAReviewer` and `onSystem` name, each at most once and in either order, as the words after a review by hand.
+struct ReviewerAndSystem {
+  private(set) var reviewer: String?
+  private(set) var system: GateSystem?
+
+  /// nil where `words` hold anything else.
+  init?(_ words: some Collection<String>) throws {
+    var rest = Array(words)
+    while let flag = rest.first {
+      let word = rest.count > 1 ? rest[1] : nil
+      switch flag {
+      case byAReviewer where reviewer == nil && word != nil: reviewer = word
+      case onSystem where system == nil: system = try systemAsked(by: word)
+      default: return nil
+      }
+      rest.removeFirst(2)
+    }
+  }
+}
+
+/// The system that `word` names after `onSystem`, nil where nothing stands there.
+func systemAsked(by word: String?) throws -> GateSystem {
+  guard let word, let system = GateSystem(reviewName: word) else {
+    throw Refused(
+      "\(onSystem) takes \(GateSystem.allCases.map(\.reviewName).joined(separator: " or ")), and was given "
+        + (word.map { $0.isEmpty ? "an empty word" : $0 } ?? "nothing"))
+  }
+  return system
+}
 
 /// Whether `words`, all that `one-gate` is given, ask for one review that they name.
 func asksForOneReview(_ words: [String]) -> Bool { words.starts(with: ["review", oneReview]) }
@@ -25,6 +60,8 @@ struct NamedReview: Equatable {
   }
   let reviewer: String
   let kind: Kind
+  /// The system whose files of a range or a branch are reviewed: nil where the words name none, and for every other kind.
+  let system: GateSystem?
 
   /// `range <A>[,<A>…]..<B>`, `plan <commit>`, `part <path> <commit> <i>-of-<k>` or `branch <A>..<B>`, a word each.
   private var itsWords: [String] {
@@ -38,17 +75,23 @@ struct NamedReview: Equatable {
   }
 
   /// `the plan 0123…cdef by fake`, as the lines of a run name what it is of.
-  var said: String { "the \(itsWords.joined(separator: " ")) by \(reviewer)" }
+  var said: String {
+    "the \(itsWords.joined(separator: " "))\(system.map { " on \($0.rawValue)" } ?? "") by \(reviewer)"
+  }
 
   /// The words of the command that makes it.
-  var words: [String] { ["one-gate", "review", oneReview, byAReviewer, reviewer] + itsWords }
+  var words: [String] {
+    ["one-gate", "review", oneReview, byAReviewer, reviewer] + itsWords
+      + (system.map { [onSystem, $0.reviewName] } ?? [])
+  }
 
   /// The same as they are typed in a shell.
   var command: String { typedInAShell(words) }
 
-  init(reviewer: String, kind: Kind) {
+  init(reviewer: String, kind: Kind, system: GateSystem? = nil) {
     self.reviewer = reviewer
     self.kind = kind
+    self.system = system
   }
 
   /// The words after `one-gate review one`. A commit is given whole, as a note's line names it: a shorter one would name
@@ -71,8 +114,14 @@ struct NamedReview: Equatable {
       return commit
     }
     func quoted(_ word: String) -> String { word.isEmpty ? "none" : word }
-    let rest = Array(words[3...])
+    var rest = Array(words[3...])
     reviewer = words[1]
+    if ["range", "branch"].contains(words[2]), rest.count > 1, rest[1] == onSystem {
+      system = try systemAsked(by: rest.count > 2 ? rest[2] : nil)
+      rest.removeSubrange(1..<3)
+    } else {
+      system = nil
+    }
     switch words[2] {
     case "plan" where rest.count == 1: kind = .plan(commit: try whole(rest[0]))
     case "range" where rest.count == 1, "branch" where rest.count == 1:
@@ -154,8 +203,9 @@ enum EndOfOneReview: CaseIterable {
       "reviewed, but its end is not on origin: the lines before name the one-gate review send that sends what was kept"
     case .noReviewerStarted:
       "no reviewer was started, or one that is not signed in and read nothing, as something is missing here, which another "
-        + "machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong or closes a "
-        + "host that the reviewer needs, which is mended there: the lines before say which"
+        + "machine may have, or as the review is another system's than this machine's, or as one-gate.json of origin's "
+        + "default branch, or its list of hosts, is written wrong or closes a host that the reviewer needs, which is mended "
+        + "there: the lines before say which"
     case .refused:
       "the words, or the machine's file as it is written, are refused, or by that file the review is not one that the reviewer "
         + "may make"
@@ -313,6 +363,7 @@ extension NamedReview {
     home: String, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
   ) throws -> EndOfOneReview {
     let clone = try Repository(holding: folder).root
+    let system = try systemOfThisMachine(in: clone, say: say)
     let shown = machine.shown
     try refuseWhatIsMissing(for: [reviewer], shown: shown, home: home)
     let turn: TurnAsked
@@ -327,10 +378,14 @@ extension NamedReview {
         return if case .notOnOrigin = none { .noLongerToBeMade } else { .refused }
       }
     case .range(let range):
-      turn = .range(.named(range), findings: try machine.findingsOrigin(), startsAReviewer: true)
-    case .part(let part): turn = .part(.named(part), findings: try machine.findingsOrigin())
+      turn = .range(
+        .named(range), for: system, findings: try machine.findingsOrigin(), startsAReviewer: true)
+    case .part(let part):
+      try fetchForReviews(clone, say: say)
+      turn = .part(
+        .named(part), for: try systemOfTheParts(of: clone), findings: try machine.findingsOrigin())
     case .branch(let range):
-      turn = .branch(range, task: task, findings: try machine.findingsOrigin())
+      turn = .branch(range, for: system, task: task, findings: try machine.findingsOrigin())
     }
     try refuseWhatIsNotItsToReview(by: reviewer, among: machine.reviewers, in: clone, say: say)
     let had = try turnHad(
@@ -343,6 +398,40 @@ extension NamedReview {
 }
 
 extension NamedReview {
+  /// The system that the review is for, which is this machine's: refused, before any reviewer starts, where it is the other,
+  /// by its words or, where they name none, as the gate of the repository runs on the other alone by the last commit of the
+  /// range.
+  private func systemOfThisMachine(in clone: String, say: (Line) -> Void) throws -> GateSystem {
+    let here = GateSystem.current
+    func refuse(_ wanted: GateSystem, as why: String) throws {
+      guard wanted != here else { return }
+      throw Refused(
+        "the \(itsWords.joined(separator: " ")) is to be reviewed on \(wanted.rawValue), as \(why), and this machine runs "
+          + "\(here.rawValue): send it to a machine that runs \(wanted.rawValue)")
+    }
+    if let system {
+      try refuse(system, as: "\(onSystem) \(system.reviewName) asks")
+      return here
+    }
+    let tip: String
+    switch kind {
+    case .plan, .part: return here
+    case .range(let range), .branch(let range): tip = range.tip
+    }
+    try fetchForReviews(clone, say: say)
+    // one that origin has no more is no longer to be made, which the look at the range says
+    let asked = "whether \(tip.prefix(12)), the last commit of the range, is a commit"
+    guard try commitNamed(tip, whichTells: asked, in: clone) != nil else { return here }
+    let its = try systemsToReview(at: tip, in: clone)
+    if its.systems.count == 1 {
+      let why =
+        its.whyNotDivided.map { "what its gate runs on is not known: \($0)" }
+        ?? "its gate runs on no other system as of \(tip.prefix(12))"
+      try refuse(its.systems[0], as: why)
+    }
+    return here
+  }
+
   /// Refuses a review that the machine's file does not let `reviewer` make, by the writers of its commits, which are the same
   /// whatever became of the branch since. A part is of files and of no writer. Of commits that origin does not have any more
   /// it says nothing, as the review is to be made no longer. The command it gives for another names a machine where that one
@@ -368,7 +457,7 @@ extension NamedReview {
     throw NotItsToReview(
       "the \(itsWords.joined(separator: " "))", by: reviewer, why, written, among: all,
       instead: {
-        NamedReview(reviewer: $0, kind: kind).command
+        NamedReview(reviewer: $0, kind: kind, system: system).command
           + (isOfABranch ? " < <the task>" : "")
       },
       whereGivenTo: { "on a machine whose file has \($0) review there" })

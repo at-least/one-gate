@@ -4,7 +4,7 @@ import OneGateFixtures
 import Testing
 
 /// A `one-gate.json` whose entries of "not-reviewed" are `entries`, each a path and why, and which closes `hosts` to its
-/// reviews; none of either where it is empty.
+/// reviews; none of either where it is empty. Its gate runs on Linux alone, as one on both has two reviews of each range.
 func describedGate(
   notReviewing entries: [(path: String, why: String)], closing hosts: [String] = []
 ) -> String {
@@ -18,7 +18,7 @@ func describedGate(
       : "  \"hosts-closed-to-reviews\": [\n\(hosts.map { "    \"\($0)\"" }.joined(separator: ",\n"))\n  ],\n")
   return """
     {
-      "systems": ["linux", "macOS"],
+      "systems": ["linux"],
     \(key)  "parts": [
         {
           "part": "app",
@@ -325,7 +325,7 @@ func aMistakenEntryIsRefusedByTheStandard(
       #expect(try reviewed.promptGiven()?.contains("The repository is reed.") == true, "\(text)")
       #expect(
         text.contains(
-          "fake: ranges 1, ranges of paths that are not reviewed alone 1"), "\(text)")
+          "fake: ranges 1, ranges that ask nobody anything 1"), "\(text)")
     }
   }
 

@@ -9,12 +9,15 @@ enum BranchNamed: Equatable {
   case noLonger(why: String)
 }
 
-/// The line of `lines` by which a reviewer finished the very range `named`, whoever it was and on whatever it stood then.
-func lineOfAFinishedReview(of named: NamedRange, among lines: [String]) -> String? {
+/// The line of `lines` by which a reviewer finished the very range `named` for `system`, whoever it was and on whatever it
+/// stood then.
+func lineOfAFinishedReview(
+  of named: NamedRange, among lines: [String], for system: GateSystem = .linux
+) -> String? {
   lines.first { line in
-    guard let read = RangeLine(line), read.part == nil, case .points = read.end else {
-      return false
-    }
+    guard let read = RangeLine(line), read.part == nil, read.applies(to: system),
+      case .points = read.end
+    else { return false }
     return read.range.isTheSame(as: named)
   }
 }
@@ -36,12 +39,14 @@ func commitsInOrder(of range: NamedRange, in clone: String) throws -> [String] {
   ).split(separator: "\n").map(String.init)
 }
 
-/// The range `named` of a branch that is to be reviewed before it lands, by origin's branches and notes as they were fetched
-/// into `clone`: it is to be made while a branch of origin ends at its last commit, the default branch does not hold that, and
-/// the one it begins after is the commit from which the branch left the default one. A branch that was rebased or got another
-/// commit since ends elsewhere, so that nothing is said of it by a review of what it was.
-func branchNamed(_ named: NamedRange, in clone: String) throws -> BranchNamed {
-  if let line = lineOfAFinishedReview(of: named, among: try linesNoted(in: clone)) {
+/// The range `named` of a branch that is to be reviewed on `system` before it lands, by origin's branches and notes as they
+/// were fetched into `clone`: it is to be made while a branch of origin ends at its last commit, the default branch does not
+/// hold that, and the one it begins after is the commit from which the branch left the default one. A branch that was
+/// rebased or got another commit since ends elsewhere, so that nothing is said of it by a review of what it was.
+func branchNamed(_ named: NamedRange, in clone: String, for system: GateSystem = .linux) throws
+  -> BranchNamed
+{
+  if let line = lineOfAFinishedReview(of: named, among: try linesNoted(in: clone), for: system) {
     return .reviewed(line: line)
   }
   let short = String(named.tip.prefix(12))
@@ -70,13 +75,16 @@ func branchNamed(_ named: NamedRange, in clone: String) throws -> BranchNamed {
         + (bases.first.map { "at \($0.prefix(12))" } ?? "at no commit that both hold")
         + ", and not at \(named.excluded.map { String($0.prefix(12)) }.joined(separator: ", "))")
   }
+  return .toBeMade(try theWhole(of: named, in: clone), branches: branches)
+}
+
+/// The range `named` of a branch as one to review: whole, and due at once.
+func theWhole(of named: NamedRange, in clone: String) throws -> ReviewRange {
   let commits = try commitsInOrder(of: named, in: clone)
-  let first = try timeCommitted(commits.first ?? tip, in: clone)
-  return .toBeMade(
-    ReviewRange(
-      branch: tip, tip: tip, excluded: named.excluded, commits: commits, due: first,
-      failedOnTip: [:], behind: CommitsBehind(commits: commits.count, since: first)),
-    branches: branches)
+  let first = try timeCommitted(commits.first ?? named.tip, in: clone)
+  return ReviewRange(
+    branch: named.tip, tip: named.tip, excluded: named.excluded, commits: commits, due: first,
+    failedOnTip: [:], behind: CommitsBehind(commits: commits.count, since: first))
 }
 
 /// The range by which origin's `branch` is reviewed, as the last fetch into `clone` left it: from the commit where it left the
@@ -133,21 +141,27 @@ let saidOfASpentQuota = "one-gate review: what the reviewer said of its quota: "
 ///
 /// One that finished is noted on origin as any range is, on its last commit, and its points are findings that name the
 /// branch: by its line its commits count as reviewed once the default branch holds that commit and all before it counts
-/// (`CountedCommits`), and until then for nothing. Any other end is noted nowhere, as a daily range would be judged by it: why it
-/// failed is said here alone. A start is noted first where none stands on the default branch (`noteAStartWhereNoneStands`), by
-/// the first of `all`, the machine's file's reviewers, that does not stand by. The points that a review had written by its
-/// `bound` are kept as findings, which hold no line to be noted.
+/// (`CountedCommits`), and until then for nothing. Any other end is noted nowhere, as a daily range would be judged by it:
+/// why it failed is said here alone. A start is noted first where none stands on the default branch
+/// (`noteAStartWhereNoneStands`), by the first of `all`, the machine's file's reviewers, that does not stand by. The points
+/// that a review had written by its `bound` are kept as findings, which hold no line to be noted. It is the review of
+/// `system`, which judges that one's files as `rangeDivision` tells them, and starts no reviewer where the branch changes
+/// none.
 func reviewBranch(
-  _ named: NamedRange, of clone: String, by reviewer: Reviewer, as agent: Agent, task: Data,
+  _ named: NamedRange, for system: GateSystem, of clone: String, by reviewer: Reviewer,
+  as agent: Agent, task: Data,
   shown: [String], findings: String, home: String, among all: [Reviewer], bound: Int,
   reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> TurnHad? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
   let again =
-    NamedReview(reviewer: reviewer.name, kind: .branch(named)).command + " < <the task> in \(clone)"
+    NamedReview(
+      reviewer: reviewer.name, kind: .branch(named), system: system == .linux ? nil : system
+    ).command + " < <the task> in \(clone)"
   return try inTurn(
-    .branch(commit: named.tip, reviewer: reviewer.name), of: repository, home: home, say: say
+    .branch(commit: named.tip, reviewer: reviewer.name, system: system), of: repository, home: home,
+    say: say
   ) {
     var stage = StageOfATurn.beforeTheReviewer
     func comes(to next: StageOfATurn) {
@@ -156,7 +170,7 @@ func reviewBranch(
     }
     try fetchForReviews(clone, say: say)
     let (range, names): (ReviewRange, [String])
-    switch try branchNamed(named, in: clone) {
+    switch try branchNamed(named, in: clone, for: system) {
     case .toBeMade(let found, let branches): (range, names) = (found, branches)
     case .reviewed(let line):
       say(
@@ -179,14 +193,18 @@ func reviewBranch(
       "\(home)/\(reviewsFolderInHome)/\(repository)/"
       + nameOfARangesAnswer(endingAt: range.tip, by: reviewer.name)
     let notReviewed = try RangeNotReviewed(range, of: clone)
+    let division = try rangeDivision(range, notReviewed: notReviewed.counting, in: clone)
+    let notedSystem = division.notedSystem(for: system)
     /// What the review has to write, kept until origin has it: said as the run leaves it, where it did not get there.
     var kept: KeptReview?
     defer { kept?.saysWhereItStays(say: say) }
     /// The line of `end` and what is noted beside it, where it is noted: a count of points alone.
     func lines(of end: RangeReviewEnd) -> [String] {
       guard case .points = end,
-        let line = rangeNoteLine(reviewer, excluded: range.excluded, tip: range.tip, end: end)
+        let line = rangeNoteLine(
+          reviewer, excluded: range.excluded, tip: range.tip, end: end, for: notedSystem)
       else { return [] }
+      guard division.ownsNotReviewedLines(for: system) else { return [line] }
       return [line] + notReviewed.lines(of: reviewer, reviewed: range.words)
     }
     /// Notes `end`, a count of points: nil where another machine noted that this very range is reviewed.
@@ -196,7 +214,7 @@ func reviewBranch(
       let isNoted = try appendNote(
         noted, on: range.tip, of: reviewer, in: clone, again: again, sending: kept?.folder,
         answer: answer,
-        unless: { lineOfAFinishedReview(of: named, among: [$0]) != nil }, say: say)
+        unless: { lineOfAFinishedReview(of: named, among: [$0], for: system) != nil }, say: say)
       kept?.remove(say: say)
       guard isNoted else { return nil }
       comes(to: .noted)
@@ -209,7 +227,8 @@ func reviewBranch(
       try findings.of(repository)
     }
     let stands = endsThatStand(
-      of: repository, by: reviewer, among: written, lines: try linesNoted(in: clone)
+      of: repository, by: reviewer, among: written, lines: try linesNoted(in: clone), for: system,
+      notedSystem: notedSystem
     ).first {
       if case .points = $0.end { $0.range.isTheSame(as: named) } else { false }
     }
@@ -229,14 +248,19 @@ func reviewBranch(
       .passed(
         "one-gate review: \(its), \(range.commits.count) commit\(range.commits.count == 1 ? "" : "s"), by "
           + "\(reviewer.name) (\(reviewer.model))"))
-    for line in notReviewed.said { say(.passed("one-gate review: \(line)")) }
-    if notReviewed.isNoneToReview {
+    for line in notReviewed.said + division.said(for: system) {
+      say(.passed("one-gate review: \(line)"))
+    }
+    if notReviewed.isNoneToReview || !division.hasFiles(for: system) {
+      let why =
+        notReviewed.isNoneToReview
+        ? "each commit of the branch changes only paths that are not reviewed, \(OneGate.named(notReviewed.counting))"
+        : "the branch changes no file that is \(system.rawValue)'s to review"
       comes(to: stage.asItWrites)
       guard let line = try note(.points(0)) else { return nil }
       say(
         .passed(
-          "one-gate review: no reviewer was started, as each commit of the branch changes only paths that are not "
-            + "reviewed, \(OneGate.named(notReviewed.counting)): noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): "
+          "one-gate review: no reviewer was started, as \(why): noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): "
             + "\(line) (\(seconds(since: began))s)"))
       return TurnHad(end: .done)
     }
@@ -246,7 +270,8 @@ func reviewBranch(
     func mayBeWritten() throws -> Bool {
       let line = try lookingAgain {
         try fetchForReviews(clone, say: say)
-        return lineOfAFinishedReview(of: named, among: try linesNoted(in: clone))
+        return lineOfAFinishedReview(
+          of: named, among: try linesNoted(in: clone), for: system)
       }
       if let line {
         say(
@@ -267,7 +292,8 @@ func reviewBranch(
     let underReview = RangeUnderReview(
       range: range, clone: clone, repository: repository, reviewer: reviewer, agent: agent,
       notReviewed: notReviewed.counting, closed: closed, answer: answer, written: written,
-      stands: .onBranches(names), task: task)
+      stands: .onBranches(names), task: task, system: system, notedSystem: notedSystem,
+      filesToReview: division.filesToReview(for: system), whyNotDivided: division.whyNotDivided)
     let ended: RangeAnswered? = try withAReviewsFolder(home: home, say: say) { folder in
       let answered = try underReview.answered(
         shown: shown, home: home, folder: folder, bound: bound, reaches: { comes(to: $0) }, say: say

@@ -7,8 +7,9 @@ struct Reviewer: Equatable {
   enum MadeBy: Equatable {
     /// An agent, on this machine.
     case agent(Agent)
-    /// The start of a command, a program and its words, in which `{repository}` is the repository's name: it is given the
-    /// words of `one-gate review one` for each review (`NamedReview`), and where it has that made is its own matter.
+    /// The start of a command, a program and its words, in which `{repository}` is the repository's name and `{system}` the
+    /// system whose machine the review is for: it is given the words of `one-gate review one` for each review
+    /// (`NamedReview`), and where it has that made is its own matter.
     case command([String])
   }
 
@@ -28,6 +29,24 @@ struct Reviewer: Equatable {
   var agent: Agent? {
     guard case .agent(let agent) = madeBy else { return nil }
     return agent
+  }
+
+  /// The word of a command in whose place `linux` or `macos` stands.
+  static let systemWord = "{system}"
+
+  /// Whether it is told of each review which system it is for. A command that is told of none is for Linux alone, as each was
+  /// before macOS had reviews of its own.
+  var givesSystem: Bool {
+    guard case .command(let words) = madeBy else { return false }
+    return words.contains(Self.systemWord)
+  }
+
+  /// Whether a review on `system` can be given to it: an agent reviews on this machine, and so on its system.
+  func canReview(on system: GateSystem) -> Bool {
+    switch madeBy {
+    case .agent: system == .current
+    case .command: system == .linux || givesSystem
+    }
   }
 }
 
@@ -113,7 +132,8 @@ extension Reviewer {
     + "not signed in>\", and, where a repository may close them to its reviews, \"\(needsHosts)\": "
     + "[\"<name of a host that the reviewer itself cannot work without>\", …], where it reviews on this machine, or {\(wantedOfEach), "
     + "\"\(givenTo)\": [\"<program>\", \"<word>\", …]} where that command is given each review, by the words of `one-gate review "
-    + "one` after its own, among which {repository} is the repository's name"
+    + "one` after its own, among which {repository} is the repository's name, and {system}, which may be left out, linux or macos, the system of the "
+    + "machine that is to make the review: without it the command is given the reviews on Linux alone"
 
   /// The `number`th of the list that `path` gives.
   init(_ value: Any, number: Int, in path: String) throws {

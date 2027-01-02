@@ -775,7 +775,7 @@ if place == "range-with-a-bound" {
           if case .range(let range) = named.kind { asked = .named(range) }
         }
         let had = try turnHad(
-          .range(asked, findings: machine.findingsOrigin(), startsAReviewer: true),
+          .range(asked, for: .linux, findings: machine.findingsOrigin(), startsAReviewer: true),
           of: FileManager.default.currentDirectoryPath, by: reviewer, among: machine.reviewers,
           shown: machine.shown,
           home: NSHomeDirectory(), times: TimesOfARun(ofARange: bound), say: say)

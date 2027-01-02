@@ -693,3 +693,122 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   let atTheCut = "QUOTA SPENT " + String(repeating: "x", count: 380) + "a-value-of-its-own"
   #expect(said(atTheCut) == held)
 }
+
+/// The review of one range on `system`, as `reviewed` is that of Linux's.
+private func reviewed(on system: GateSystem) -> RangeReviewed {
+  var review = reviewed
+  (review.system, review.notedSystem) = (system, system)
+  return review
+}
+
+private let onePoint = FoundAnswer(
+  points: [FoundPoint(number: 1, title: "A fault", text: "Where: a.swift", proofs: [])], leftOut: []
+)
+
+/// Both systems review one range by one reviewer: neither review writes over the points or the failure of the other, nor
+/// closes that.
+@Test func theFindingsOfTheTwoSystemsOfOneRangeAreKeptApart() throws {
+  func written(
+    _ end: RangeReviewEnd, on system: GateSystem, over standing: [Finding] = []
+  ) throws -> [Finding] {
+    try findingsOfARange(
+      reviewed(on: system), end: end, why: "it broke", given: onePoint, isOnTheDefaultBranch: true,
+      standing: standing)
+  }
+  let ofLinux = try written(.points(1), on: .linux)
+  #expect(ofLinux.map(\.id) == ["tool/range-3ed36bb0bf64-fake-1"])
+  let ofMacOS = try written(.points(1), on: .macOS, over: ofLinux)
+  #expect(ofMacOS.map(\.id) == ["tool/range-3ed36bb0bf64-fake-2"])
+  // what the same review writes again is the same finding
+  #expect(
+    try written(.points(1), on: .macOS, over: ofLinux + ofMacOS).map(\.id) == ofMacOS.map(\.id))
+
+  let failed = try GateSystem.allCases.map {
+    try written(.failed(at: days.first, why: "it broke"), on: $0)[0]
+  }
+  #expect(
+    failed.map(\.id)
+      == ["tool/failed-range-3ed36bb0bf64-fake", "tool/failed-range-3ed36bb0bf64-fake-macos"])
+  #expect(
+    failed.map(\.id)
+      == GateSystem.allCases.map {
+        failedRangeFindingId(
+          repository: "tool", tip: range.tip, reviewer: "fake", system: $0)
+      })
+  let closed = try written(.points(1), on: .macOS, over: failed).filter { !$0.isOpen }
+  #expect(closed.map(\.id) == [failed[1].id])
+  let again = try written(.failed(at: days.second, why: "it broke"), on: .macOS, over: failed)
+  #expect(again.map(\.id) == [failed[1].id])
+  #expect(again[0]["failures"] == "2")
+}
+
+/// A failure is closed by a later range of its own system alone, which is asked for only where a failure of it stands.
+@Test func aFailureOfOneSystemIsClosedByARangeOfThatSystem() throws {
+  try cloneWithCommits(["two", "three"]) { clone, commits in
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    try noted("fake m range-linux \(commits[0])..\(commits[2]) 0", on: commits[2], in: clone)
+    func failure(on system: GateSystem) throws -> Finding {
+      let id = failedRangeFindingId(
+        repository: "tool", tip: commits[1], reviewer: "fake", system: system)
+      return try #require(
+        Finding(
+          id: id,
+          file: "---\nstate: open\nkind: failed\nreviewer: fake\nsystem: \(system.reviewName)\n"
+            + "reviewed: \(commits[0])..\(commits[1])\n---\n# Failed\n\nIt did.\n"))
+    }
+    let standing = try GateSystem.allCases.map(failure)
+    func closed() throws -> (ids: [String], asked: [GateSystem]) {
+      var asked: [GateSystem] = []
+      let change = try withTheFailuresRead(
+        ChangeOfFindings([], message: "m"), over: standing,
+        by: {
+          asked.append($0)
+          return try WhereRangesBegin(in: clone, for: $0)
+        }, at: days.second
+      ).change
+      return (change.findings.map(\.id), asked)
+    }
+    let first = try closed()
+    #expect(first.ids == [standing[0].id])
+    #expect(first.asked == GateSystem.allCases)
+    try noted("fake m range-macos \(commits[0])..\(commits[2]) 0", on: commits[2], in: clone)
+    #expect(try closed().ids == standing.map(\.id))
+  }
+}
+
+/// A run that ended between its two pushes left findings with no line: each system's are noted as that system's review.
+@Test func anEndThatStandsIsNotedForTheSystemOfItsFindings() throws {
+  let agent = reviewed.reviewer
+  let found = try GateSystem.allCases.flatMap {
+    try findingsOfARange(
+      reviewed(on: $0), end: .points(1), why: "", given: onePoint, isOnTheDefaultBranch: true,
+      standing: [])
+  }
+  func lines(of system: GateSystem, noted: [String] = [], as named: GateSystem?) -> [String] {
+    endsThatStand(
+      of: "tool", by: agent, among: found, lines: noted, for: system, notedSystem: named
+    ).map(\.line)
+  }
+  let (linux, macOS) = (
+    "fake a-model range-linux \(range.words) 1", "fake a-model range-macos \(range.words) 1"
+  )
+  #expect(lines(of: .linux, as: .linux) == [linux])
+  #expect(lines(of: .macOS, as: .macOS) == [macOS])
+  #expect(lines(of: .macOS, noted: [linux], as: .macOS) == [macOS])
+  #expect(lines(of: .macOS, noted: [macOS], as: .macOS) == [])
+  #expect(lines(of: .linux, noted: ["fake a-model range \(range.words) 1"], as: .linux) == [])
+}
+
+/// Whoever handles a point of a range that Linux had whole, as nothing told macOS's files apart, reads why.
+@Test func aPointOfARangeThatWasNotDividedSaysWhy() throws {
+  var review = reviewed
+  let why = "one-gate.json of 0123 does not read"
+  func file() throws -> String {
+    try findingsOfARange(
+      review, end: .points(1), why: "", given: onePoint, isOnTheDefaultBranch: true, standing: []
+    )[0].file
+  }
+  #expect(try !file().contains("was not divided"))
+  review.whyNotDivided = why
+  #expect(try file().contains(saidOfARangeNotDivided(why: why)))
+}

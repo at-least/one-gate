@@ -89,28 +89,95 @@ private func byTheFirstThatCan(
   return failed
 }
 
-/// `one-gate review range [--reviewer <name>]`, in a checkout: the range that nobody has reviewed, reviewed now by the first of
-/// the reviewers that can, due or not, after the fetch of origin and its notes. Where no line of any reviewer counts on the
-/// default branch a start line is noted on its tip and nothing is reviewed, and where the tip is reviewed the next open part of
-/// a path that is read whole has its turn, due or not, by those that may read one: a baseline's are its reviewer's alone. Nobody
-/// is asked who may not have what waits first by the machine's file (`Reviewer.whyNotIts`). A failed review is noted, and a
-/// range's written as a finding, and a range's spent quota is said alone (`reviewRange`). Given are the names of those that
-/// failed, each said, where none made it.
+/// `one-gate review range [--reviewer <name>] [--system linux|macos]`, in a checkout: for each system that the repository's
+/// gate runs on and one of the reviewers can review on, or for the one that is asked for, Linux before macOS, the range that
+/// nobody has reviewed, reviewed now by the first of the reviewers that can, due or not, after the fetch of origin and its
+/// notes. Where no line of any reviewer counts on the default branch a start line is noted on its tip and nothing is
+/// reviewed, and where the tip is reviewed the next open part of a path that is read whole has its turn, due or not, by
+/// those that may read one: a baseline's are its reviewer's alone. Nobody is asked who may not have what waits first by the
+/// machine's file (`Reviewer.whyNotIts`). A failed review is noted, and a range's written as a finding, and a range's spent
+/// quota is said alone (`reviewRange`). Given are the names of those that failed, each said, where none made it.
 func reviewRangeOfACheckout(
-  in folder: String, by asked: ReviewersAsked, shown: [String], findings: String, home: String,
-  say: (Line) -> Void
+  in folder: String, by asked: ReviewersAsked, for system: GateSystem?, shown: [String],
+  findings: String, home: String, say: (Line) -> Void
 ) throws -> [String] {
   let root = try Repository(holding: folder).root
   try refuseWhatIsMissing(for: asked.inOrder, shown: shown, home: home)
   try fetchForReviews(root, say: say)
+  let its = try systemsToReview(at: defaultBranch(of: root).tip, in: root)
+  if let why = its.whyNotDivided {
+    say(.passed("one-gate review: \(saidOfARangeNotDivided(why: why))"))
+  }
+  let systems = try its.asked(system, of: asked, in: root, say: say)
   try sayWhatIsToBeRead(
     in: root, by: asked.ofParts.inOrder, findings: findings, home: home, say: say)
-  let begin = try WhereRangesBegin(in: root)
+  let begins = try its.systems.map { try WhereRangesBegin(in: root, for: $0) }
+  if begins.contains(where: \.excluded.isEmpty), try aStartHidesNothing(of: begins) {
+    try noteStart(
+      at: begins[0].last, in: root,
+      by: asked.inOrder.first { !$0.standsBy } ?? withoutThoseThatStandBy(asked.all)[0], say: say)
+    return []
+  }
+  var failed: [String] = []
+  for system in systems {
+    if its.systems.count > 1 {
+      say(.passed("one-gate review: the review on \(system.rawValue) of what waits in \(root)"))
+    }
+    failed += try reviewWhatWaits(
+      in: root, for: system, readsParts: system == its.ofTheParts,
+      by: asked.only { $0.canReview(on: system) }, shown: shown, findings: findings, home: home,
+      say: say
+    ).filter { !failed.contains($0) }
+  }
+  return failed
+}
+
+extension SystemsToReview {
+  /// Those of the repository's systems that a review by hand of `clone` is made for: `system`, or where none is named each
+  /// that one of the reviewers asked can review on, where one that none can is said. Refused where none is left.
+  func asked(
+    _ system: GateSystem?, of reviewers: ReviewersAsked, in clone: String, say: (Line) -> Void
+  ) throws -> [GateSystem] {
+    let named = reviewers.inOrder.map(\.name).joined(separator: ", ")
+    func whyNone(on system: GateSystem) -> String {
+      "none of the reviewers asked, \(named), has a review made on \(system.rawValue): \"\(Reviewer.systemWord)\" in the "
+        + "\"given-to\" of one in \(reviewFileInHome) has its command make it there, and else it is made on a machine that runs "
+        + "\(system.rawValue)"
+    }
+    if let system, !systems.contains(system) {
+      throw Refused(
+        "\(onSystem) \(system.reviewName) asks for what the gate of \(clone) does not have: it runs on "
+          + "\(systems.map(\.rawValue).joined(separator: " and ")) alone"
+          + (whyNotDivided.map { ", as far as is known: \($0)" } ?? ""))
+    }
+    let wanted = system.map { [$0] } ?? systems
+    let able = wanted.filter { one in reviewers.inOrder.contains { $0.canReview(on: one) } }
+    guard !able.isEmpty else {
+      throw Refused("nothing is reviewed, as \(wanted.map(whyNone).joined(separator: "; "))")
+    }
+    for left in wanted where !able.contains(left) {
+      say(
+        .passed(
+          "one-gate review: what is \(left.rawValue)'s to review is left as it is, as \(whyNone(on: left))"
+        ))
+    }
+    return able
+  }
+}
+
+/// The range of `system` that waits in the checkout at `root`, or where none does and it `readsParts` the next open part of
+/// a path, by the first of the reviewers that can, as `reviewRangeOfACheckout` says.
+private func reviewWhatWaits(
+  in root: String, for system: GateSystem, readsParts: Bool, by asked: ReviewersAsked,
+  shown: [String], findings: String, home: String, say: (Line) -> Void
+) throws -> [String] {
+  let begin = try WhereRangesBegin(in: root, for: system)
   for line in begin.saidOfTheBeginning { say(.passed("one-gate review: \(line)")) }
   guard !begin.excluded.isEmpty else {
-    try noteStart(
-      at: begin.last, in: root,
-      by: asked.inOrder.first { !$0.standsBy } ?? withoutThoseThatStandBy(asked.all)[0], say: say)
+    say(
+      .passed(
+        "one-gate review: no line of a reviewer counts for \(system.rawValue), and a start is noted once what waits for the "
+          + "other system is reviewed"))
     return []
   }
   let isARange = try !begin.waiting(upTo: begin.last).isEmpty
@@ -121,7 +188,8 @@ func reviewRangeOfACheckout(
   if isARange, !asked.all.allSatisfy(\.writers.mayHaveAll), let first = try begin.steps().first {
     asked = try asked.only(
       thoseThatMayReview: "what waits first in \(root)", attributed(first, in: root),
-      instead: { "one-gate review range \(byAReviewer) \($0)" }, say: say)
+      instead: { "one-gate review range \(byAReviewer) \($0) \(onSystem) \(system.reviewName)" },
+      say: say)
   }
   if !isARange {
     let isPassedOver = begin.passedOver.contains { $0.range.tip == begin.last }
@@ -132,6 +200,7 @@ func reviewRangeOfACheckout(
           + (isPassedOver
             ? "is not reviewed, and nothing waits up to it"
             : "is reviewed already\(by.map { ": \($0)" } ?? "")")))
+    guard readsParts else { return [] }
     let reads = try pathsBeingRead(in: root).reads.filter { !$0.open.isEmpty }
     guard !reads.isEmpty else { return [] }
     let named = asked.inOrder.map(\.name).joined(separator: ", ")
@@ -156,7 +225,7 @@ func reviewRangeOfACheckout(
         begin = asItStands
       } else {
         try fetchForReviews(root, say: say)
-        begin = try WhereRangesBegin(in: root)
+        begin = try WhereRangesBegin(in: root, for: system)
       }
       asItStands = nil
       let said = try begin.next(for: reviewer).said
@@ -164,8 +233,8 @@ func reviewRangeOfACheckout(
     }
     return try turnHad(
       isARange
-        ? .range(.next(dueAt: nil), findings: findings, startsAReviewer: true)
-        : .part(part, findings: findings),
+        ? .range(.next(dueAt: nil), for: system, findings: findings, startsAReviewer: true)
+        : .part(part, for: system, findings: findings),
       of: root, by: reviewer, among: asked.all, shown: shown, home: home, reaches: reaches, say: say
     )
   }

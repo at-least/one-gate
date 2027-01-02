@@ -203,7 +203,7 @@ struct NotReviewedLine: Equatable {
 }
 
 /// The files in which the trees of two commits differ, by their paths.
-private func filesThatDiffer(_ one: String, _ other: String, in clone: String) throws -> [String] {
+func filesThatDiffer(_ one: String, _ other: String, in clone: String) throws -> [String] {
   try answer(
     git(["diff-tree", "-r", "--name-only", "-z", "--no-renames", one, other]), in: clone
   ).split(separator: "\0").map(String.init)
@@ -211,7 +211,7 @@ private func filesThatDiffer(_ one: String, _ other: String, in clone: String) t
 
 /// The files that each commit of `range` changes, by their paths; of a merge those that it took from none of its parents
 /// as they were, as what it joins are commits of the range too, or were reviewed.
-private func filesOfEachCommit(of range: ReviewRange, in clone: String) throws -> [[String]] {
+func filesOfEachCommit(of range: ReviewRange, in clone: String) throws -> [[String]] {
   let printed = try answer(
     git(
       [

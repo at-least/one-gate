@@ -15,10 +15,13 @@ struct PausesOfARepository: Codable, Equatable, Sendable {
     let pause: Pause
   }
   var pauses: [Kept] = []
-  /// The reviewers that come after the others there, by their names, until a review by each came to a known end.
+  /// The reviewers that come after the others there in Linux's reviews, by their names, until a review by each came to a
+  /// known end.
   var last: [String] = []
+  /// Those of macOS's reviews: nil where there are none, as in the files that were written before there were any.
+  var lastOnMacOS: [String]?
 
-  var isEmpty: Bool { pauses.isEmpty && last.isEmpty }
+  var isEmpty: Bool { pauses.isEmpty && last.isEmpty && lastOnMacOS == nil }
 
   static func file(of repository: String, home: String) -> String {
     "\(home)/\(reviewsFolderInHome)/\(repository)/\(pausesFile)"
@@ -44,7 +47,10 @@ struct PausesOfARepository: Codable, Equatable, Sendable {
     }
   }
 
-  init(pauses: [Kept] = [], last: [String] = []) { (self.pauses, self.last) = (pauses, last) }
+  init(pauses: [Kept] = [], last: [String] = [], lastOnMacOS: [String] = []) {
+    (self.pauses, self.last) = (pauses, last)
+    self.lastOnMacOS = lastOnMacOS.isEmpty ? nil : lastOnMacOS
+  }
 
   /// Written whole or not at all; with nothing in it the file is deleted, where one is there still.
   func write(of repository: String, home: String) throws {
@@ -77,11 +83,13 @@ struct PausesOfARepository: Codable, Equatable, Sendable {
 extension LeftAlone.What: Codable {
   private static let ofAPlan = "plan "
 
-  /// `everything`, `ranges and parts` or `plan <commit>`.
+  /// `everything`, `ranges and parts`, `ranges and parts macos` or `plan <commit>`: the first two are Linux's, whose names are
+  /// those of the files that were written before macOS had reviews of its own.
   var written: String {
     switch self {
-    case .everything: "everything"
-    case .rangesAndParts: "ranges and parts"
+    case .everythingOnLinux: "everything"
+    case .rangesAndParts(.linux): "ranges and parts"
+    case .rangesAndParts(.macOS): "ranges and parts \(GateSystem.macOS.reviewName)"
     case .plan(let commit): Self.ofAPlan + commit
     }
   }
@@ -89,7 +97,8 @@ extension LeftAlone.What: Codable {
   init(from decoder: any Decoder) throws {
     let container = try decoder.singleValueContainer()
     let word = try container.decode(String.self)
-    if let known = [Self.everything, .rangesAndParts].first(where: { $0.written == word }) {
+    let known = [Self.everythingOnLinux] + GateSystem.allCases.map(Self.rangesAndParts)
+    if let known = known.first(where: { $0.written == word }) {
       self = known
       return
     }

@@ -46,3 +46,64 @@ func aLongLineIsGivenInPiecesThatCutNoCharacter(blockOf size: Int) {
   lines.end { given.append($0) }
   #expect(given == ["ab", "", "aé漢", "🙂é", "漢🙂x", "yz", "abcdefgh", "end"])
 }
+
+private let (one, other) = (String(repeating: "1", count: 40), String(repeating: "2", count: 40))
+
+/// The words that name a review's system are read back as they were written, and every spelling but the two is refused, with
+/// both named.
+@Test func aNamedReviewKeepsTheSystemThatItsWordsName() throws {
+  for kind in ["range", "branch"] {
+    for system in [nil, GateSystem.linux, .macOS] {
+      let words =
+        ["--reviewer", "fake", kind, "\(one)..\(other)"]
+        + (system.map { ["--system", $0.reviewName] } ?? [])
+      let named = try NamedReview(words)
+      #expect(named.system == system)
+      #expect(named.words == ["one-gate", "review", "one"] + words)
+    }
+    for bogus in [["macOS"], ["Linux"], ["bogus"], [""], []] {
+      let refused = #expect(throws: Refused.self) {
+        try NamedReview(
+          ["--reviewer", "fake", kind, "\(one)..\(other)", "--system"] + bogus)
+      }
+      #expect(
+        "\(String(describing: refused))".contains("--system takes linux or macos"), "\(bogus)")
+    }
+  }
+  // neither a plan nor a part is one system's
+  for words in [["plan", one], ["part", "a", one, "1-of-2"]] {
+    #expect(throws: Refused.self) {
+      try NamedReview(["--reviewer", "fake"] + words + ["--system", "linux"])
+    }
+  }
+}
+
+@Test func theUsagesOfOneReviewNameTheSystemOfARangeAndABranch() {
+  #expect(
+    usagesOfOneReview == [
+      "one --reviewer <name> range <A>[,<A>…]..<B> [--system linux|macos]",
+      "one --reviewer <name> plan <commit>",
+      "one --reviewer <name> part <path> <commit> <i>-of-<k>",
+      "one --reviewer <name> branch <A>..<B> [--system linux|macos] < <the task>",
+    ])
+}
+
+/// A command that says nothing of a system was written for Linux, and a reviewer here builds what this machine can.
+@Test func whoCanReviewOnASystemIsToldByTheEntry() {
+  func reviewer(_ command: [String]) -> Reviewer {
+    Reviewer(name: "fake", model: "m", atOnce: 1, rangeCommits: 1, madeBy: .command(command))
+  }
+  let legacy = reviewer(["send", "{repository}"])
+  #expect(legacy.canReview(on: .linux))
+  #expect(!legacy.canReview(on: .macOS))
+  // a word that only holds it is no place for a system
+  #expect(!reviewer(["send", "--on={system}"]).canReview(on: .macOS))
+  let either = reviewer(["send", "{system}", "{repository}"])
+  #expect(either.canReview(on: .linux))
+  #expect(either.canReview(on: .macOS))
+  let here = Reviewer(
+    name: "here", model: "m", program: "/x", words: ["{prompt}"], copied: [], marks: [],
+    environment: [:], planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q", tell: ["t"], atOnce: 1)
+  #expect(here.canReview(on: .current))
+  #expect(!here.canReview(on: GateSystem.current.other))
+}

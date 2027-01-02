@@ -1,6 +1,6 @@
 # Plan: one program, `one-gate`, with subcommands, and a description of each repository's gate in place of a program
 
-Status: stages 1 to 5 have landed; `one-gate review` is built but for the last stage of R3. For the agent that builds it: read AGENTS.md and
+Status: stages 1 to 5 have landed; `one-gate review` is built but for the last stage of R3, which is no work of this repository. For the agent that builds it: read AGENTS.md and
 README.md first; this plan says what changes and why, and the code and its tests say the rest once it is built. When a
 stage lands, this file says so; when the last one lands, this file goes.
 
@@ -430,12 +430,18 @@ review of either is held beside the other's.
   their notes. A range begins after the newest commit that a finished review of a range by the same reviewer noted, so
   a range whose review failed is in the next; a hole the old program left behind a later finished range of the same
   reviewer is not looked for. No repository is read whole again unless someone asks.
-- **R3:** the macOS part, on the Mac in the system's own sandbox ("The sandbox of a review", below), in three stages:
+- **R3:** the macOS part, on the Mac in the system's own sandbox ("The sandbox of a review", below), in four stages:
   1. built: the sandbox itself, `ReviewSeatbelt` in Sources/OneGate/ReviewSeatbelt.swift;
   2. built: the reviews of plans, ranges and parts of a path in it, whose prompts name the folders where macOS has them
      (`ReviewSandboxLayout` in Sources/OneGate/ReviewSandbox.swift), and whose findings name the system they were made on;
-  3. ahead: the division of a range and of a whole repository by the system its files are of. Until then the machine that
-     reviews a repository reviews all of it, so the macOS files of one that Linux reviews are read there and not built.
+  3. built: the division of a range and of a branch by the system its files are of (`rangeDivision` in
+     Sources/OneGate/SystemOfReviewedFiles.swift), with a line, a turn and failures for each, and `{system}` in the `given-to`
+     of an entry, by which its command learns where a review is to be made. README's "The review of each system" says how it
+     goes. A repository that someone asks to have read whole is not divided: Linux reads its parts, or macOS where the gate
+     runs there alone;
+  4. ahead: the command that reviews are given to sends those for macOS to the Mac, and the machines' files name `{system}`.
+     Until then what is macOS's in a repository of both waits, as each look of `one-gate review waiting` says, and its
+     branches are reviewed by `one-gate review branch --system linux`.
 
 #### R2's build
 
@@ -480,8 +486,8 @@ hold where this says nothing.
   object of the copy and every file beside it. The last tree and its patches are written from a repository of OneGate's
   own that borrows the clone's objects and none of its config, so each file is given as committed: git runs the programs
   a clone's config names on what it writes, and an unlocked git-crypt's give a secret in plain text. The prompt names the range, the paths left out, and what can
-  be run where the review is ("The sandbox of a review", below); until R3's last stage, a review has the files of both
-  systems, whichever system it is made on.
+  be run where the review is ("The sandbox of a review", below), and, where the range has files of both systems, which are
+  this review's to judge (R3's third stage).
 - **What it answers.** Each point as a file `found/<n>.md` in a folder it alone writes, beside it `found/<n>/` with its
   proofs, and its last line `Points raised: <n>` as R1's protocol has it. A point file holds a title line `# …` and the
   sections the old findings have (Where, What is wrong, How checked, Proof). A last line whose count is not the number of
@@ -652,9 +658,9 @@ What its own plan has to answer, found by a review of this one:
   whole, and what it found says so and why. Where the range began from none that can be read (a repository that moved in
   it, one of an older version, a branch with no commit before it), or a merge brought the deletion, a deleted file is
   looked for in the last commit's, and the rest of the range is divided as ever.
-- A range is divided once, when it is made, and its line for each system keeps the files that are its own. So a part
-  that waits for the Mac is judged by the division its other part had, however `one-gate.json` changed since, and the
-  ranges after it wait behind it on the Mac alone. One given up after the set time is said to be, with its files.
+- A range is divided when it is reviewed, by the `one-gate.json` of its own last commit, so its line keeps no list of
+  files. Each system has ranges of its own, which need not be the other's: one that waits for the Mac grows with what lands
+  meanwhile, and its files are those of macOS as of its end.
 - A range of a repository of macOS alone is never divided, and is macOS's whole, documents and plans with the rest: a
   file no step reads (its documents, a file only a check or a step of `"always-runs"` holds) would go to Linux by the
   rule above, which builds nothing of that repository, and one commit would have two reviews.
@@ -668,8 +674,9 @@ What its own plan has to answer, found by a review of this one:
   and the account's lock is not free until then: the next look asks for that turn and starts no other. What a
   killed program leaves, its review's folder, is deleted by the next review on the Mac, as on Linux.
 - The sign-in of an account whose renewal ends the older one cannot be on both machines. Such a reviewer has an account
-  for each, or reviews on one system alone, and then no line of the other system is made for it. A system for which no
-  reviewer is left gives its files to Linux, where they are read and not built, and the review says so.
+  for each, or reviews on one system alone, and then no line of the other system is made for it. What a
+  system for which no reviewer is left has to review waits, and each look says so and what would have it reviewed: a line of
+  Linux's for files that it could not build would hide that nobody did.
 - What a repository's tests need beside Xcode (xcodegen, node, packages read with a key) is named by no file of the
   repository for macOS, as `one-gate.Dockerfile` does for Linux: a review has what `shown` of the Mac's file lists.
   And a review that runs takes memory and processors from a gate on the Mac, so each has to see the other, as `one-gate
