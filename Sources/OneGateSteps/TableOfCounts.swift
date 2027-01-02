@@ -41,13 +41,11 @@ package let countsOfSteps = CountsOfSteps(
         sha256: "f58e7c41")
     case .swiftTest:
       StepCount(
-        7,
-        "a swift-test held to the silence of its tests is given the temporary folder `tmp` of its call's own again, by "
-          + "TMPDIR, and each product's stream is read there, where it had the run's temporary folder as every program of a "
-          + "step has it, which did not hold on macOS: there the stream of each product was not found and a test that hung was "
-          + "not ended by the silence; and such a record too long to be held is passed over wherever its end comes and "
-          + "counted once",
-        sha256: "abadf86d")
+        8,
+        "a swift-test held to the silence of its tests has the run's temporary folder as every program of a step has it, "
+          + "with the variable of the system's folders on macOS, where it had a folder of its call's own by TMPDIR: its "
+          + "tests are answered with the run's folders, and what they leave in TMPDIR is said of",
+        sha256: "bc5ae188")
     case .xcodebuildTest:
       StepCount(
         7,
@@ -76,17 +74,48 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "950182c8717fba04b7e9a8866481891845c3fc7fcd42517a7e37f99082cfa833"
+package let hashOfWhatRunsAStep = "16814a3bff04fd8c4ca6f2e9f7087e8bdd71127b233a92f0ee9a826c48db0c7e"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "950182c8: "
+  "16814a3b: "
   + "attemptTellingItsEnd takes endingWhatItLeft, by which what a program left in its group is ended before its end is told. It is "
   + "false where it is not given, and then the program is started and waited for as before; the function is called for the "
   + "reviewer of a review alone, by one-gate review, and by no step, so no step that passed before could fail now nor runs "
   + "otherwise; and since the hash before that, "
+  + "e2ada76d: "
+  + "a swift-test held to the silence of its tests is given no temporary folder of its call's own: it has the run's, by "
+  + "TMPDIR and, on macOS, the variable of the system's folders, unless its entry names a TMPDIR, and each product's stream "
+  + "is read in the folder TMPDIR names, where a folder of SwiftPM's that stood there before is passed over; the step is "
+  + "run otherwise, which raises the count of \"swift-test\" alone, as no other kind's step reads a stream or was given a "
+  + "folder of its own; and since the hash before that, "
+  + "ed144064: "
+  + "a \"swift-test\" that attemptInOneLog ends by the silence of its tests or by a record of their stream that was not read "
+  + "tells the warnings its tests recorded, or that there was none, as any other end of the step does: what the program "
+  + "printed is given to tellingWarningsOf before the refusal, as nothing of it comes back to the entry then, and the "
+  + "refusal ends with the entry's \"fix\", as each refusal of the step's own does. What is said of such an end changes "
+  + "alone, as no program is started and nothing is read or judged otherwise, so no step that passed before could fail now "
+  + "nor runs otherwise; and since the hash before that, "
+  + "a13ca32e: "
+  + "TestsUnderWay.read counts a record that begins as one does and is neither whole nor the beginning of one too long to be "
+  + "held as torn, so as not read, whatever kinds it holds, where by their kinds alone it passed over one that a process ended "
+  + "within before its payload's kind, with another's whole record after it on the same line, took one of a case's start cut "
+  + "within it, with the beginning of another's after it, as the case's beginning, and passed over one cut before its payload's "
+  + "kind as a line of no record; whether a record is whole is asked of EventStreamOfARun.isOneWholeRecord, which "
+  + "LineOfTheStream keeps for the reader after the run, and what is said of such an end names a torn record. Such a record is "
+  + "the last a process wrote, and without its newline it is not given out to the read while the run goes on, as 2d4e3e27 "
+  + "below says, and every record Swift Testing writes of the version asked for is whole, so no step that passed before could "
+  + "fail now nor runs otherwise; and since the hash before that, "
+  + "26013651: "
+  + "detekt's configuration gives ElseCaseInsteadOfExhaustiveWhen ignoredSubjectTypes: "
+  + "['kotlinx.serialization.descriptors.SerialKind'], a sealed class, which kotlinx.serialization ships, so that a `when` "
+  + "over it with an `else` case is no longer refused: code generated or shipped as source is compiled against whichever "
+  + "version of the library its user has, and a `when` made exhaustive over one stops compiling once the library adds a "
+  + "subtype. The rule stays on and finds less by this alone, nothing else is judged otherwise, and detekt and a detekt task "
+  + "of Gradle are started by the same words, so no step that passed before could fail now nor runs otherwise; and since the "
+  + "hash before that, "
   + "3b020421: "
   + "each runner of tests, a \"swift-test\", a \"gradle-test\", a \"node-test\" and an \"xcodebuild-test\", tells "
   + "TimeOfAStep how many tests it ran, the skipped among them, where it says so itself, after its last refusal; "

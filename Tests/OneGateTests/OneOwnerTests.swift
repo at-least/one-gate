@@ -797,6 +797,10 @@ private func text(of line: Line) -> String {
     .entryCatches, "@main struct Kite { static func main() throws {} }\n",
     "main() throws, and an error that it throws ends the program as a crash"
   ),
+  (
+    .failureSaysWhy, "import Testing\n\n@Test func a() { Issue.record(\"\\(x)\") }\n",
+    "Issue.record(\"\\(x)\") prints a value alone, so it says neither what was called nor what was wanted"
+  ),
 ])
 func whatARuleThatIsComingFindsIsRefusedByStandardComingAlone(
   rule: SwiftRule, source: String, what: String

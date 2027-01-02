@@ -966,19 +966,50 @@ func aPackageIsForTheLowestSystemsOrNewer(platforms: String, says: String?) thro
   #expect(off == (says.map { [$0] } ?? []))
 }
 
-@Test func aProgramWhoseGateRunsOnLinuxAloneNeedNameNoMacOS() throws {
-  for (product, systems, refused) in [
-    ("", [.linux], false), ("", [.linux, .macOS], true),
-    // an app on a Mac may take the library
-    (".library(name: \"A\", targets: [\"A\"])", [.linux], true),
-  ] as [(String, [GateSystem], Bool)] {
-    let off = try inRepository([
-      "Package.swift": "// swift-tools-version: 6.2\nimport PackageDescription\n"
-        + "let package = Package(name: \"P\", products: [\(product)], targets: [.target(name: \"A\")])\n",
-      "Sources/A/a.swift": "let a = 1\n",
-    ]) { try swiftTargetsOffTheStandard(package: $0, systems: systems) }
-    #expect(off.contains { $0.contains("names no macOS") } == refused)
-  }
+/// The rule on macOS follows the `systems` of `one-gate.json`: a gate that runs on Linux alone never builds the package
+/// there, so nothing holds what `platforms` says of macOS, a library's too, written or not and at any version. Where the
+/// gate runs on macOS, or names no system, as a call by hand may, the rule stands as it was.
+@Test(
+  arguments: [
+    ("", [.linux], nil),
+    (
+      "",
+      [.linux, .macOS],
+      "the package names no macOS it is for: add .macOS(.v15) or newer to its platforms: [ … ]"
+    ),
+    // no system named, as a call by hand may: asked as where macOS is among them
+    (
+      "", [],
+      "the package names no macOS it is for: add .macOS(.v15) or newer to its platforms: [ … ]"
+    ),
+    // an app on a Mac may take the library, but no gate of a repository for Linux alone builds it there
+    (
+      "products: [.library(name: \"A\", targets: [\"A\"])], ",
+      [.linux],
+      nil
+    ),
+    (
+      "products: [.library(name: \"A\", targets: [\"A\"])], ",
+      [.linux, .macOS],
+      "the package names no macOS it is for: add .macOS(.v15) or newer to its platforms: [ … ]"
+    ),
+    ("platforms: [.macOS(.v14)], ", [.linux], nil),
+    (
+      "platforms: [.macOS(.v14)], ",
+      [.linux, .macOS],
+      "the package is for macOS 14.0: write .macOS(.v15) or newer in its place in platforms"
+    ),
+  ] as [(String, [GateSystem], String?)])
+func aPackageWhoseGateRunsOnLinuxAloneIsAskedNothingOfMacOS(
+  written: String, systems: [GateSystem], says: String?
+) throws {
+  let off = try inRepository([
+    "Package.swift": strictManifest
+      + "let package = Package(name: \"P\", \(written)targets: [.target(name: \"A\", swiftSettings: strict "
+      + "+ [.treatWarning(\"ExplicitSendable\", as: .error)])])\n",
+    "Sources/A/a.swift": "let a = 1\n",
+  ]) { try swiftTargetsOffTheStandard(package: $0, systems: systems) }
+  #expect(off == (says.map { [$0] } ?? []))
 }
 
 @Test(

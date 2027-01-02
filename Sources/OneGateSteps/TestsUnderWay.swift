@@ -20,9 +20,9 @@ struct TestsUnderWay: Equatable {
 
   /// The tests begun and not ended, by the ID the stream writes for them.
   private(set) var tests: [String: Test] = [:]
-  /// The records that tell of a test and were not read, as they are not of the event's form or, too long to be held, are of a
-  /// kind whose whole is needed; the step is ended from the first of them. From it is not known whether a test ended, so the
-  /// step is ended rather than held to the silence of its tests.
+  /// The records that may tell of a test and were not read: torn, not of the event's form, or too long to be held and of a kind
+  /// whose whole is needed; the step is ended from the first of them. From it is not known whether a test ended, so the step is
+  /// ended rather than held to the silence of its tests.
   private(set) var notRead = 0
   /// When a test or a case of one last began or ended, by the clock of the bounds: nil before the first did, and from a run's
   /// end until a test of the next product begins.
@@ -32,15 +32,25 @@ struct TestsUnderWay: Equatable {
 
   /// Reads the records of a look, a line of JSON each, in the order of the instants they carry: those of several streams come
   /// by their files, which is no order in time, and a run's end is to end the counting where it came, before or after the next
-  /// product's first test. A record of a kind nothing is taken from is passed over unread where it is whole; one that is not,
-  /// as a process ended within it and another's follows on the same line, or one cut within its kind, may tell of a test, and
-  /// is counted where it cannot be read. Of a case nothing is taken but that it began or ended, so its record is not decoded,
-  /// and one too long to be held, which `EventStreamFollowed` gives out as its beginning, is taken as a whole one is: a case's
-  /// arguments stand in the message of its start and are of any length. Of the other kinds the whole is needed, the test's ID
-  /// or the instant, so one too long to be held is counted with the torn ones.
+  /// product's first test. A record of a kind nothing is taken from is passed over unread where it is whole. One that begins as a
+  /// record does and is not whole is torn, as a process ended within it and another's follows on the same line, or it is cut within
+  /// it, before its payload's kind too: whatever kinds the line holds may be another's, so it is counted and never passed over nor
+  /// taken as a case's beginning. Of a case nothing is taken but that it began or ended, so its record is not decoded, and one too
+  /// long to be held, which `EventStreamFollowed` gives out as its beginning, that many bytes, is taken as a whole one is, as its
+  /// kind stands in the beginning: a case's arguments stand in the message of its start and are of any length. Of the other kinds
+  /// the whole is needed, the test's ID or the instant, so one too long to be held is counted with the torn ones.
   mutating func read(_ records: [Data]) {
     var events: [(at: Double, event: EventRecord.Payload)] = []
     for record in records {
+      // the beginning of one too long to be held, as many bytes as the bound, which `EventStreamFollowed` gives out
+      let isTheBeginningOfOneTooLong = record.count == EventStreamOfARun.mostBytesOfARecord
+      let isTorn =
+        !isTheBeginningOfOneTooLong && !EventStreamOfARun.isOneWholeRecord(record)
+        && record.starts(with: EventStreamOfARun.beginningOfARecord)
+      if isTorn {
+        notRead += 1
+        continue
+      }
       let kinds = EventStreamOfARun.kindsNamed(in: record)
       // the empty kind is one cut within its kind, or longer than every kind that is known: none of those that are passed over
       guard !kinds.isEmpty, !kinds.isDisjoint(with: Self.kindsRead) || kinds.contains("") else {
@@ -175,25 +185,34 @@ struct EventStreamFollowed {
 /// The name SwiftPM gives the temporary folder in which each test product's process writes its own event stream, where
 /// SwiftPM runs the products one after another in processes of their own (`runTestProducts` of its SwiftTestCommand): the
 /// file of `--event-stream-output-path` is then written by none of them, and is joined from theirs, `event-stream-<n>-<product>.jsonl`
-/// in that folder, only once the last has ended. The folder is made in the temporary folder the `swift test` was given, so
-/// the step gives it one of its own (`attemptInOneLog`) and reads theirs there as they grow.
+/// in that folder, only once the last has ended. The folder is made in the temporary folder the `swift test` was given, by
+/// `TMPDIR`, so the step reads theirs there as they grow.
 let swiftpmsFolderOfEachProductsStream = "swiftpm-test-output-"
 let nameOfEachProductsStream = "event-stream-"
 
 /// The streams of the run of a `swift test`, read as they grow: the file it was given, which a run of one test product
 /// writes as it goes, and where there are several, the one of each product under the temporary folder `temporary` the swift
-/// test was given. Once a product's is seen the file given is left alone, as what it holds from then is their join, which
+/// test was given, the run's or the one its entry names: SwiftPM makes its folder there. A folder of SwiftPM's that stood
+/// there before is another swift test's, which was ended before it removed its own, and is not this run's.
+/// Once a product's is seen the file given is left alone, as what it holds from then is their join, which
 /// `EventStreamOfARun` reads after the run. A product's stream that is gone by the time it is opened is passed over at that
 /// look: swift test ended between the listing and the opening, and SwiftPM joined the streams into the file given and deleted
 /// the folder, so what it held is read from the join after the run.
 struct EventStreamsOfARunFollowed {
   private let given: String
   private let temporary: String?
+  /// The folders of SwiftPM's that stood in `temporary` as this was made.
+  private let before: Set<String>
   private var followed: [String: EventStreamFollowed] = [:]
   /// Whether a product's stream was seen, by which the file given is the join of them.
   private var sawProducts = false
 
-  init(given: String, temporary: String?) { (self.given, self.temporary) = (given, temporary) }
+  init(given: String, temporary: String?) throws(NotRead) {
+    (self.given, self.temporary) = (given, temporary)
+    var before: Set<String> = []
+    if let temporary, let folders = try namesIfThere(inFolder: temporary) { before = Set(folders) }
+    self.before = before
+  }
 
   /// The records written since the last look, of each stream, those of the products in the order of their names.
   mutating func look() throws -> [Data] {
@@ -216,7 +235,10 @@ struct EventStreamsOfARunFollowed {
   private mutating func streams() throws -> [String] {
     var paths: [String] = []
     if let temporary, let folders = try namesIfThere(inFolder: temporary) {
-      for folder in folders.filter({ $0.hasPrefix(swiftpmsFolderOfEachProductsStream) }).sorted() {
+      for folder in folders.filter({
+        $0.hasPrefix(swiftpmsFolderOfEachProductsStream) && !before.contains($0)
+      })
+      .sorted() {
         let whole = "\(temporary)/\(folder)"
         let files = try namesIfThere(inFolder: whole) ?? []
         paths += files.filter { $0.hasPrefix(nameOfEachProductsStream) }.sorted().map {
@@ -302,13 +324,14 @@ func saidOfSilentTests(_ silent: TestsSilent) -> String {
   }
 }
 
-/// Why a step is ended where a record of the stream that tells of a test could not be read as the run went on: one torn, or too
-/// long to be held and of a kind whose whole is needed, as a test's end is for its ID. A record of a case's start, which holds
-/// the case's arguments, is read as far as its kind, so a long argument ends no step.
+/// Why a step is ended where a record of the stream that may tell of a test could not be read as the run went on: one torn, as a
+/// process ended within it and another's follows on the same line or it is cut within it, not of the event's form, or too long to be
+/// held and of a kind whose whole is needed, as a test's end is for its ID. A record of a case's start, which holds the case's
+/// arguments, is read as far as its kind, so a long argument ends no step.
 func saidOfARecordOfTheStreamNotRead(_ count: Int) -> String {
-  "\(count) records of Swift Testing's event stream that tell of a test were not read as the run went on: longer than "
-    + "\(EventStreamOfARun.mostBytesOfARecord) bytes, or not of the event's form. From then whether a test ended is not known, "
-    + "so the step was ended rather than held to the silence of its tests: where a test's name is that long, shorten it; "
-    + "where the records are of another form, Swift Testing's stream of version "
+  "\(count) records of Swift Testing's event stream that may tell of a test were not read as the run went on: torn, as the "
+    + "process of the tests ended within it, longer than \(EventStreamOfARun.mostBytesOfARecord) bytes, or not of the event's "
+    + "form. From then whether a test ended is not known, so the step was ended rather than held to the silence of its tests: "
+    + "where a test's name is that long, shorten it; where the records are of another form, Swift Testing's stream of version "
     + "\(versionOfTheEventStream) is not what it was: tell OneGate's session"
 }

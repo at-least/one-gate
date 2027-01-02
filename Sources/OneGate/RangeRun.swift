@@ -121,10 +121,12 @@ let taskOfTheRange = "task.txt"
 /// A review that came to its `bound` is a failure whose points are kept: each is a finding, in the one commit with the failed
 /// one, and each of these holds the line that is to be noted, by which a run that ended before it noted that is completed
 /// (`noteTheEndsThatStand`). Where nobody is given the range any more after it (`rangesPassedOver`), the line has
-/// beside it what a finished one has, as no later range holds these commits. How far it came is told to `reaches`.
+/// beside it what a finished one has, as no later range holds these commits. How far it came is told to `reaches`. A path that
+/// the range took out of `"not-reviewed"` is said to be due, once the range ended, to those of `all`, the machine's file's
+/// reviewers, that do not stand by, as one that stands by reads no part but a baseline's (`sayWhatIsToBeRead`).
 func reviewRange(
-  of clone: String, by reviewer: Reviewer, as agent: Agent?, shown: [String], findings: String,
-  home: String, _ asked: RangeAsked, bound: Int = rangeReviewBound,
+  of clone: String, by reviewer: Reviewer, among all: [Reviewer], as agent: Agent?, shown: [String],
+  findings: String, home: String, _ asked: RangeAsked, bound: Int = rangeReviewBound,
   reaches: (StageOfATurn) -> Void = { _ in }, say: (Line) -> Void
 ) throws -> RangeTurn? {
   let began = ContinuousClock.now
@@ -143,7 +145,8 @@ func reviewRange(
     guard !notReviewed.went.isEmpty else { return }
     try fetchForReviews(clone, say: say)
     try sayWhatIsToBeRead(
-      in: clone, by: [reviewer], findings: findings, home: home, wentIn: tip, say: say)
+      in: clone, by: withoutThoseThatStandBy(all), findings: findings, home: home, wentIn: tip,
+      say: say)
   }
   let turn: RangeTurn? = try inTurn(.rangesAndParts, of: repository, home: home, say: say) {
     () -> RangeTurn? in
@@ -901,17 +904,27 @@ func refusal(ofAFailureOf turn: PartTurn?) -> String? {
 ///   of these counts already, so no other commit counts by it, and it reaches the old ranges that stood for starts, which stand
 ///   for them on (`firstStarts` there). They are noted by one push, as with some of them alone an old range that no start
 ///   reaches would count no more.
+///
+/// The one that notes is the first of `reviewers`, the machine's file's, that does not stand by, as one that stands by notes no
+/// start of a repository whoever makes the review: where each stands by, which the file refuses (`standingByForEachOther`), none
+/// is noted and that is refused.
 func noteAStartWhereNoneStands(
-  in clone: String, by reviewer: Reviewer, again: String, say: (Line) -> Void
+  in clone: String, among reviewers: [Reviewer], again: String, say: (Line) -> Void
 ) throws {
   let begin = try WhereRangesBegin(in: clone)
   guard begin.counted.starts.isEmpty else { return }
-  guard let first = begin.excluded.first else {
-    return try noteStart(at: begin.last, in: clone, by: reviewer, again: again, say: say)
+  guard let noting = withoutThoseThatStandBy(reviewers).first else {
+    throw Refused(
+      "no start is noted on \(clone)'s default branch, as each of the machine's file's reviewers stands by, and one that "
+        + "stands by notes none: take \"\(Reviewer.standsBy)\" out of one of them: \(reviewers.map(\.name).joined(separator: ", "))"
+    )
   }
-  let lines = begin.excluded.map { rangeStartLine(reviewer, tip: $0) }
+  guard let first = begin.excluded.first else {
+    return try noteStart(at: begin.last, in: clone, by: noting, again: again, say: say)
+  }
+  let lines = begin.excluded.map { rangeStartLine(noting, tip: $0) }
   // in one note, as a line counts for the commit that it names, wherever it stands (`linesNoted`)
-  try appendNote(lines, on: first, of: reviewer, in: clone, again: again, answer: nil, say: say)
+  try appendNote(lines, on: first, of: noting, in: clone, again: again, answer: nil, say: say)
   say(
     .passed(
       "one-gate review: the ranges that count on \(clone)'s default branch were noted with no start, so one is noted where "

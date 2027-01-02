@@ -134,12 +134,13 @@ let saidOfASpentQuota = "one-gate review: what the reviewer said of its quota: "
 /// One that finished is noted on origin as any range is, on its last commit, and its points are findings that name the
 /// branch: by its line its commits count as reviewed once the default branch holds that commit and all before it counts
 /// (`CountedCommits`), and until then for nothing. Any other end is noted nowhere, as a daily range would be judged by it: why it
-/// failed is said here alone. A start is noted first where none stands on the default branch (`noteAStartWhereNoneStands`). The points that a review had written by its `bound` are kept as findings, which hold no line to
-/// be noted.
+/// failed is said here alone. A start is noted first where none stands on the default branch (`noteAStartWhereNoneStands`), by
+/// the first of `all`, the machine's file's reviewers, that does not stand by. The points that a review had written by its
+/// `bound` are kept as findings, which hold no line to be noted.
 func reviewBranch(
   _ named: NamedRange, of clone: String, by reviewer: Reviewer, as agent: Agent, task: Data,
-  shown: [String], findings: String, home: String, bound: Int, reaches: (StageOfATurn) -> Void,
-  say: (Line) -> Void
+  shown: [String], findings: String, home: String, among all: [Reviewer], bound: Int,
+  reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> TurnHad? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
@@ -171,7 +172,7 @@ func reviewBranch(
       return nil
     }
     // before a reviewer runs, so that a daily look meanwhile finds it and notes none that reaches the branch once it landed
-    try noteAStartWhereNoneStands(in: clone, by: reviewer, again: again, say: say)
+    try noteAStartWhereNoneStands(in: clone, among: all, again: again, say: say)
     let its =
       "the range \(range.words) of the branch\(names.count == 1 ? "" : "es") \(names.joined(separator: " and ")) of \(repository)"
     let answer =

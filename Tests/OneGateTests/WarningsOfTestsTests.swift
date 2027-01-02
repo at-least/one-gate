@@ -353,6 +353,43 @@ private func recorded(_ words: String) -> String {
       "\nits tests recorded 1 warning\nwarning: a() at A.swift:1:1: before it hung"), "\(said)")
 }
 
+/// A `swift test` that is ended by a record of its event stream that could not be read, as one that is ended by the silence of
+/// its tests, tells nothing of what it printed to the step, as its refusal ends the call: what it printed is given to
+/// `tellingWarningsOf` first, that the step tells the warnings its tests recorded. A record too long to be held, of a kind whose
+/// whole is needed, is the one not read here.
+@Test func aSwiftTestEndedByARecordOfItsStreamNotReadGivesWhatItPrintedToBeTold() throws {
+  try inFolder { folder in
+    var told: [String] = []
+    let stream = "\(folder)/events.jsonl"
+    let started =
+      #"{"kind":"event","payload":{"kind":"testStarted","testID":"T.a()/T.swift:1:2"},"version":"6.3.0"}"#
+      + "\n"
+    let refused = #expect(throws: Refused.self) {
+      try attemptInOneLog(
+        [
+          "sh", "-c",
+          #"printf '%s' "$1"; printf '%s' "$2" > "$3"; head -c 1100000 /dev/zero | tr '\000' x >> "$3"; touch "$4"; exec sleep 900"#,
+          "sh", recorded("before it was ended"),
+          started
+            + #"{"kind":"event","payload":{"kind":"testEnded","messages":[{"symbol":"pass","text":""#,
+          stream, "\(folder)/printed",
+        ],
+        in: folder, environment: [:], stoppingAfter: .seconds(secondsUntilATestGivesUp),
+        orSilentFor: nil, fix: "mend the test that hangs", asItHangs: nil,
+        silentTests: SilentTests(events: stream, silentFor: .seconds(2)),
+        tellingWarningsOf: { told.append($0) })
+    }
+    // trimmed of its last line end, as what a program printed is given
+    #expect(told == [recorded("before it was ended").trimmingCharacters(in: .newlines)], "\(told)")
+    let said = refused?.description ?? ""
+    #expect(
+      said.contains(
+        "1 records of Swift Testing's event stream that may tell of a test were not read as the run went on"
+      ),
+      "\(said)")
+  }
+}
+
 /// A key is masked before a warning is cut and before its lines are joined.
 @Test func aKeyInAWarningIsToldByItsKind() throws {
   try inFolder { folder in

@@ -28,7 +28,7 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
   var text = #"{"kind":"event","payload":{"kind":"\#(kind)","messages":[]"#
   if let instant { text += #","instant":{"absolute":\#(instant),"since1970":0}"# }
   if let id { text += #","testID":"\#(id)""# }
-  return Data((text + "}}").utf8)
+  return Data((text + #"},"version":"\#(versionOfTheEventStream).0"}"#).utf8)
 }
 
 /// A test is under way from its `testStarted` until it ends, is skipped or is cancelled, and is told by its name and place.
@@ -194,6 +194,40 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
   #expect(underWay.notRead == 3)
 }
 
+/// A record that begins as one does and is not whole is counted, whatever kinds it holds, where it was passed over or taken as a
+/// case's beginning by them: one a process ended within before its payload's kind, with another's whole record after it on the same
+/// line, holds that one's kind alone; one of a case's start, cut within it, with the beginning of another's after it, holds the case's
+/// kind alone; and one cut before its payload's kind holds none, as a line of no record does. A line that begins as no record does is
+/// passed over as before.
+@Test func aRecordCutBeforeItsPayloadsKindIsCountedWhateverKindsTheLineHolds() {
+  var underWay = TestsUnderWay()
+  // a process ended within its record before the payload's kind, and another's issueRecorded follows whole on the same line
+  underWay.read([
+    Data(
+      #"{"kind":"event","payload":{{"kind":"event","payload":{"kind":"issueRecorded","messages":[]},"version":"6.3.0"}"#
+        .utf8)
+  ])
+  #expect(underWay.notRead == 1)
+  // a testCaseStarted cut within it, and the beginning of another's after it on the same line
+  underWay.read([
+    Data(
+      #"{"kind":"event","payload":{"kind":"testCaseStarted","messages":[{"symbol":"default","text":""#
+        .utf8)
+      + Data(#"{"kind":"event","payload":{"#.utf8)
+  ])
+  #expect(underWay.notRead == 2)
+  #expect(underWay.underWay().isEmpty)
+  // alone, cut before its payload's kind
+  underWay.read([Data(#"{"kind":"event","payload":{"#.utf8)])
+  #expect(underWay.notRead == 3)
+  // a line of no record, or empty, is passed over
+  underWay.read([Data(), Data("not a record".utf8)])
+  #expect(underWay.notRead == 3)
+  // a record of a kind nothing is taken from, whole, is passed over as before
+  underWay.read([event("issueRecorded", of: flies, at: 1)])
+  #expect(underWay.notRead == 3)
+}
+
 /// The stream is read as it grows, a whole record at a time, and a record too long to be held is passed over and given out as
 /// its beginning, as many bytes as the bound.
 @Test func theStreamIsFollowedARecordAtATime() throws {
@@ -273,7 +307,7 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
   try inRepository(["a": "a"]) { folder in
     let given = "\(folder)/events"
     try write(["events": "given one\n"], in: folder)
-    var followed = EventStreamsOfARunFollowed(given: given, temporary: "\(folder)/tmp")
+    var followed = try EventStreamsOfARunFollowed(given: given, temporary: "\(folder)/tmp")
     #expect(try followed.look() == [Data("given one".utf8)])
     try write(
       [
@@ -299,14 +333,33 @@ private func event(_ kind: String, of id: String? = nil, at instant: Double? = n
 /// and the opening answers that it is gone.
 @Test func aProductsStreamThatIsGoneWhenItIsOpenedIsPassedOver() throws {
   try inRepository(["a": "a"]) { folder in
+    var followed = try EventStreamsOfARunFollowed(
+      given: "\(folder)/events", temporary: "\(folder)/tmp")
     let gone = "\(folder)/tmp/swiftpm-test-output-abc/event-stream-0-ATests.jsonl"
     try write(["tmp/swiftpm-test-output-abc/event-stream-1-BTests.jsonl": "b one\n"], in: folder)
     try FileManager.default.createSymbolicLink(
       atPath: gone, withDestinationPath: "\(folder)/tmp/nowhere")
-    var followed = EventStreamsOfARunFollowed(given: "\(folder)/events", temporary: "\(folder)/tmp")
     #expect(try followed.look() == [Data("b one".utf8)])
     try FileManager.default.removeItem(atPath: "\(folder)/tmp/swiftpm-test-output-abc")
     try write(["events": "the join\n"], in: folder)
+    #expect(try followed.look().isEmpty)
+  }
+}
+
+/// A folder of SwiftPM's that stood in the temporary folder before the run began is not followed, as it is another swift test's,
+/// which was ended before it removed its own: the run's temporary folder is every step's, and a step that hangs is ended with its
+/// folder there. One made after is followed, and what the one before holds is read no more.
+@Test func aFolderOfSwiftPMsThatStoodThereBeforeIsNotFollowed() throws {
+  try inRepository(["a": "a"]) { folder in
+    let stale = "tmp/swiftpm-test-output-abc/event-stream-0-ATests.jsonl"
+    try write([stale: "old one\nold two\n"], in: folder)
+    var followed = try EventStreamsOfARunFollowed(
+      given: "\(folder)/events", temporary: "\(folder)/tmp")
+    #expect(try followed.look().isEmpty)
+    try write(
+      ["tmp/swiftpm-test-output-def/event-stream-0-BTests.jsonl": "new one\n"], in: folder)
+    #expect(try followed.look() == [Data("new one".utf8)])
+    try append(Data("old three\n".utf8), to: "\(folder)/\(stale)")
     #expect(try followed.look().isEmpty)
   }
 }

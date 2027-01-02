@@ -392,13 +392,15 @@ private struct RunOfReviews {
     turnsHad[reviewer.name, default: [:]][turn.kind.counted, default: 0] += 1
     let (shown, findings, home) = (given.machine.shown, given.findings, home)
     let (times, ends, say) = (times, ends, naming(turn.pair, say))
+    let reviewers = given.reviewers
     let carried = CarriedToAThread()
     let thread = Thread {
       let end = carried.given {
         besideTheThreadThatSaysThePlace {
           turn.made(
-            by: reviewer, shown: shown, findings: findings, home: home, times: times, dueAt: now,
-            say: say)
+            by: reviewer, among: reviewers, shown: shown, findings: findings, home: home,
+            times: times,
+            dueAt: now, say: say)
         }
       }
       ends.send(EndSent(turn: turn, end: end))
@@ -469,8 +471,8 @@ extension ReviewTurn {
   /// The turn had, on the thread that calls: every error of it is said here and is its end, a signal's too, whose own last
   /// line is the command's.
   fileprivate func made(
-    by reviewer: Reviewer, shown: [String], findings: String, home: String, times: TimesOfARun,
-    dueAt now: Date, say: (Line) -> Void
+    by reviewer: Reviewer, among all: [Reviewer], shown: [String], findings: String, home: String,
+    times: TimesOfARun, dueAt now: Date, say: (Line) -> Void
   ) -> EndOfATurn {
     var stage = StageOfATurn.beforeTheReviewer
     do {
@@ -483,7 +485,7 @@ extension ReviewTurn {
         case .part: .part(.due(at: now), findings: findings)
         }
       let had = try turnHad(
-        asked, of: clone, by: reviewer, shown: shown, home: home, times: times,
+        asked, of: clone, by: reviewer, among: all, shown: shown, home: home, times: times,
         reaches: { stage = $0 }, say: say)
       guard let had else { return .done }
       if let why = had.failure {

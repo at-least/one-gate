@@ -293,7 +293,10 @@ below).
     repository up, with the first such commit, why each entry may not have it and what to write into the machine's file, and
     no run fails by it. The ranges of a repository are read in order, so its later ones wait behind that commit; its plans
     and parts and every other repository are reviewed on. A review asked for by `--reviewer`, or by `one-gate review one`,
-    that the named entry may not have is refused before anything is begun, with the command that has another make it.
+    that the named entry may not have is refused before anything is begun, with the command that has another make it: one
+    that reviews on this machine is named before one whose reviews are given to a command (`NotItsToReview` in
+    Sources/OneGate/WritersOfCommits.swift), and where there is none but such a one, `one-gate review one` names it with the
+    machine where it reviews, as on this one it would give the review on for ever.
   - Of the ranges and parts of one repository there is one review at a time on a machine, whoever makes it. A plan has
     one reader at a time, and waits for no range.
 - `one-gate review plan <commit> [--reviewer <name>]`, in a checkout, reviews the plan a pushed commit of documents alone
@@ -632,25 +635,28 @@ is `true` is left out where it is not so.
     test is under way, until the next one's first test begins; both are bounded by `"stops-after"` alone. The refusal tells how long nothing came
     and the bound, the tests under way with their places, one alone as the one that hangs and several as those among
     which it is, and, last, what to do (mend what one of them waits for, or raise the key where a sound test runs alone
-    for longer, and not run it again as it is); no time is said of a test, as its task is made, and so begun, long
-    before its body runs where it waits for its turn, which is why OneGate bounds no test's time
+    for longer, and not run it again as it is), with the entry's `"fix"` behind it, as behind each failure; no time is
+    said of a test, as its task is made, and so begun, long before its body runs where it waits for its turn, which is
+    why OneGate bounds no test's time
     (`TestsUnderWay` in Sources/OneGateSteps/TestsUnderWay.swift). A test that is blocked in a call is ended too, which
     Swift Testing's `.timeLimit` does not do, so no rule asks for that. The value is written above the longest time in
     which one sound test of the step runs alone, as the last of a run does; `one-gate times` names the slowest. Where
     SwiftPM runs the test products one after the other, each in a process of its own, their streams are joined into the
-    file given only once the last ended: the step gives `swift test` the temporary folder `tmp` of its own, unless
-    `"environment"` names a `TMPDIR`, and reads the stream of each product where SwiftPM keeps it meanwhile
-    (`EventStreamsOfARunFollowed`, in that file). What is kept of the tests under way is one entry for each, gone as it
-    ends. A record that tells of a test and cannot be read, torn or too long to be held, ends the step, as from then whether
-    a test ended is not known; one of a case's start too long to be held, as a case's argument of over a megabyte makes, is
-    read as far as its kind, as nothing else is taken of a case. This version takes a `"swift-test"` without the key, as the version before it, installed on the machines, refuses the key on
+    file given only once the last ended: the step reads the stream of each product where SwiftPM keeps it meanwhile, in the
+    temporary folder `swift test` has by `TMPDIR` as every program of a step does (`EventStreamsOfARunFollowed`, in that
+    file); a folder of SwiftPM's that stood there before is another swift test's, and is not read. What is kept of the
+    tests under way is one entry for each, gone as it ends. A record that begins as one does and is not whole, torn as a process ended within it and another's follows on
+    the same line or cut within it, and one too long to be held, ends the step, as from then whether a test ended is not
+    known, whatever kind the torn one seems to hold; one of a case's start too long to be held, as a case's argument of
+    over a megabyte makes, is read as far as its kind, as nothing else is taken of a case. This version takes a `"swift-test"` without the key, as the version before it, installed on the machines, refuses the key on a
     a `"swift-test"`, so no `one-gate.json` could pass from one version to the other: each run of such a step says, as
     it begins and once more where it came to its `"stops-after"`, that a test that hangs is ended by `"stops-after"`
     alone, after how many seconds, with the text to write, and that the next version refuses an entry without it.
     The tests skipped are named with
     the reason each gave, or that it gave none, and a run that skipped every one is refused. The warnings its tests
     recorded (`Issue.record("…", severity: .warning)`), which fail nothing, are counted and told, each with its test,
-    its place and its words, whether the run passed or failed, and where there was none that is said; past the bounds
+    its place and its words, whether the run passed, failed or was ended by `"stops-when-silent"` or by a record of its
+    stream that could not be read, and where there was none that is said; past the bounds
     that Sources/OneGateSteps/WarningsOfTests.swift names, it is said how many are left out and which file holds the
     whole output. A `"run"` whose program prints such warnings, as one that starts `swift test`, tells them too, and
     nothing where there is none; a step that a recorded pass skips tells none again.
@@ -1166,6 +1172,21 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     builds stands too: the systems are `appleSystems` in Sources/OneGate/SwiftRules.swift and the conditions it reads
     are `value(of:on:)`'s there, and any other condition counts as built. The Mac builds iOS's as well as its own, so
     the `#else` of an `#if os(macOS)` is refused.
+  - `failure-says-why`, which is coming, as `one-owner` is: `Issue.record("…")` and `XCTFail("…")`, `Testing.` or
+    `XCTest.` before them or not, in any Swift file, as the call itself names the framework, whose message is a string
+    literal whose own words are whitespace alone: `Issue.record("\(value)")`, `XCTFail("\(error)")`,
+    `Issue.record("\(a)\n\t\(b)")`, and a multiline or a raw literal too (`"""\n\(value)\n"""`, `#"\#(value)"#`).
+    What is printed says neither what was called nor what was wanted, and whoever reads the run has to find the line to
+    know either. The words are read as Swift reads them, an escaped `\n` or `\t` and the indentation of a multiline
+    literal included, by the parser's `appendUnescapedLiteralValue`, so a call over several lines and an interpolation
+    that holds brackets, quotes or another interpolation are read as they stand (`failuresThatPrintAValueAlone` in
+    Sources/OneGate/FailureSaysWhy.swift). A literal of whitespace alone with no interpolation (`Issue.record("")`) is
+    refused too, as it says as little; no other rule reads an empty `Issue.record`. Passed over: a message that is no
+    literal (`Issue.record(message)`, `Issue.record(try words())`) or is joined to another (`"a: " + "\(value)"`), as
+    its words are not known here; a call whose first argument is labelled (`Issue.record(sourceLocation: …)`) or has
+    none; and what stands inside an interpolation, which is not read, so `Issue.record("\("decode failed")")` is
+    refused all the same: its words are written outside. The finding writes the mend, with the callee as the file spells
+    it: `Issue.record("<call> gave \(value), wanted <result>")`.
 - Kotlin (`.kt`, `.kts`) that ktfmt in the Kotlin coding conventions' style would change, on Linux, where Java and
   Android's builds run; on macOS no Kotlin's layout is checked. A suppression written in a file, `@Suppress`,
   `@SuppressWarnings` or `@kotlin.Suppress` of any use-site target, its names on one line or more, is refused on every
@@ -1331,14 +1352,15 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   be of. One with no `Package.swift` beside it, as an Xcode workspace's, is passed over; one in a hidden folder
   and one that is a link, or whose manifest is, are held to this too, as SwiftPM reads them. One that git-crypt keeps
   encrypted, as the checkout is locked, is refused with the words to unlock it.
-- A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), a
-  system older than `lowestSystems` in Sources/OneGate/Standard.swift names, or no iOS where a file of its targets has
-  `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an older one: `Mutex` is from those two on. Any
-  newer one may be asked for, but a library's is the lowest that any app taking it can have. A spec writes the versions
-  under `options: deploymentTarget:`, by system, and a target that alone needs a newer one in its `settings`; a target's
-  own `deploymentTarget`, which names no system, is refused. A version is read as xcodegen reads it: a plain number by
-  YAML 1.1, so `016` is the octal 14 and `0x12` is 18, and under `deploymentTarget`, where xcodegen leaves a whole
-  number out, `iOS: 18` is refused; write each version quoted, `"18.0"`.
+- A `Package.swift` whose `platforms` name no macOS, a system older than `lowestSystems` in Sources/OneGate/Standard.swift
+  names, or no iOS where a file of its targets has `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an
+  older one: `Mutex` is from those two on. Of macOS a package is asked only where the gate's `systems` name it: a gate that
+  runs on Linux alone never builds the package there, so what `platforms` says of macOS, a library's too, is held by
+  nothing, written or not and at any version. Any newer one may be asked for, but a library's is the lowest that any app
+  taking it can have. A spec writes the versions under `options: deploymentTarget:`, by system, and a target that alone
+  needs a newer one in its `settings`; a target's own `deploymentTarget`, which names no system, is refused. A version is
+  read as xcodegen reads it: a plain number by YAML 1.1, so `016` is the octal 14 and `0x12` is 18, and under
+  `deploymentTarget`, where xcodegen leaves a whole number out, `iOS: 18` is refused; write each version quoted, `"18.0"`.
 - An Xcode project written any way but as XcodeGen's `project.yml`: a `.xcodeproj` or `.xcworkspace` git holds, and a
   spec named otherwise, are refused on every system, and the generated project is left to `.gitignore`. The spec holds
   the settings itself, so on every system it is refused when it includes another spec, names an xcconfig

@@ -528,6 +528,66 @@ func whetherAProgramMayListAFolderIsAnsweredWhereItCanBeAsked() throws {
   }
 }
 
+/// A swift-test held to the silence of its tests has the run's temporary folder for its own, as every step has, and the variable
+/// by which macOS's system answers with it: a folder of the step's own, by `TMPDIR`, had a gate that the step started make its
+/// folder within the step's, took the variable from swift test, so the system answered it with the user's own folder, and hid what
+/// its tests left, which went with the step's folder unsaid. The test of the step writes what it was given and leaves 130 folders
+/// in `$TMPDIR`, which the part then says of. On macOS a run sets the variable where its folder is in the system's, to its
+/// folder's name, which is `TMPDIR`'s; Linux's run sets none, so the test gives the gate one to be kept.
+@Test func aSwiftTestHeldToTheSilenceHasTheRunsTemporaryFolderAsEveryStep() throws {
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(name: "Kite", targets: [.testTarget(name: "KiteTests")])
+    """,
+    "Tests/KiteTests/KiteTests.swift": #"""
+    import Foundation
+    import Testing
+
+    @Test func leaves() throws {
+      let environment = ProcessInfo.processInfo.environment
+      let temporary = environment["TMPDIR"]!
+      let system = environment["DIRHELPER_USER_DIR_SUFFIX"] ?? "none"
+      try "TMPDIR=\(temporary)\nDIRHELPER_USER_DIR_SUFFIX=\(system)\n"
+        .write(toFile: "../said", atomically: true, encoding: .utf8)
+      for n in 0..<130 {
+        try FileManager.default.createDirectory(
+          atPath: "\(temporary)/Kite-left-\(n)", withIntermediateDirectories: false)
+      }
+    }
+    """#,
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
+      "steps": [{"step": "unit", "stops-after": 600, "stops-when-silent": 60, "swift-test": {"package": "."},
+        "reads": ["Package.swift", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    #if os(macOS)
+      let given: [String: String] = [:]
+    #else
+      let given = ["DIRHELPER_USER_DIR_SUFFIX": "og-outer"]
+    #endif
+    let ended = try oneGate("test", "p", in: folder, environment: given)
+    #expect(ended.end == .exited(0), "\(ended.log)")
+    // written beside the repository, as `swift test` runs in the package
+    let said = try String(contentsOfFile: "\(folder)/../said", encoding: .utf8)
+    let temporary = try #require(said.split(separator: "\n").first { $0.hasPrefix("TMPDIR=") })
+    let name = URL(fileURLWithPath: String(temporary.dropFirst("TMPDIR=".count))).lastPathComponent
+    #expect(name.wholeMatch(of: /og-[A-Za-z0-9]{6}/) != nil, "\(said)")
+    #if os(macOS)
+      let system = haveTheSystemsTemporaryFolder() ? name : "none"
+    #else
+      let system = "og-outer"
+    #endif
+    #expect(said.contains("DIRHELPER_USER_DIR_SUFFIX=\(system)\n"), "\(said)")
+    #expect(ended.log.contains("left 130 entries in the run's temporary folder"), "\(ended.log)")
+  }
+}
+
 #if os(macOS)
   /// The temporary folder that the system answers these tests with. Foundation asks the system before it reads TMPDIR.
   private func systemsTemporaryFolder() -> String {
@@ -666,8 +726,11 @@ func whetherAProgramMayListAFolderIsAnsweredWhereItCanBeAsked() throws {
     try inAFolderOfTheUsers { folder in
       let words = try answeringForItself("one-gate", [], copiedInto: folder)
       #expect(words == ["\(folder)/interrupted-gate", "answers-for-itself", "\(folder)/one-gate"])
-      guard case .only(let variables) = environmentAwayFromTheCheckout(home: folder) else {
-        Issue.record("the program is given this process's variables")
+      let environment = environmentAwayFromTheCheckout(home: folder)
+      guard case .only(let variables) = environment else {
+        Issue.record(
+          "environmentAwayFromTheCheckout(home: \(folder)) returned \(environment), wanted .only(_)"
+        )
         return
       }
       #expect(
