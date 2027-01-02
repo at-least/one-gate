@@ -311,20 +311,30 @@ below).
   many reviews of plans, of ranges and of parts of a path that reviewer has under way at the most in a run of `one-gate
   review waiting` (below); a command by hand is not counted in it. An entry may have `range-commits`, the most commits
   that one range of that reviewer holds, as a slow one reads fewer in the time that a review has; without it that is
-  `rangeCommitsBound` (Sources/OneGate/RangeReview.swift). Each runs in a sandbox of its own, a unit of the
+  `rangeCommitsBound` (Sources/OneGate/RangeReview.swift). Each runs in a sandbox of its own. On Linux that is a unit of the
   user's systemd that holds of the machine the system's programs, the tools the file's `shown`
   lists, and nothing else (`ReviewSandbox` in Sources/OneGate/ReviewSandbox.swift): it needs Linux, systemd 257 or later
   with a user manager, and Debian's packages catatonit, passt and util-linux, and is refused on a machine without them.
   A path of `shown` at which each sandbox has something of its own (`Place` there), as `/etc/hosts`, or that is the home, is
   refused, as systemd would take one of the two and say nothing; a folder above such a place, as `/etc`, is taken, and what
   is the sandbox's own stands in it.
+  On macOS it is the system's own sandbox, by `sandbox-exec` and a profile that OneGate writes for each review
+  (`ReviewSeatbelt` in Sources/OneGate/ReviewSeatbelt.swift), on the machine itself and in no virtual machine. macOS starts
+  none inside another sandbox, so a command that runs in one is refused before any review begins. It mounts nothing: it hides
+  the home but for what `shown` lists, and the other reviews, by their paths, and the reviewer works at the review folder's
+  own paths, which its prompt names (`ReviewSandboxLayout` in Sources/OneGate/ReviewSandbox.swift). In its home it has an open
+  keychain of its own, so that no program asks the user for the machine's, and its `swift` and `xcodebuild` are programs of
+  OneGate's that start the machine's without the sandboxes those would make inside this one. It is weaker than Linux's: the
+  system's folders of temporary files, the network, the ports of the loopback address among it, and the list of processes are
+  those of the user's other programs.
   The file's `memory` is the most that all reviews of the machine may take together, those of a command by hand too, beside
-  the bound that each has: OneGate gives it to the slice of the user's systemd that every sandbox stands in, before the
-  first starts, with a weight on the processors below that of the user's other services, and refuses a run whose slice has
-  another of either.
+  the bound that each has: on Linux OneGate gives it to the slice of the user's systemd that every sandbox stands in, before
+  the first starts, with a weight on the processors below that of the user's other services, and refuses a run whose slice has
+  another of either. On macOS the file has to give it too, and it is checked as on Linux, but nothing there bounds the memory
+  of a review or gives it a weight on the processors.
   It is given the commit's tree read-only without the paths that may hold secrets or an agent's own rules
   (`leftOutOfAReview`), a copy of the reviewer's sign-in and instructions in a home of its own, and the variables of its
-  `environment`, whose values are read from the environment the command is started with. Its network reaches no port
+  `environment`, whose values are read from the environment the command is started with. On Linux its network reaches no port
   that the machine listens on at its loopback address alone, and no host by a name that `"hosts-closed-to-reviews"` of the
   repository's `one-gate.json` lists (below, with what that does not hold). The review's end is appended to the commit's note on
   origin's `refs/notes/commit-review/<reviewer>`, which the check of plans reads, taking a finished review by any
@@ -585,10 +595,12 @@ is `true` is left out where it is not so.
   request could settle as not checked.
   - It does not hold a request to an address; a program that asks DNS by itself; a third host in between, as a proxy; a host
     whose name is not listed, one under a listed name too; a review of a repository with no list; and all that is no review, as
-    the gate, a session's work and a call by hand. OneGate makes that sandbox on Linux alone, and refuses to on macOS, so a review made
-    by other means, as on a Mac in a VM, has at the most the words that a reviewer is told, and no wall. Nor has one made by
-    an older `one-gate`, which does not know the key and says nothing of it: write the key once every machine that reviews
-    the repository has a version that knows it.
+    the gate, a session's work and a call by hand. On macOS no review of a repository that lists a host is begun, and
+    the refusal says why (`whyMacOSClosesNoHost` in Sources/OneGate/HostsClosedToReviews.swift): `sandbox-exec` cannot give one
+    review an `/etc/hosts` of its own, so such a repository is reviewed on Linux. A review made by other means than
+    `one-gate review` has at the most the words that a reviewer is told, and no wall. Nor has one made by an older `one-gate`,
+    which does not know the key and says nothing of it: write the key once every machine that reviews the repository has a
+    version that knows it.
   - Each entry is the name of one host, in small letters. An address, a port, a scheme, a path, a `*`, `localhost`, an
     entry given twice and more entries than `hostsClosedToReviewsAtMost` in
     Sources/OneGateSteps/HostsClosedToReviews.swift are refused with what to write.

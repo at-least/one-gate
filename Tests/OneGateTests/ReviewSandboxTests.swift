@@ -101,3 +101,17 @@ func aPathASandboxCannotNameIsRefused(path: String) {
   #expect(macOS.part == "/a/review/part")
   #expect(macOS.plan == "/a/review/tree")
 }
+
+/// On macOS the walls and the reviewer's own `pwd` have a path with no link in it, so the review's folder is named so, before
+/// what is in it is made too; Linux mounts the folder by the path that it is given.
+@Test func aReviewsFolderIsNamedWithNoLinkOnMacOSAlone() throws {
+  try inFolder { made in
+    let real = try pathWithNoLink(made)
+    try FileManager.default.createDirectory(
+      atPath: "\(real)/there", withIntermediateDirectories: false)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(real)/link", withDestinationPath: "\(real)/there")
+    #expect(try folderInSandbox("\(real)/link/run", on: .macOS) == "\(real)/there/run")
+    #expect(try folderInSandbox("\(real)/link/run", on: .linux) == "\(real)/link/run")
+  }
+}

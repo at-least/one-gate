@@ -1,6 +1,6 @@
 # Plan: one program, `one-gate`, with subcommands, and a description of each repository's gate in place of a program
 
-Status: stages 1 to 5 have landed; `one-gate review` is built but for R3. For the agent that builds it: read AGENTS.md and
+Status: stages 1 to 5 have landed; `one-gate review` is built but for the last stage of R3. For the agent that builds it: read AGENTS.md and
 README.md first; this plan says what changes and why, and the code and its tests say the rest once it is built. When a
 stage lands, this file says so; when the last one lands, this file goes.
 
@@ -430,8 +430,12 @@ review of either is held beside the other's.
   their notes. A range begins after the newest commit that a finished review of a range by the same reviewer noted, so
   a range whose review failed is in the next; a hole the old program left behind a later finished range of the same
   reviewer is not looked for. No repository is read whole again unless someone asks.
-- **R3:** the macOS part in a virtual machine on the Mac. Until it runs, the macOS files are read on Linux and not built,
-  and the review says so.
+- **R3:** the macOS part, on the Mac in the system's own sandbox ("The sandbox of a review", below), in three stages:
+  1. built: the sandbox itself, `ReviewSeatbelt` in Sources/OneGate/ReviewSeatbelt.swift;
+  2. built: the reviews of plans, ranges and parts of a path in it, whose prompts name the folders where macOS has them
+     (`ReviewSandboxLayout` in Sources/OneGate/ReviewSandbox.swift), and whose findings name the system they were made on;
+  3. ahead: the division of a range and of a whole repository by the system its files are of. Until then the machine that
+     reviews a repository reviews all of it, so the macOS files of one that Linux reviews are read there and not built.
 
 #### R2's build
 
@@ -476,8 +480,8 @@ hold where this says nothing.
   object of the copy and every file beside it. The last tree and its patches are written from a repository of OneGate's
   own that borrows the clone's objects and none of its config, so each file is given as committed: git runs the programs
   a clone's config names on what it writes, and an unlocked git-crypt's give a secret in plain text. The prompt names the range, the paths left out, and what can
-  be run where the review is ("The sandbox of a review", below); until R3, the macOS files are read here too, as every
-  file is Linux's.
+  be run where the review is ("The sandbox of a review", below); until R3's last stage, a review has the files of both
+  systems, whichever system it is made on.
 - **What it answers.** Each point as a file `found/<n>.md` in a folder it alone writes, beside it `found/<n>/` with its
   proofs, and its last line `Points raised: <n>` as R1's protocol has it. A point file holds a title line `# …` and the
   sections the old findings have (Where, What is wrong, How checked, Proof). A last line whose count is not the number of
@@ -530,7 +534,7 @@ hold where this says nothing.
 
 #### The sandbox of a review
 
-Since 0.39.0 a review runs in a unit of the user's systemd (`systemd-run --user`) on the machine itself and in no
+Since 0.39.0 a review on Linux runs in a unit of the user's systemd (`systemd-run --user`) on the machine itself and in no
 container: `ReviewSandbox` in Sources/OneGate/ReviewSandbox.swift says each property. It took the place of the image the
 reviews had and of the second stage planned here, a build in each repository's own image, as one thing does both: the
 machine that reviews has the tools every repository is gated with, so no image is built, held under a lock, made anew
@@ -557,8 +561,14 @@ after some days or missing what an agent's program needs, and a sandbox starts i
   none and why. A proof that is a test stands in the point's folder.
 - **What a killed run leaves**, a unit that runs on and a folder, is named by the number of its program, and stopped and
   deleted by the next review once no program has that number.
-- **On a machine that starts none** (macOS; a Linux with no user manager, or an older systemd) a review is refused with
-  what is wanted, before any begins.
+- **On macOS** it is `sandbox-exec` with a profile that `ReviewSeatbelt` writes, on the machine itself and in no virtual
+  machine. It hides by path and mounts nothing, so the folders of a review stand where they are. The home but for `shown`, the
+  other volumes and the other reviews are hidden, and nothing is written but the review's own folders, those by which gates
+  wait for each other, and the system's of temporary files, which it shares with the user's other programs, as it does the
+  network and the list of processes. Nothing bounds its memory or its weight on the processors. A repository that closes hosts
+  to its reviews is refused there (`whyMacOSClosesNoHost`).
+- **On a machine that starts none** (a Linux with no user manager, or an older systemd; macOS inside another sandbox) a
+  review is refused with what is wanted, before any begins.
 
 commit-review is gone from the machines, as no repository is left whose pinned OneGate names its command in a refusal.
 
@@ -569,7 +579,7 @@ commit-review is gone from the machines, as no repository is left whose pinned O
   it ended. One that a stop or a spent quota ended is
   resumed by its id. The agent divides a large range itself, so nothing shows that it read each file; a whole repository
   is read only when someone asks, and no commit waits for that.
-- **It runs in a sandbox** on Linux, as "The sandbox of a review" says: a build a reviewer starts reaches no daemon the
+- **It runs in a sandbox**, as "The sandbox of a review" says: a build a reviewer starts reaches no daemon the
   machine runs (Gradle's and Kotlin's, which a reviewer's Gradle build reached through commit-review's wall).
 - **It is apart from the gate:** a schedule of its own, and a model's failure or finding fails no gate. The one thing a
   gate asks of it stays the review of a plan before the work the plan describes.
@@ -583,8 +593,9 @@ commit-review is gone from the machines, as no repository is left whose pinned O
   repository that someone asked for, with files of both is two reviews, one on each system: each is given the whole
   tree and the whole difference to read, is told which files are its own to judge, and is a session and a kept line of
   its own.
-- On macOS, which has no such sandbox, a review runs in a virtual machine made for it and deleted after, with what a
-  sandbox is given on Linux and nothing else of the Mac.
+- On macOS a review runs in the system's own sandbox and in no virtual machine, which was planned here first: an image
+  with Xcode and the simulators to make anew for each Xcode, and its start for each turn, are saved by walls that are
+  weaker than Linux's, as "The sandbox of a review" says.
 
 Tried on 2026-12-20 with one of the two reviewing agents: a first turn in a container, the container deleted, a file
 changed, and a new container of the same image and the same folder for the session, which resumed by the id, knew what
@@ -654,23 +665,19 @@ What its own plan has to answer, found by a review of this one:
 - A connection that drops leaves the turn on the Mac running. So the turn is a program there that does not depend on the
   connection, and it writes the session's id as soon as there is one, and how it ended, to a file of its review on the
   Mac. The line on Linux stands as under way there until that file was read or the Mac answers that the program is gone,
-  and the account's lock is not free until then: the next look asks for that turn and starts no other. The program
-  deletes its virtual machine as it ends, and each look deletes one whose program is gone, whether or not another is
-  to be made.
+  and the account's lock is not free until then: the next look asks for that turn and starts no other. What a
+  killed program leaves, its review's folder, is deleted by the next review on the Mac, as on Linux.
 - The sign-in of an account whose renewal ends the older one cannot be on both machines. Such a reviewer has an account
   for each, or reviews on one system alone, and then no line of the other system is made for it. A system for which no
   reviewer is left gives its files to Linux, where they are read and not built, and the review says so.
-- The virtual machine: the image it is made from holds Xcode and the simulators, so who makes it anew for a new Xcode,
-  and what it costs to start one for each turn. The review's one folder stands on the Mac and is mounted, as a resumed
-  turn needs it after its machine is deleted, so the Mac measures it and ends a review past the set size, as Linux does;
-  the machine's own disk holds nothing that is kept. What a repository's tests need beside Xcode (xcodegen, node,
-  packages read with a key) is named by no file of the repository for macOS, as `one-gate.Dockerfile` does for Linux.
-  And one that runs takes memory and processors from a gate on the Mac, so each has to see the other, as `one-gate
+- What a repository's tests need beside Xcode (xcodegen, node, packages read with a key) is named by no file of the
+  repository for macOS, as `one-gate.Dockerfile` does for Linux: a review has what `shown` of the Mac's file lists.
+  And a review that runs takes memory and processors from a gate on the Mac, so each has to see the other, as `one-gate
   running` tells of gates alone.
 - What a full run's image asks for by its labels (`boots`, `devices`, `reads`), a review's sandbox has not, and the
   review says which tests it could not run.
 
-Untried: the same with the other agent, a session that a spent quota ended, and any of it in a virtual machine on macOS.
+Untried: the same with the other agent, a session that a spent quota ended, and a resumed session on macOS.
 An agent that cannot resume in a sandbox begins its review again.
 
 ## What gets worse, and is accepted

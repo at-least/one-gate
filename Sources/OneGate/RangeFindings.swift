@@ -460,6 +460,8 @@ struct RangeReviewed {
   let answer: String
   let raised: String
   let stands: WhereARangeStands
+  /// The system it was reviewed on.
+  var system: GateSystem = .current
 
   var given: String {
     switch form {
@@ -592,7 +594,7 @@ func rangeFinding(
     reviewed: \(review.range.words)
     \(header)\(review.stands.branches.map { "\nbranch: \($0)" } ?? "")
     machine: \(review.machine)
-    system: linux
+    system: \(review.system.rawValue.lowercased())
     raised: \(review.raised)
     ---
     # \(point.title)
@@ -644,7 +646,7 @@ func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) thr
     reviewed: \(review.range.words)
     failures: \(failures)
     machine: \(review.machine)
-    system: linux
+    system: \(review.system.rawValue.lowercased())
     raised: \(review.raised)
     ---
     # Review failed (\(review.reviewer.name) \(review.reviewer.model)): the range ending at \(tip)
@@ -738,7 +740,7 @@ func rangeAtTheBoundFinding(
     \(minutesOfTheBound): \(minutes)
     note: \(line)
     machine: \(review.machine)
-    system: linux
+    system: \(review.system.rawValue.lowercased())
     raised: \(review.raised)
     ---
     # Review ended at its bound (\(name) \(review.reviewer.model)): the range ending at \(tip)

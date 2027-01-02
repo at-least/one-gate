@@ -49,6 +49,13 @@ struct ReviewSeatbelt {
     let tools =
       ([all("subpath", shown)] + [program].compactMap(\.self).map { all("literal", [$0]) })
       .filter { !$0.isEmpty }.joined(separator: " ")
+    // the folders between the review's own and what it is given in it, of which no other rule speaks
+    let between = Set(
+      (readable + writable).filter { $0.hasPrefix("\(folder)/") }.flatMap { path in
+        let inside = path.dropFirst(folder.count + 1)
+        return inside.indices.filter { inside[$0] == "/" }.map { "\(folder)/\(inside[..<$0])" }
+      }
+    ).sorted()
     var rules = [
       "(version 1)", "(allow default)", "(deny file-write*)",
       "(allow file-write* \(all("subpath", ["/private/tmp", "/private/var/tmp", "/private/var/folders", "/dev"])))",
@@ -67,7 +74,7 @@ struct ReviewSeatbelt {
       "(deny file-read* file-write* network-outbound \(all("subpath", [running])))",
       // what asks for its own path (getcwd, realpath) looks at each folder above it, and clang lists the nearest
       "(allow file-read-metadata \(all("literal", [running])))",
-      "(allow file-read-metadata file-read-data \(all("literal", [folder])))",
+      "(allow file-read-metadata file-read-data \(all("literal", [folder] + between)))",
     ]
     if !readable.isEmpty {
       // one that stands in a folder of temporary files is written no more for that
@@ -405,7 +412,7 @@ func runInSeatbelt(
     home: itsHome, temporary: itsTemporary, tools: tools, values: values,
     ofTheGate: environmentOfTheGate)
   // where nothing is mounted, the folder on the machine is the one to work in
-  let works = mounts.first { $0.at == workdir }?.on ?? workdir
+  let works = try pathWithNoLink(mounts.first { $0.at == workdir }?.on ?? workdir)
   say(
     .passed(
       "one-gate review: \(reviewer) reviews in the sandbox of \(profile), for \(bound / 60) minutes at most"

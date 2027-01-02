@@ -1,7 +1,7 @@
 import Foundation
 
 /// A part of a path while a reviewer has its turn of it.
-private struct PartUnderReview {
+struct PartUnderReview {
   let read: PathBeingRead
   let part: OpenPart
   let clone: String
@@ -25,14 +25,14 @@ extension PathBeingRead {
 }
 
 /// How a turn of a part ended, and what of it its findings are written from.
-private struct PartAnswered {
+struct PartAnswered {
   var end: PartEnd
   var given = FoundAnswer(points: [], leftOut: [])
   /// Why it failed, in full, which is said to whoever runs the command: the note is on origin, which may be public.
   var failure = ""
 }
 
-/// How `/review/part/files.txt` and a reviewer name a file: by its path, or as a JSON string where a line cannot hold that.
+/// How `files.txt` beside the copy of a part and a reviewer name a file: by its path, or as a JSON string where a line cannot hold that.
 private func nameOnALine(_ file: String) throws -> String {
   if PathNotReviewed.fitsALine(file) { return file }
   let encoder = JSONEncoder()
@@ -41,12 +41,12 @@ private func nameOnALine(_ file: String) throws -> String {
 }
 
 /// What a prompt says of the commits that changed the files of a part while nobody reviewed them.
-private func saidOf(_ passedOver: CommitsPassedOver) -> String {
+private func saidOf(_ passedOver: CommitsPassedOver, in layout: ReviewSandboxLayout) -> String {
   let count = passedOver.commits.count
   let changes =
     count == 0
     ? "The notes of the reviews name no commit that changed these files while nobody reviewed them."
-    : "/review/part/commits holds what changed these files while nobody reviewed them, a <n>-<commit>.patch for each of "
+    : "\(layout.part)/commits holds what changed these files while nobody reviewed them, a <n>-<commit>.patch for each of "
       + "\(count) commit\(count == 1 ? "" : "s") with its message, the oldest first: they say how the files came "
       + "to be as they are."
       + (passedOver.leavesOutOlder
@@ -59,8 +59,9 @@ private func saidOf(_ passedOver: CommitsPassedOver) -> String {
 
 /// The prompt of a part: the machine's words for a range, then what the part is, what is given of it, and how to answer.
 /// `passedOver` is nil of a baseline, which has none.
-private func partPrompt(
-  own: String, _ review: PartUnderReview, _ passedOver: CommitsPassedOver?, bound: Int
+func partPrompt(
+  own: String, _ review: PartUnderReview, _ passedOver: CommitsPassedOver?,
+  layout: ReviewSandboxLayout, on system: GateSystem = .current, bound: Int
 ) throws -> String {
   let (read, part) = (review.read, review.part)
   func counted(_ count: Int, _ thing: String) -> String {
@@ -77,7 +78,7 @@ private func partPrompt(
       + "\(counted(read.parts.count, "part"))."
     others =
       "each of which an earlier turn read or an entry names again, or a read of the whole repository has"
-    changes = " " + saidOf(passedOver)
+    changes = " " + saidOf(passedOver, in: layout)
   } else {
     what =
       "The daily reviews read each commit that lands, and what stood before the first of them was read by nobody. So the "
@@ -91,20 +92,21 @@ private func partPrompt(
   let raised =
     review.raised.isEmpty
     ? ""
-    : " /review/part/raised.txt holds the titles of the points that earlier turns raised of the part: raise none of them "
+    : " \(layout.part)/raised.txt holds the titles of the points that earlier turns raised of the part: raise none of them "
       + "again."
   return own.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + """
     The repository is \(review.repository), and what you review is no range of its commits. \(what) Yours \
-    is part \(part.part.index): \(counted(part.files.count, "file")), which /review/part/files.txt lists, a path a \
+    is part \(part.part.index): \(counted(part.files.count, "file")), which \(layout.part)/files.txt lists, a path a \
     line.\(again) What is said above of a range's commits holds of these files. Your working folder, \
-    /review/repository/\(review.repository), is the whole tree of that commit; the paths that may hold secrets are left \
+    \(layout.repository), is the whole tree of that commit; the paths that may hold secrets are left \
     out (\(leftOutOfAReview.joined(separator: " "))).\(changes)\(raised)
 
     Read each file of the list from its first line to its last. A tool that prints a file may cut it short and say so in \
     a line alone: look at how many lines a file has, and go on until you have had them all. Then raise what is wrong in \
     them as they stand. A file that is no text is read once you have looked at what it is.
 
-    \(try howToReviewInACopy(of: read.commit, in: review.clone, closed: review.closed, bound: bound))
+    \(try howToReviewInACopy(
+      of: read.commit, in: review.clone, layout: layout, on: system, closed: review.closed, bound: bound))
 
     The last lines of your answer say what you did not read: a line `Not read: <path>`, by its path as the list has it, \
     for each file of the list that you did not read from its first line to its last, or the one line `Not read: none`. \
@@ -116,8 +118,10 @@ private func partPrompt(
 
 /// Those of `files` that an answer whose last line is `Points raised: <n>` says were not read, by the lines `Not read:`
 /// before that: a folder stands for each file in it. nil where it has no such line, or one that names none of `files`, as then
-/// what was read is not known.
-func filesNotRead(_ answer: String, of files: [String], repository: String) throws -> [String]? {
+/// what was read is not known. `repositoryPath` is where the reviewer had its copy of `repository`.
+func filesNotRead(
+  _ answer: String, of files: [String], repository: String, repositoryPath: String? = nil
+) throws -> [String]? {
   let lines = answer.split(separator: "\n").filter { !$0.allSatisfy(\.isWhitespace) }.dropLast()
   let names = lines.reversed().map { $0.wholeMatch(of: /\s*Not read:\s*(.*\S)\s*/)?.output.1 }
     .prefix { $0 != nil }.compactMap { $0 }
@@ -129,9 +133,8 @@ func filesNotRead(_ answer: String, of files: [String], repository: String) thro
     if name.count > 1, name.hasPrefix("`"), name.hasSuffix("`") {
       name = name.dropFirst().dropLast()
     }
-    for before in ["/review/repository/\(repository)/", "./"] where name.hasPrefix(before) {
-      name = name.dropFirst(before.count)
-    }
+    name = withoutSandboxRepositoryPrefix(name, repository: repository, at: repositoryPath)
+    if name.hasPrefix("./") { name = name.dropFirst(2) }
     let folder = name.hasSuffix("/") ? String(name) : "\(name)/"
     let meant = named.filter { $0.name == name || $0.file.hasPrefix(folder) }
     guard !meant.isEmpty else { return nil }
@@ -150,7 +153,10 @@ extension PartUnderReview {
     let values = agent.values()
     var hasRun = false
     do {
-      let (copy, beside) = ("\(folder)/copy", "\(folder)/part")
+      let layout = ReviewSandboxLayout(of: repository, in: try folderInSandbox(folder))
+      // in a folder of its own, as a repository may have the name of a folder beside it, found or part
+      let copy = "\(folder)/repository/\(repository)"
+      let beside = "\(folder)/part"
       for made in [found, beside] {
         try FileManager.default.createDirectory(atPath: made, withIntermediateDirectories: true)
       }
@@ -175,16 +181,15 @@ extension PartUnderReview {
         }
       }
       let prompt = try partPrompt(
-        own: try textOfAll(ofFile: agent.rangePrompt), self, passedOver,
+        own: try textOfAll(ofFile: agent.rangePrompt), self, passedOver, layout: layout,
         bound: bound)
-      let workdir = "/review/repository/\(repository)"
       let ran = try runReviewer(
         reviewer.name, as: agent, prompt: prompt, shown: shown, closed: closed,
         mounts: [
-          Mount(on: copy, at: workdir, readOnly: false),
-          Mount(on: found, at: "/review/found", readOnly: false),
-          Mount(on: beside, at: "/review/part", readOnly: true),
-        ], workdir: workdir, pointsAre: .files, bound: bound, home: home, folder: folder,
+          Mount(on: copy, at: layout.repository, readOnly: false),
+          Mount(on: found, at: layout.found, readOnly: false),
+          Mount(on: beside, at: layout.part, readOnly: true),
+        ], workdir: layout.repository, pointsAre: .files, bound: bound, home: home, folder: folder,
         say: say)
       hasRun = true
       var answerNotKept = try whyNotKept(ran.kept, in: answer)
@@ -212,7 +217,9 @@ extension PartUnderReview {
         return try cutShort(.quotaSpent(at: timestamp()), "\(reviewer.name)'s quota is spent")
       case .failed(let why): return try failed(why, unread: part.files)
       case .points(let count):
-        guard let unread = try filesNotRead(ran.kept, of: part.files, repository: repository)
+        guard
+          let unread = try filesNotRead(
+            ran.kept, of: part.files, repository: repository, repositoryPath: layout.repository)
         else {
           return try failed(
             "its answer has no line that says which files of the part it did not read, or one that names none of them",
@@ -337,9 +344,10 @@ extension PartUnderReview {
     return !isLeft
   }
 
-  /// The finding `id` of a point of the part.
-  private func finding(
-    _ id: String, of point: FoundPoint, line: String, raised: String, leftOut: [String]
+  /// The finding `id` of a point of the part, which was read on `system`.
+  func finding(
+    _ id: String, of point: FoundPoint, line: String, raised: String, leftOut: [String],
+    on system: GateSystem = .current
   ) throws -> Finding {
     let proofs =
       point.proofs.isEmpty ? ["None taken."] : point.proofs.map { "- `\(id)/\($0)`" }
@@ -359,7 +367,7 @@ extension PartUnderReview {
       part: \(part.part.index) of \(part.part.of)
       note: \(line)
       machine: \(machine)
-      system: linux
+      system: \(system.rawValue.lowercased())
       raised: \(raised)
       ---
       # \(point.title)

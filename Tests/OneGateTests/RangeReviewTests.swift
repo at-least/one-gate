@@ -919,6 +919,9 @@ private func numbered(_ count: Int) -> [String] { (1...count).map { "c\($0)" } }
   }
 }
 
+private let onLinux = ReviewSandboxLayout(of: "app", in: "/a/run", on: .linux)
+private let onMacOS = ReviewSandboxLayout(of: "app", in: "/a/run", on: .macOS)
+
 /// A reviewer who is told of a program that refuses the repository runs no test of it. One with both descriptions is
 /// `one-gate`'s, whose refusal says what to do with the old one.
 @Test(arguments: [
@@ -933,7 +936,7 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
     // what the checkout holds is not what is reviewed
     try write(["one-gate.json": "{}"], in: folder)
     let prompt = try rangePrompt(
-      own: "Review.", repository: "app", in: folder,
+      own: "Review.", repository: "app", in: folder, layout: onLinux, on: .linux,
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
         failedOnTip: [:], behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
@@ -955,7 +958,7 @@ func thePromptOfARangeSaysHowLongItHasAndWhatIsKept(isBegunBefore: Bool) throws 
   try inRepository(["a": "1"]) { folder in
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     let prompt = try rangePrompt(
-      own: "Review.", repository: "app", in: folder,
+      own: "Review.", repository: "app", in: folder, layout: onLinux, on: .linux,
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
         failedOnTip: [:], behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
@@ -976,7 +979,7 @@ func thePromptOfARangeSaysHowLongItHasAndWhatIsKept(isBegunBefore: Bool) throws 
   try inRepository(["a": "1"]) { folder in
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     let prompt = try rangePrompt(
-      own: "Review.", repository: "app", in: folder,
+      own: "Review.", repository: "app", in: folder, layout: onLinux, on: .linux,
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
         failedOnTip: [:], behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
@@ -999,7 +1002,8 @@ func thePromptOfARangeSaysHowLongItHasAndWhatIsKept(isBegunBefore: Bool) throws 
 @Test func thePromptOfARangeSaysTheBoundsOfWhatIsRead() throws {
   try inRepository(["a": "1"]) { folder in
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
-    let prompt = try howToReviewInACopy(of: tip, in: folder, closed: nil, bound: rangeReviewBound)
+    let prompt = try howToReviewInACopy(
+      of: tip, in: folder, layout: onLinux, on: .linux, closed: nil, bound: rangeReviewBound)
     for told in [
       " more than \(pointsOfFoundBound) points, by the numbers of the files <n>.md and the folders <n>/, fail the review. ",
       " A point is lost whose file is more than \(proofsBound) bytes, or with which the files of all points, in the order of "
@@ -1008,6 +1012,63 @@ func thePromptOfARangeSaysHowLongItHasAndWhatIsKept(isBegunBefore: Bool) throws 
         + "all points are more than \(namesOfProofsBound) files and folders, or their paths more than \(pathsOfProofsBound) "
         + "bytes. ",
     ] { #expect(prompt.contains(told), "\(prompt)") }
+  }
+}
+
+/// On macOS nothing is mounted, so a prompt that named a folder of Linux's sandbox would send the reviewer to one that is not
+/// there: each is named where it is, in every form of a range.
+@Test(arguments: [
+  RangeCopyForm.history, .lastTree(why: "the range holds a merge"),
+])
+func thePromptOfARangeNamesTheFoldersWhereItsSystemHasThem(form: RangeCopyForm) throws {
+  try inRepository(["a": "1"]) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    func prompt(_ layout: ReviewSandboxLayout, _ system: GateSystem) throws -> String {
+      try rangePrompt(
+        own: "Review.", repository: "app", in: folder, layout: layout, on: system,
+        range: ReviewRange(
+          branch: "refs/remotes/origin/work", tip: tip, excluded: [a], commits: [tip], due: Date(),
+          failedOnTip: [:],
+          behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
+        stands: .onBranches(["work"]), form: form, notReviewed: [], closed: nil,
+        bound: rangeReviewBound, isBegunBefore: true)
+    }
+    for (layout, system) in [(onLinux, GateSystem.linux), (onMacOS, .macOS)] {
+      let text = try prompt(layout, system)
+      var named = [
+        "Your working folder, \(layout.repository), is ", " \(layout.range)/raised.txt holds ",
+        " \(layout.range)/\(taskOfTheRange) is the task ", " \(layout.found)/<n>.md, ",
+        " in the folder \(layout.found)/<n>/ as regular files",
+      ]
+      if form != .history { named.append(" \(layout.range) holds whole-from-<A>.diff, ") }
+      for words in named { #expect(text.contains(words), "\(words) is not in \(text)") }
+    }
+    let text = try prompt(onMacOS, .macOS)
+    #expect(!text.contains("/review/"), "\(text)")
+  }
+}
+
+/// What a reviewer may run is its system's: a whole gate needs docker on Linux alone, and a reviewer on macOS that was told so
+/// would leave it out.
+@Test func thePromptSaysWhatRunsInTheSandboxOfItsSystem() throws {
+  try inRepository(["a": "1"]) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let linux = try howToReviewInACopy(
+      of: tip, in: folder, layout: onLinux, on: .linux, closed: nil, bound: rangeReviewBound)
+    #expect(
+      linux.contains(
+        "; `one-gate test --all` does not run here, as it needs docker. You are in a sandbox with the internet and without "
+          + "docker, keys and the services of this machine: a test that fails for want of those is no fault of what you "
+          + "review.\n"), "\(linux)")
+    let macOS = try howToReviewInACopy(
+      of: tip, in: folder, layout: onMacOS, on: .macOS, closed: nil, bound: rangeReviewBound)
+    #expect(
+      macOS.contains(
+        "; `one-gate test --all` runs the whole gate, which may take longer still. You are in a sandbox of macOS with the "
+          + "internet, Swift, Xcode and the simulators, and without Docker, keys and the other files of this machine: a "
+          + "test that fails for want of those is no fault of what you review.\n"), "\(macOS)")
+    #expect(!macOS.contains("needs docker"), "\(macOS)")
+    #expect(!macOS.contains("/review/"), "\(macOS)")
   }
 }
 

@@ -12,15 +12,20 @@
   private let whereItRuns: Comment =
     "sandbox-exec starts nothing here, as inside another sandbox: run make test outside of one"
 
-  /// What a reviewer's script says and fails by, and the folders of the machine it is held from.
-  private func script(_ home: String, _ body: String) -> String {
+  /// What a reviewer's script says and fails by, the folders of the machine it is held from, and how many points it says at its
+  /// end that it `raises`.
+  private func script(_ home: String, _ body: String, raises count: Int) -> String {
     """
     #!/bin/sh
     no() { echo "$1"; exit 1; }
     machine='\(home)'
     review=$(cd "$HOME/.." && pwd -P)
+    # fails where the prompt names no such path
+    named() { case $prompt in *"$1"*) ;; *) no "the prompt does not name $1: $prompt" ;; esac; }
+    prompt=$1
+    case $prompt in */review/*) no "the prompt names a folder of Linux's sandbox: $prompt" ;; esac
     \(body)
-    echo 'Points raised: 0'
+    echo 'Points raised: \(count)'
 
     """
   }
@@ -37,12 +42,55 @@
     func reviewRange() throws -> (end: End, log: String) {
       try oneGate("review", "range", in: checkout, environment: environment)
     }
+
+    /// `files` pushed to origin's main: their commit.
+    func pushed(_ files: [String: String], _ message: String) throws -> String {
+      try write(files, in: checkout)
+      try commit(message, in: checkout)
+      try git(["push", "--quiet", "origin", "main"], in: checkout)
+      return try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
+    }
+
+    /// The lines that are noted on `commit` at origin, of the reviewer.
+    func noted(on commit: String) throws -> String {
+      try attemptInOneLog([
+        "git", "--git-dir", origin, "notes", "--ref", "refs/notes/commit-review/fake", "show",
+        commit,
+      ]).log
+    }
+
+    /// The file at `path` of the findings' main, nil where there is none.
+    func findingsFile(_ path: String) throws -> String? {
+      let findings = "\((home as NSString).deletingLastPathComponent)/findings.git"
+      let (end, text) = try attemptInOneLog(["git", "--git-dir", findings, "show", "main:\(path)"])
+      return end == .exited(0) ? text : nil
+    }
+
+    /// All that the reviewer answered, as it is kept.
+    func answers() throws -> String {
+      try attemptInOneLog([
+        "sh", "-c", #"cat "$1"/.cache/one-gate/reviews/kite/*.txt"#, "sh", home,
+      ]).log
+    }
+
+    /// What the session of the repository was told, by the words of the program that tells it; empty where nobody was.
+    func told() throws -> String {
+      try attemptInOneLog(["sh", "-c", #"[ ! -e "$1/told" ] || cat "$1/told""#, "sh", home]).log
+    }
+
+    /// The folders of reviews that are left, of which there is none once each has ended.
+    func foldersLeft() throws -> [String] {
+      try FileManager.default.contentsOfDirectory(
+        atPath: "\(home)/.cache/one-gate/reviews/.running")
+    }
   }
 
   /// `work` with a commit that waits for a review by `script`, in a home whose machine's file gives the reviewer `fake` the
-  /// variable A_KEY from the command's KEY_OF_KITE and shows its folder `tools`, once `prepare` is done there.
+  /// variable A_KEY from the command's KEY_OF_KITE and shows its folder `tools`, once `prepare` is done there. The script says at
+  /// its end that it `raises` so many points.
   private func withACommitThatWaits<Given>(
-    for body: String, beside prepare: (_ home: String) throws -> Void = { _ in },
+    for body: String, raises count: Int = 0,
+    beside prepare: (_ home: String) throws -> Void = { _ in },
     _ work: (Waiting) throws -> Given
   ) throws -> Given {
     try inRepository(["README.md": "kite\n"]) { checkout in
@@ -58,18 +106,20 @@
       let home = "\(folder)/home"
       try write(
         [
-          "reviewer.sh": script(home, body), "prompt.md": "Review it.\n", "tools/kite": "a tool\n",
+          "reviewer.sh": script(home, body, raises: count), "prompt.md": "Review it.\n",
+          "tools/kite": "a tool\n",
           "secret": "a secret of the home\n",
+          "tell.sh": "#!/bin/sh\nprintf '%s\\n' \"$@\" > '\(home)/told'\n",
           ".config/one-gate/review.json": """
           {"findings": "\(findings)",
            "reviewers": [{"name": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
             "words": ["{prompt}"], "copied": [], "marks": [], "environment": {"A_KEY": "KEY_OF_KITE"},
             "plan-prompt": "\(home)/prompt.md", "range-prompt": "\(home)/prompt.md",
-            "quota-spent": "QUOTA SPENT", "tell": ["true", "{repository}", "{message}"], "at-once": 1}],
+            "quota-spent": "QUOTA SPENT", "tell": ["\(home)/tell.sh", "{repository}", "{message}"], "at-once": 1}],
            "shown": ["\(home)/tools"], "memory": "24G"}
           """,
         ], in: home)
-      try makeExecutable("\(home)/reviewer.sh")
+      for program in ["reviewer.sh", "tell.sh"] { try makeExecutable("\(home)/\(program)") }
       try prepare(home)
       let environment = ProgramEnvironment.ofThisProcess(adding: [
         // by the second Foundation finds the home
@@ -95,15 +145,9 @@
   ) throws -> String? {
     try withACommitThatWaits(for: body, beside: prepare) { waiting in
       let (end, log) = try waiting.reviewRange()
-      let answers = try attemptInOneLog([
-        "sh", "-c", #"cat "$1"/.cache/one-gate/reviews/kite/*.txt"#, "sh", waiting.home,
-      ])
-      let note = try attemptInOneLog([
-        "git", "--git-dir", waiting.origin, "notes", "--ref", "refs/notes/commit-review/fake",
-        "show", waiting.tip,
-      ])
-      let passed = end == .exited(0) && note.log.hasSuffix("\(waiting.tip) 0")
-      return passed ? nil : "\(log)\n\(note.log)\n\(answers.log)"
+      let note = try waiting.noted(on: waiting.tip)
+      let passed = end == .exited(0) && note.hasSuffix("\(waiting.tip) 0")
+      return passed ? nil : "\(log)\n\(note)\n\(try waiting.answers())"
     }
   }
 
@@ -113,7 +157,7 @@
   func aReviewInASeatbeltReadsItsCopyAndWritesItsFolders() throws {
     let wrong = try review(
       by: """
-        case $(pwd -P) in "$review"/*) ;; *) no "it runs in $(pwd -P)" ;; esac
+        [ "$(pwd -P)" = "$review/repository/kite" ] || no "it runs in $(pwd -P)"
         [ "$(cat kite.txt)" = "a kite" ] || no "its copy holds $(ls)"
         [ "$(git log --format=%s | head -1)" = "Add a kite" ] || no "its history is $(git log 2>&1)"
         echo built > built || no "its copy is not written"
@@ -226,5 +270,164 @@
         case $said in *"Swift version"*) ;; *) no "swift says $said" ;; esac
         """)
     #expect(wrong == nil)
+  }
+
+  /// A plan is reviewed in the tree of its commit, which is read alone, without the paths that may hold secrets or an agent's own
+  /// rules; its points are noted on origin and told to the session, and the answer alone is kept.
+  @Test(.enabled(whereItRuns) { try startsASeatbelt() })
+  func aPlanIsReviewedInASeatbeltNotedAndTold() throws {
+    try withACommitThatWaits(
+      for: """
+        [ "$(pwd -P)" = "$review/tree" ] || no "it runs in $(pwd -P)"
+        named plans/a.md
+        [ -f plans/a.md ] || no "the plan is not there"
+        for left in secrets .claude; do
+          [ ! -e "$left" ] || no "$left is given"
+        done
+        ! touch plans/b.md 2>/dev/null || no "the tree is written"
+        ! echo more 2>/dev/null >> plans/a.md || no "the plan is written"
+        ! cat "$machine/secret" 2>/dev/null || no "a file of the home is read"
+        printf '### 1. The kite has no string\\n\\nIt flies away.\\n\\n'
+        """, raises: 1
+    ) { waiting in
+      _ = try waiting.pushed(
+        ["secrets/key": "a secret\n", ".claude/settings.json": "{}\n"], "What no review is given")
+      let plan = try waiting.pushed(["plans/a.md": "# A plan\n\nBuild the kite.\n"], "A plan")
+      let (end, log) = try oneGate(
+        "review", "plan", "HEAD", in: waiting.checkout, environment: waiting.environment)
+      let answers = try waiting.answers()
+      try #require(end == .exited(0), "\(log)\n\(answers)")
+      #expect(try waiting.noted(on: plan) == "fake a-model plan \(plan)^..\(plan) 1", "\(log)")
+      let told = try waiting.told()
+      #expect(told.hasPrefix("kite\nA review of the plan plans/a.md of kite"), "\(told)")
+      #expect(told.contains("### 1. The kite has no string"), "\(told)")
+      let kept = try FileManager.default.subpathsOfDirectory(
+        atPath: "\(waiting.home)/.cache/one-gate/reviews")
+      #expect(kept.sorted() == [".running", "kite", "kite/\(plan)-plan-fake.txt"], "\(log)")
+    }
+  }
+
+  /// The points of a range are findings that name the system they were made on, with their regular proofs and without a link, and
+  /// the file that one names by its path in the review's copy is known for the repository's by the list of findings.
+  @Test(.enabled(whereItRuns) { try startsASeatbelt() })
+  func aRangeIsReviewedInASeatbeltItsPointsWrittenAsFindings() throws {
+    try withACommitThatWaits(
+      for: """
+        [ "$(pwd -P)" = "$review/repository/kite" ] || no "it runs in $(pwd -P)"
+        named "$review/repository/kite"
+        named "$review/found"
+        mkdir "$review/found/1" || no "the folder of its points is not written"
+        printf '# The kite has no string\\n\\nWhere: %s\\n' "$(pwd -P)/kite.txt" > "$review/found/1.md"
+        echo 'grep -q string kite.txt' > "$review/found/1/proof.sh"
+        ln -s /etc/passwd "$review/found/1/passwd"
+        """, raises: 1
+    ) { waiting in
+      let start = try answer(["git", "-C", waiting.checkout, "rev-parse", "HEAD^"])
+      let (end, log) = try waiting.reviewRange()
+      let answers = try waiting.answers()
+      try #require(end == .exited(0), "\(log)\n\(answers)")
+      let tip = waiting.tip
+      #expect(try waiting.noted(on: tip) == "fake a-model range \(start)..\(tip) 1", "\(log)")
+      let id = "kite/range-\(tip.prefix(12))-fake-1"
+      let finding = try #require(try waiting.findingsFile("\(id).md"), "\(log)")
+      #expect(finding.contains("\nsystem: macos\n"), "\(finding)")
+      #expect(finding.contains("\n# The kite has no string\n"), "\(finding)")
+      #expect(
+        finding.contains("found/1/passwd, which is no regular file, or a repository of its own"),
+        "\(finding)")
+      #expect(try waiting.findingsFile("\(id)/proof.sh") == "grep -q string kite.txt")
+      #expect(try waiting.findingsFile("\(id)/passwd") == nil)
+      #expect(try waiting.foldersLeft() == [], "\(log)")
+
+      _ = try waiting.pushed(
+        [
+          "one-gate.json": """
+          {
+            "systems": ["macOS"],
+            "not-reviewed": [
+              {
+                "path": "kite.txt",
+                "why": "the kite stands still"
+              }
+            ],
+            "parts": [
+              {
+                "part": "app",
+                "steps": [
+                  {
+                    "step": "unit",
+                    "run": ["true"],
+                    "always-runs": true,
+                    "fix": "mend it"
+                  }
+                ]
+              }
+            ]
+          }
+
+          """
+        ], "The kite is not reviewed")
+      let list = try oneGate(
+        "review", "findings", "--not-reviewed", in: waiting.checkout,
+        environment: waiting.environment)
+      #expect(list.end == .exited(0), "\(list.log)")
+      #expect(list.log.contains("- \(id) ("), "\(list.log)")
+    }
+  }
+
+  /// A range that is named is reviewed in the same folders as one that the command finds.
+  @Test(.enabled(whereItRuns) { try startsASeatbelt() })
+  func aRangeThatIsNamedIsReviewedInASeatbelt() throws {
+    try withACommitThatWaits(
+      for: """
+        [ "$(pwd -P)" = "$review/repository/kite" ] || no "it runs in $(pwd -P)"
+        named "$review/repository/kite"
+        named "$review/found"
+        """
+    ) { waiting in
+      let start = try answer(["git", "-C", waiting.checkout, "rev-parse", "HEAD^"])
+      let range = "\(start)..\(waiting.tip)"
+      let (end, log) = try oneGate(
+        "review", "one", "--reviewer", "fake", "range", range, in: waiting.checkout,
+        environment: waiting.environment)
+      let answers = try waiting.answers()
+      #expect(end == .exited(0), "\(log)\n\(answers)")
+      #expect(try waiting.noted(on: waiting.tip) == "fake a-model range \(range) 0", "\(log)")
+      #expect(try waiting.foldersLeft() == [], "\(log)")
+    }
+  }
+
+  /// A part of the repository's files is listed beside the copy. A file that the reviewer says it did not read, by its path in the
+  /// copy, is the repository's, so it is left to a later turn, and the point raised all the same is a finding of this system.
+  @Test(.enabled(whereItRuns) { try startsASeatbelt() })
+  func aPartIsReadInASeatbeltAndAFileLeftUnreadIsKnownByItsPathThere() throws {
+    try withACommitThatWaits(
+      for: """
+        [ "$(pwd -P)" = "$review/repository/kite" ] || no "it runs in $(pwd -P)"
+        named "$review/repository/kite"
+        named "$review/part/files.txt"
+        [ "$(cat "$review/part/files.txt")" = "$(printf 'README.md\\nkite.txt')" ] || no "its part is $(ls "$review/part")"
+        ! echo x 2>/dev/null >> "$review/part/files.txt" || no "the list of its part is written"
+        printf '# The kite has no string\\n\\nWhere: kite.txt\\n' > "$review/found/1.md"
+        echo "Not read: $review/repository/kite/kite.txt"
+        """, raises: 1
+    ) { waiting in
+      try requirePassed(
+        try oneGate(
+          "review", "baseline", "--reviewer", "fake", in: waiting.checkout,
+          environment: waiting.environment))
+      let (end, log) = try oneGate(
+        "review", "one", "--reviewer", "fake", "part", "./", waiting.tip, "1-of-1",
+        in: waiting.checkout, environment: waiting.environment)
+      let answers = try waiting.answers()
+      #expect(end != .exited(0), "a file is left unread: \(log)")
+      #expect(
+        log.contains("it did not read 1 of the 2 files"), "\(log)\n\(answers)")
+      let id = "kite/read-\(waiting.tip.prefix(12))-fake-1"
+      let finding = try #require(try waiting.findingsFile("\(id).md"), "\(log)")
+      #expect(finding.contains("\nkind: path\n"), "\(finding)")
+      #expect(finding.contains("\nsystem: macos\n"), "\(finding)")
+      #expect(try waiting.foldersLeft() == [], "\(log)")
+    }
   }
 #endif

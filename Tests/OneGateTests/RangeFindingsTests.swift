@@ -499,6 +499,28 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   #expect(!closed.isOpen)
 }
 
+/// Each finding of a range names the system its reviewer ran on, by which who handles it knows what was built.
+@Test func aFindingOfARangeNamesItsSystem() throws {
+  for (system, name) in [(GateSystem.linux, "linux"), (.macOS, "macos")] {
+    var review = reviewed
+    review.system = system
+    let given = FoundAnswer(
+      points: [FoundPoint(number: 1, title: "A fault", text: "Where: a.swift", proofs: [])],
+      leftOut: [])
+    let atTheBound = try findingsOfARange(
+      review, end: .atTheBound(at: "2026-12-22T07:00:00+0800", minutes: 90), why: "", given: given,
+      isOnTheDefaultBranch: true, standing: [])
+    let finished = try findingsOfARange(
+      review, end: .points(1), why: "", given: given, isOnTheDefaultBranch: true, standing: [])
+    let failed = try failedRangeFinding(review, why: "the reviewer ended", failures: 1)
+    #expect(atTheBound.count == 2)
+    #expect(finished.count == 1)
+    for finding in atTheBound + finished + [failed] {
+      #expect(finding["system"] == name, "\(finding.file)")
+    }
+  }
+}
+
 /// A point's file that is a link is no point, so no file of the machine it names is read, and one that is no text is
 /// refused.
 @Test func aPointThatIsALinkOrNoTextIsRefused() throws {

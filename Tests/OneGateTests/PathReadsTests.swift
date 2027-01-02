@@ -123,6 +123,89 @@ func whatATurnDidNotReadIsWhatItsLastLinesName(answer: String, unread: [String]?
     try filesNotRead(answer, of: ["port/x", "port/y", "port/z z"], repository: "kite") == unread)
 }
 
+/// A review of `kite` on macOS, as the machine's file system names it and as a link in its path does.
+private let runs = ["/private/var/a", "/var/a"].map {
+  "\($0)/\(reviewsFolderInHome)/\(runningReviews)/1-2"
+}
+
+/// A reviewer on macOS names a file by the path that its `pwd` or its HOME gives, of which one may hold a link; a path of
+/// another place names no file of the part, so what it read is not known.
+@Test func aFileLeftUnreadIsKnownByItsPathInAReviewOnMacOS() throws {
+  func unread(_ name: String, at copy: String? = nil) throws -> [String]? {
+    try filesNotRead(
+      "Not read: \(name)\nPoints raised: 0", of: ["port/x", "port/y", "port/z z"],
+      repository: "kite", repositoryPath: copy)
+  }
+  for run in runs {
+    #expect(try unread("\(run)/repository/kite/port/y") == ["port/y"])
+    #expect(try unread("`\(run)/repository/kite/port/z z`") == ["port/z z"])
+    #expect(try unread("\(run)/repository/kite/port/") == ["port/x", "port/y", "port/z z"])
+    for other in ["repository/other/port/y", "found/kite/port/y", "deep/repository/kite/port/y"] {
+      #expect(try unread("\(run)/\(other)") == nil, "\(other)")
+    }
+  }
+  #expect(try unread("/a/copy/port/y", at: "/a/copy") == ["port/y"])
+  #expect(try unread("/a/copy/port/y") == nil)
+  #expect(try unread("/tmp/repository/kite/port/y", at: "\(runs[0])/repository/kite") == nil)
+}
+
+/// The prompt of a part names its list, its patches, its points raised and its copy where the system of the review has them.
+@Test(arguments: [GateSystem.linux, .macOS])
+func thePromptOfAPartNamesTheFoldersWhereItsSystemHasThem(system: GateSystem) throws {
+  try inRepository(["port/a": "0\n"]) { folder in
+    let path = PathThatComesAndGoes(folder: folder)
+    let start = try path.made([:], notReviewing: ["port/"])
+    let changed = try path.made(["port/a": "1\n"], notReviewing: ["port/"])
+    let tip = try path.made([:], notReviewing: [])
+    try noted("fake m not-reviewed \(start)..\(changed) 1 port/", on: changed, in: folder)
+    let part = OpenPart(
+      part: RangePart(index: 1, of: 1), files: ["port/a"], firstDue: Date(), failedAt: [:],
+      cutShort: 0)
+    let read = PathBeingRead(
+      path: "port/", commit: tip, parts: [["port/a"]], finished: 0, open: [part], ended: 0)
+    let passedOver = try CommitsPassedOver(of: part.files, in: read, in: folder)
+    #expect(passedOver.commits == [changed])
+    let layout = ReviewSandboxLayout(of: "kite", in: "/a/run", on: system)
+    let prompt = try partPrompt(
+      own: "Review.", try aPart(part, of: read, in: folder, raised: ["A point"]), passedOver,
+      layout: layout, on: system, bound: rangeReviewBound)
+    for words in [
+      " which \(layout.part)/files.txt lists, ", " \(layout.part)/commits holds ",
+      " \(layout.part)/raised.txt holds ", " Your working folder, \(layout.repository), is ",
+      " \(layout.found)/<n>.md, ",
+    ] { #expect(prompt.contains(words), "\(words) is not in \(prompt)") }
+    #expect(prompt.contains("/review/") == (system == .linux), "\(prompt)")
+    #expect(prompt.contains("as it needs docker") == (system == .linux), "\(prompt)")
+  }
+}
+
+/// A part while `fake` has its turn of it.
+private func aPart(
+  _ part: OpenPart, of read: PathBeingRead, in clone: String, raised: [String] = []
+) throws -> PartUnderReview {
+  PartUnderReview(
+    read: read, part: part, clone: clone, repository: "kite", reviewer: reviewer,
+    agent: try #require(reviewer.agent), closed: nil,
+    raised: raised, answer: "/a/answer.txt")
+}
+
+/// A point of a part says which system it was read on, as what the reviewer could run follows from that.
+@Test func aPointOfAPartNamesItsSystem() throws {
+  let part = OpenPart(
+    part: RangePart(index: 1, of: 1), files: ["port/a"], firstDue: Date(), failedAt: [:],
+    cutShort: 0
+  )
+  let read = PathBeingRead(
+    path: "port/", commit: commit, parts: [["port/a"]], finished: 0, open: [part], ended: 0)
+  for (system, name) in [(GateSystem.linux, "linux"), (.macOS, "macos")] {
+    let finding = try aPart(part, of: read, in: "/a").finding(
+      "kite/path-1", of: FoundPoint(number: 1, title: "A fault", text: "Where: port/a", proofs: []),
+      line: "a line", raised: "2026-12-22T07:00:00+0800", leftOut: [], on: system)
+    #expect(finding["kind"] == "path")
+    #expect(finding["system"] == name)
+  }
+}
+
 private let day: TimeInterval = 24 * 60 * 60
 
 /// The turns of a part one by one: a day after its own failed one it is due for a reviewer, and at once for another, with what

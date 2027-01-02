@@ -663,11 +663,11 @@ private func reviewed(
     let prompt = planPrompt(
       own: try textOfAll(ofFile: agent.planPrompt),
       repository: plan.repository, commit: plan.commit, plans: plan.plans, closed: closed)
-    let workdir = "/review/\(plan.repository)"
+    let layout = ReviewSandboxLayout(of: plan.repository, in: try folderInSandbox(folder))
     let answer = try runReviewer(
       reviewer.name, as: agent, prompt: prompt, shown: shown, closed: closed,
-      mounts: [Mount(on: tree, at: workdir, readOnly: true)],
-      workdir: workdir, pointsAre: .headings, bound: bound, home: home, folder: folder,
+      mounts: [Mount(on: tree, at: layout.plan, readOnly: true)],
+      workdir: layout.plan, pointsAre: .headings, bound: bound, home: home, folder: folder,
       say: say)
     let file = plan.answer(of: reviewer, home: home)
     try FileManager.default.createDirectory(

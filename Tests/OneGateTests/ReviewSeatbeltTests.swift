@@ -107,6 +107,26 @@ private func place(
   #expect(kept > written)
 }
 
+/// A folder between the review's own and one that it is given is listed as the review's own is, as what asks for its own path
+/// lists each folder above it, and is written no more for that; the other reviews stay hidden. Each stands there once.
+@Test func aSeatbeltListsTheFoldersAboveWhatAReviewIsGiven() throws {
+  let (copy, deep) = ("\(folder)/repository/kite", "\(folder)/a/b/c")
+  let text = try walls(
+    readable: ["\(folder)/seatbelt", deep, "\(folder)/a/b/d"],
+    writable: ["\(folder)/home", copy]
+  ).profileText()
+  let hidden = try place(
+    of: "(deny file-read* file-write* network-outbound (subpath \"\(running)\"))", in: text)
+  let listed = try place(
+    of:
+      "(allow file-read-metadata file-read-data (literal \"\(folder)\") (literal \"\(folder)/a\") "
+      + "(literal \"\(folder)/a/b\") (literal \"\(folder)/repository\"))", in: text)
+  #expect(listed > hidden)
+  let naming = text.split(separator: "\n").filter { $0.contains("\"\(folder)/repository\"") }
+  #expect(naming.count == 1, "\(text)")
+  #expect(!text.contains("\(running)/b"), "\(text)")
+}
+
 /// A look at whether a sandbox starts shows nothing and names no reviewer, and no rule stands there without a path, which would
 /// hold for every one.
 @Test func aSeatbeltWithNothingToShowHasNoRuleWithoutAPath() throws {

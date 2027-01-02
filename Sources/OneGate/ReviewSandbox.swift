@@ -40,6 +40,36 @@ struct ReviewSandboxLayout: Equatable {
   }
 }
 
+/// The review's `folder` on the machine as `ReviewSandboxLayout` takes it: on macOS with no link in its path, as the reviewer's
+/// own `pwd -P` gives it and the walls name it, so that one path stands in the prompt, in the mounts and in what it answers.
+func folderInSandbox(_ folder: String, on system: GateSystem = .current) throws -> String {
+  switch system {
+  case .linux: folder
+  case .macOS: try pathWithNoLink(folder)
+  }
+}
+
+/// `word`, a path as a reviewer wrote it, from the root of `repository` where it lies in the copy that its sandbox had: at
+/// `repositoryPath` where that is known, where Linux mounts it, or in any review's folder on macOS, whose path may be written
+/// with a link in it. Any other word is as it was, a path of the machine and one in the folder of the points among them.
+func withoutSandboxRepositoryPrefix(
+  _ word: Substring, repository: some StringProtocol, at repositoryPath: String? = nil
+) -> Substring {
+  let onLinux = ReviewSandboxLayout(of: String(repository), in: "", on: .linux).repository
+  for copy in [repositoryPath, onLinux].compactMap(\.self) where word.hasPrefix("\(copy)/") {
+    return word.dropFirst(copy.count + 1)
+  }
+  guard word.hasPrefix("/"),
+    let reviews = word.firstRange(of: "/\(reviewsFolderInHome)/\(runningReviews)/")
+  else { return word }
+  // after the name of the review's folder
+  let inTheReview = word[reviews.upperBound...].drop { $0 != "/" }
+  let inItsFolder = ReviewSandboxLayout(of: String(repository), in: "", on: .macOS).repository
+  guard inTheReview.startIndex != reviews.upperBound, inTheReview.hasPrefix("\(inItsFolder)/")
+  else { return word }
+  return inTheReview.dropFirst(inItsFolder.count + 1)
+}
+
 /// The most memory that all reviews of the machine may take together, as the machine's file gives it.
 struct MemoryOfReviews: Equatable, Sendable {
   /// As systemd writes it, `24G`.

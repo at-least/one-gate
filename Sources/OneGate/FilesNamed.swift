@@ -94,14 +94,14 @@ struct FilesOfATree {
   /// The words of a text that may be paths of the repository. One with neither a / nor a . is taken only where it stands
   /// alone between backticks, as a file's name may be a word of any sentence.
   private func words(of text: String, by finding: Finding) -> [Substring] {
-    let inTheSandbox = "/review/repository/\(finding.id.prefix { $0 != "/" })/"
+    let repository = finding.id.prefix { $0 != "/" }
     let quoted = text.matches(of: /`([^`\s]+)`/).map(\.output.1)
     let plain = text.split(whereSeparator: Self.endsAWord).filter {
       $0.contains("/") || $0.contains(".")
     }
     return (quoted + plain).compactMap { word -> Substring? in
-      var word = word
-      if word.hasPrefix(inTheSandbox) { word = word.dropFirst(inTheSandbox.count) }
+      // of either system, as a finding is read on any machine
+      var word = withoutSandboxRepositoryPrefix(word, repository: repository)
       while word.hasPrefix("./") || word.hasPrefix("../") {
         word = word.dropFirst(word.hasPrefix("./") ? 2 : 3)
       }
