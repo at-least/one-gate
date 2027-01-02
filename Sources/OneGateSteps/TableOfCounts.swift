@@ -48,11 +48,10 @@ package let countsOfSteps = CountsOfSteps(
         sha256: "bc5ae188")
     case .xcodebuildTest:
       StepCount(
-        7,
-        "a folder of the run's record tells the numbers of the processes of the bundle alone whose name stands before a "
-          + "hyphen and the run's UUID, where one of a bundle that has no result counted for another whose name begins its own, "
-          + "and a run passed with the numbers of that one missing",
-        sha256: "a146f925")
+        8,
+        "the run of a scheme's tests is given -test-timeouts-enabled YES, so a test that runs past xcodebuild's allowance "
+          + "for one test fails, where it passed as long as the run was within its bound",
+        sha256: "abb2077a")
     case .gradleTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .detekt:
@@ -74,13 +73,22 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "16814a3bff04fd8c4ca6f2e9f7087e8bdd71127b233a92f0ee9a826c48db0c7e"
+package let hashOfWhatRunsAStep = "afb985947ff0700cb25f1a69ef832fb73cc74a7c9117767436ee771df20d9b12"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "16814a3b: "
+  "afb98594: "
+  + "an \"xcodebuild-test\" tells TimeOfAStep how many tests it ran, the skipped among them, after its last refusal, where it "
+  + "told it before the reports of crashes were read, so that a step refused for a crash of what it built after every test passed "
+  + "keeps no count with its times, as a step whose tests failed keeps none: every step that passed runs and is judged as before, "
+  + "and no step that passed before could fail now nor runs otherwise; and since the hash before that, "
+  + "a33849b8: "
+  + "the run of an \"xcodebuild-test\"'s tests is given -test-timeouts-enabled YES, as a \"run\"'s xcodebuild is asked to "
+  + "give, so a test past xcodebuild's allowance fails where it passed, which raises the count of \"xcodebuild-test\" alone, "
+  + "as no other kind's words are changed: the build and the listing are started as before; and since the hash before that, "
+  + "16814a3b: "
   + "attemptTellingItsEnd takes endingWhatItLeft, by which what a program left in its group is ended before its end is told. It is "
   + "false where it is not given, and then the program is started and waited for as before; the function is called for the "
   + "reviewer of a review alone, by one-gate review, and by no step, so no step that passed before could fail now nor runs "

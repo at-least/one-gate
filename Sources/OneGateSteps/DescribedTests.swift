@@ -19,6 +19,15 @@ package struct DescribedXcodebuildTest: Equatable, Sendable {
     ] + action
   }
 
+  /// The words that run the tests built before, each bounded in its time, as a "run"'s words are asked to be
+  /// (testWithNoTimeouts). The build and the listing run no test.
+  func wordsOfTheRun(resultBundle: String, choice: [String], destination: String) -> [String] {
+    words(
+      [
+        "test-without-building", "-test-timeouts-enabled", "YES", "-resultBundlePath", resultBundle,
+      ] + choice, destination: destination)
+  }
+
   var chosen: [String] {
     onlyTesting.map { "-only-testing:\($0)" } + skipTesting.map { "-skip-testing:\($0)" }
   }

@@ -18,6 +18,19 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
   return tests
 }
 
+/// Without the flag a test that waits for ever is run for as long as the step is.
+@Test func theRunOfASchemesTestsBoundsEachTestInItsTime() {
+  let words = probe.wordsOfTheRun(
+    resultBundle: "r.xcresult", choice: ["-only-testing:T/a()"], destination: "platform=macOS")
+  #expect(
+    words == [
+      "xcodebuild", "-project", "app/App.xcodeproj", "-scheme", "App", "-destination",
+      "platform=macOS", "-derivedDataPath", "app/.build/xcode", "test-without-building",
+      "-test-timeouts-enabled", "YES", "-resultBundlePath", "r.xcresult", "-only-testing:T/a()",
+    ])
+  #expect(testWithNoTimeouts(words) == nil)
+}
+
 /// xcodebuild names a test the same in its list and in its result, by which a run is held against the list: a function
 /// of a file, one in a suite within a suite, one whose name holds a slash, and one with arguments, which ran three times.
 @Test func xcodebuildsListAndItsResultNameATestTheSame() throws {

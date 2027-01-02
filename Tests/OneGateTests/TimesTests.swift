@@ -288,9 +288,9 @@ private func runCounting(
   #expect(lines[3].hasSuffix("passed after 62 s, Linux, Swift 1, 124 tests"), "\(lines)")
 }
 
-/// The newest run's step says how many tests it ran and how many the newest one before it that passed ran, where each counted
-/// them; where it counted none, or the ones before kept no count, nothing is said of tests. The count before is that of the
-/// newest run before, not a middle, as a count that changes is what is looked for.
+/// The newest run's step says how many tests it ran and how many that step ran the last time it passed before, where each
+/// counted them; where it counted none, or the ones before kept no count, nothing is said of tests. The count before is that
+/// of one step before, the newest that passed, not a middle, as a count that changes is what is looked for.
 @Test func aStepSaysHowManyTestsItRanAndHowManyTheOneBeforeItRan() {
   let unit = "server/unit"
   let said = timesSaid(
@@ -331,6 +331,34 @@ private func runCounting(
     ], on: "a kind"
   ).filter { $0.hasPrefix("    ") }
   #expect(countedNone == ["    10 s, 10 s before: server/unit, which failed"], "\(countedNone)")
+}
+
+/// A run of 10 s that began at `began`, whose end as a whole and whose steps' ends are each given as they are: a run that failed
+/// may hold a step that passed, and one that passed a step that failed.
+private func runOf(_ began: Double, passed: Bool, _ steps: RunTimes.Step...) -> RunTimes {
+  RunTimes(
+    began: Date(timeIntervalSince1970: began), commit: nil, on: "Linux, Swift 1",
+    machine: "own, 4 cores", passed: passed, seconds: 10, steps: steps, slowestTests: [])
+}
+
+/// The one before is the last time that step passed, in whichever run: the count is taken from the steps that passed before by
+/// their own end, as each one's time is compared with those, and not by the end of their runs. So a step that passed in a run
+/// that failed is one before, and one that failed in a run that passed is passed over for the count.
+@Test func aStepsCountBeforeIsThatOfTheLastTimeTheStepPassedWhateverItsRunCameTo() {
+  func step(_ name: String, passed: Bool = true, ran: Int? = nil) -> RunTimes.Step {
+    RunTimes.Step(
+      name: name, seconds: 10, passed: passed,
+      tests: ran.map { RunTimes.Tests(ran: $0, skipped: 0) })
+  }
+  let said = timesSaid(
+    of: [
+      runOf(1, passed: true, step("server/unit", ran: 100), step("server/ui", ran: 20)),
+      // the run failed as its server/ui did; its server/unit passed, and is the last of its name that did
+      runOf(2, passed: false, step("server/unit", ran: 150), step("server/ui", passed: false)),
+      runOf(3, passed: true, step("server/unit", ran: 124), step("server/ui", ran: 20)),
+    ], on: "a kind")
+  #expect(said.contains("    10 s, 10 s before: server/unit (124 tests; 150 before)"), "\(said)")
+  #expect(said.contains("    10 s, 10 s before: server/ui (20 tests; 20 before)"), "\(said)")
 }
 
 /// What a step's runner counted is kept with the step's time, as its suites are; a step that counted none keeps none, and one

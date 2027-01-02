@@ -123,9 +123,9 @@ below).
   (`GitHub's, 4 cores`): each run, the newest one's steps beside the middle of what they took before, and its slowest
   tests, as many as `slowestKept` in Sources/OneGateSteps/RunTimer.swift, by the lines Swift Testing and XCTest end a test with.
   A run says how many tests its steps ran, the skipped among them, and a step of the newest one how many it ran beside how
-  many the last run before it that passed did, where a runner of tests (`"swift-test"`, `"gradle-test"`, `"node-test"`,
-  `"xcodebuild-test"`) counted them once they ended; a step that failed before that, and the times a OneGate kept before
-  the counts, say none.
+  many that step ran the last time it passed before, in whichever run, where a runner of tests (`"swift-test"`,
+  `"gradle-test"`, `"node-test"`, `"xcodebuild-test"`) counted them once they ended; a step that failed before that, and
+  the times a OneGate kept before the counts, say none.
   A step's time is that of its work: what it waited for its turn at what the machine has one of (a simulator, the
   screen, a lock of OneGate's) stands beside it, here as in the step's own line. The times that a OneGate kept before it
   told the two apart may hold such a wait: they are left out of the middle, which the lines then say, and where the newest
@@ -682,8 +682,12 @@ is `true` is left out where it is not so.
     alone.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
     none before any test runs; then it runs them and holds the result bundle to the list. A line says how long the
-    build, the list and the tests each took, and the wait for a turn. To list them xcodebuild starts the app they run
-    in. `"under"` is put before the run alone, not before the build nor the listing: an app that stops where it is told
+    build, the list and the tests each took, and the wait for a turn. The run is given `-test-timeouts-enabled YES`, so a
+    test that runs past xcodebuild's allowance for one test fails, of XCTest or of Swift Testing: 10 minutes by default,
+    whatever the step's `"stops-after"` (`executionTimeAllowance` in Xcode's XCTestCase.h; `man xcodebuild` states no
+    default). A test that needs longer asks for it, by XCTest's `executionTimeAllowance`, which is rounded up to a whole
+    minute, or Swift Testing's `.timeLimit`. It bounds no hang outside a test's body. To list them xcodebuild starts the
+    app they run in. `"under"` is put before the run alone, not before the build nor the listing: an app that stops where it is told
     no address ends the gate before any test ran, so it is to start without one; and a build setting (`NAME=value`) that
     `"under"` adds to the run's words is refused, as nothing is built by it. An address found at the run goes to the
     tests as the variable `TEST_RUNNER_<NAME>` of the environment `"under"` starts xcodebuild in, which a test reads as
