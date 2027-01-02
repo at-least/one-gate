@@ -874,12 +874,15 @@ private struct Inside {
           && (name == "passwd" || !groups.contains { "\($0)" == fields[2] })
       }.map(String.init)
       // the image's own group of that number, with the user among its members, or one named for the device
-      let joined = groups.map { number in
-        let theirs = own.split(separator: "\n").map {
+      let joined = groups.map { number -> String in
+        // each with its type, as Xcode's compiler gives up on the search for them in one expression
+        let wanted = Substring("\(number)")
+        let rows: [[Substring]] = own.split(separator: "\n").map {
           $0.split(separator: ":", omittingEmptySubsequences: false)
         }
-        .first { $0.count == 4 && $0[2] == "\(number)" }
-        guard let theirs else { return "one-gate-device-\(number):*:\(number):gate" }
+        guard let theirs = rows.first(where: { $0.count == 4 && $0[2] == wanted }) else {
+          return "one-gate-device-\(number):*:\(number):gate"
+        }
         return "\(theirs[0]):\(theirs[1]):\(number):"
           + (theirs[3].isEmpty ? "gate" : "\(theirs[3]),gate")
       }
