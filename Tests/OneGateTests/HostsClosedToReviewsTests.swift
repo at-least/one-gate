@@ -118,13 +118,14 @@ func aReviewerThatNeedsAClosedHostReviewsNothing(needs: [String], closed: String
     guard let closed else {
       #expect(held == [:])
       let its = try closedHosts(
-        of: clone, to: its, machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order"
+        of: clone, to: its, machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order",
+        on: .linux
       ) { _ in }
       #expect(its?.hosts == ["a.example", "b.example"])
       return
     }
     let refused = #expect(throws: Refused.self) {
-      _ = try closedHosts(of: clone, to: its, lookupOrder: "\(folder)/order") { _ in }
+      _ = try closedHosts(of: clone, to: its, lookupOrder: "\(folder)/order", on: .linux) { _ in }
     }
     let text = refused?.description ?? ""
     #expect(
@@ -290,7 +291,8 @@ func aRepositoryWithNoListClosesNoHost(files: [String: String]) throws {
     try write(["order": "hosts: dns files\n"], in: folder)
     let said = Said()
     #expect(
-      try closedHosts(of: clone, to: reviewer(), lookupOrder: "\(folder)/order", say: said.say)
+      try closedHosts(
+        of: clone, to: reviewer(), lookupOrder: "\(folder)/order", on: .linux, say: said.say)
         == nil)
     let tip = try gitAnswer(["rev-parse", "refs/remotes/origin/main"], in: clone)
     #expect(said.lines.count == 1, "\(said.text)")
@@ -313,6 +315,7 @@ func aRepositoryWithNoListClosesNoHost(files: [String: String]) throws {
     let closed = try #require(
       try closedHosts(
         of: clone, to: reviewer(), machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order",
+        on: .linux,
         say: said.say))
     #expect(closed.hosts == ["a.example", "b.example"])
     #expect(
@@ -339,7 +342,7 @@ func aMachineWhoseResolverDoesNotAskTheFilesFirstBeginsNoSuchReview(order: Strin
     try FileManager.default.removeItem(atPath: file)
     if let order { try write(["order": order], in: folder) }
     let refused = #expect(throws: Refused.self) {
-      _ = try closedHosts(of: clone, to: reviewer(), lookupOrder: file) { _ in }
+      _ = try closedHosts(of: clone, to: reviewer(), lookupOrder: file, on: .linux) { _ in }
     }
     let text = refused?.description ?? ""
     #expect(
@@ -360,7 +363,8 @@ func aFileOfTheMachineThatIsNotReadBeginsNoSuchReview(name: String) throws {
     try FileManager.default.createDirectory(atPath: file, withIntermediateDirectories: false)
     let refused = #expect(throws: Refused.self) {
       _ = try closedHosts(
-        of: clone, to: reviewer(), machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order"
+        of: clone, to: reviewer(), machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order",
+        on: .linux
       ) { _ in }
     }
     let text = refused?.description ?? ""
@@ -381,7 +385,9 @@ private func loseTheList(of commit: String, in clone: String) throws {
   try withAClone(of: ["one-gate.json": description(closing: "[\"a.example\"]")]) { clone, folder in
     try loseTheList(of: "origin/main", in: clone)
     let refused = #expect(throws: Refused.self) {
-      _ = try closedHosts(of: clone, to: reviewer(), lookupOrder: "\(folder)/order") { _ in }
+      _ = try closedHosts(of: clone, to: reviewer(), lookupOrder: "\(folder)/order", on: .linux) {
+        _ in
+      }
     }
     let text = refused?.description ?? ""
     #expect(
@@ -418,7 +424,7 @@ private func withARange(
     func closed() throws -> ClosedHosts? {
       try closedHosts(
         of: clone, to: reviewer(), beginsAfter: [begins], machinesHosts: "\(folder)/hosts",
-        lookupOrder: "\(folder)/order", say: said.say)
+        lookupOrder: "\(folder)/order", on: .linux, say: said.say)
     }
     #expect(try closed()?.hosts == ["a.example"])
     #expect(
@@ -452,7 +458,7 @@ func aNeededHostThatWasClosedWhereTheRangeBeginsIsOpen(
     let said = Said()
     let its = try closedHosts(
       of: clone, to: reviewer(needing: needs), beginsAfter: [begins],
-      machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order", say: said.say)
+      machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order", on: .linux, say: said.say)
     #expect(its?.hosts == closed)
     let line =
       "closed them where the range begins, at \(begins.prefix(12)), are the hosts \(opened ?? ""), as fake cannot work without them"
@@ -471,7 +477,7 @@ func aNeededHostThatWasClosedWhereTheRangeBeginsIsOpen(
     let closed = try #require(
       try closedHosts(
         of: clone, to: reviewer(), beginsAfter: [begins], machinesHosts: "\(folder)/hosts",
-        lookupOrder: "\(folder)/order"
+        lookupOrder: "\(folder)/order", on: .linux
       ) { _ in })
     #expect(closed.hosts.count == 2 * hostsClosedToReviewsAtMost)
     #expect(closed.told.contains("b1.example, "))
@@ -560,5 +566,36 @@ private func machineFile(showing paths: [String]) throws -> ReviewMachineFile {
     let list = paths.map { "\"\($0)\"" }.joined(separator: ", ")
     try write([".config/one-gate/review.json": "{\"shown\": [\(list)]}\n"], in: home)
     return try ReviewMachineFile(home: home)
+  }
+}
+
+/// On macOS a repository that closes a host has no review begun, which is told of its sandbox and of no file that macOS has not;
+/// one that closes none is reviewed there.
+@Test(arguments: [GateSystem.linux, .macOS])
+func aHostIsClosedByLinuxsSandboxAloneAndRefusedOnMacOS(system: GateSystem) throws {
+  func closed(by text: String) throws -> ClosedHosts? {
+    var held: ClosedHosts?
+    try withAClone(of: ["one-gate.json": text]) { clone, folder in
+      held = try closedHosts(
+        of: clone, to: reviewer(), machinesHosts: "\(folder)/hosts",
+        lookupOrder: "\(folder)/no-order", on: system
+      ) { _ in }
+    }
+    return held
+  }
+  #expect(try closed(by: "{\n  \"systems\": [\"linux\"]\n}\n") == nil)
+  let refused = #expect(throws: Refused.self) {
+    _ = try closed(by: description(closing: "[\"a.example\", \"b.example\"]"))
+  }
+  let text = refused?.description ?? ""
+  switch system {
+  case .linux: #expect(text.contains("/no-order is not"), "\(text)")
+  case .macOS:
+    #expect(
+      text.hasPrefix(
+        "\"hosts-closed-to-reviews\" of one-gate.json closes a.example, b.example to the reviews of this repository, and "
+          + "macOS's sandbox-exec cannot give one review an /etc/hosts of its own"), "\(text)")
+    #expect(text.hasSuffix("have it reviewed on Linux"), "\(text)")
+    #expect(!text.contains("-order"), "\(text)")
   }
 }

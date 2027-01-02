@@ -5,8 +5,10 @@ import Testing
 @testable import OneGate
 @testable import OneGateSteps
 
-private func sandbox(on path: String = "/a/copy", variables: [String] = ["A_KEY"]) -> ReviewSandbox
-{
+private func sandbox(
+  on path: String = "/a/copy", variables: [String] = ["A_KEY"],
+  ofTheManager: [String] = ["LANG", "USER", "A_KEY", "ANOTHER_KEY"]
+) -> ReviewSandbox {
   ReviewSandbox(
     unit: "one-gate-review-1-a", home: "/home/kite",
     mounts: [
@@ -14,7 +16,7 @@ private func sandbox(on path: String = "/a/copy", variables: [String] = ["A_KEY"
       Mount(on: "/a/tool", at: "/a/tool", readOnly: true),
     ],
     workdir: "/review/copy", path: "/usr/bin", variables: variables,
-    ofTheManager: ["LANG", "USER", "A_KEY", "ANOTHER_KEY"], bound: 60)
+    ofTheManager: ofTheManager, bound: 60)
 }
 
 /// The words of a sandbox can be read by every user of the machine, so a variable stands there by its name alone; what
@@ -58,6 +60,17 @@ func theMemoryOfTheReviewsIsReadAsSystemdWritesIt(written: String, bytes: Int64?
     "\(words)")
 }
 
+/// What macOS's sandbox alone sets is no variable of Linux's: one that the service manager holds is taken away as any other,
+/// though no reviewer may be given it on either system.
+@Test func aSandboxIsGivenNoVariableThatMacOSsAloneSets() throws {
+  let words = try sandbox(ofTheManager: ["TMPDIR", "CFFIXED_USER_HOME", "HOME", "PATH"])
+    .words(["fake"])
+  #expect(
+    words.contains(
+      "UnsetEnvironment=CFFIXED_USER_HOME DBUS_SESSION_BUS_ADDRESS TMPDIR XDG_RUNTIME_DIR"),
+    "\(words)")
+}
+
 /// systemd parts the paths of a mount at a blank and a colon, and would mount another path in silence.
 @Test(arguments: ["/a b", "/a:b", "a", "/a\\b", "/a%h"])
 func aPathASandboxCannotNameIsRefused(path: String) {
@@ -65,15 +78,26 @@ func aPathASandboxCannotNameIsRefused(path: String) {
   #expect(refused?.description.hasPrefix("\(path) cannot be given to a review's sandbox") == true)
 }
 
-/// A tool the machine's file shows and the machine has not is refused by its path, and a system that has no such sandbox
-/// is told what one needs.
+/// A tool the machine's file shows and the machine has not is refused by its path on each system, before a sandbox is started.
 @Test func aMachineThatCannotStartASandboxIsRefused() {
   let refused = #expect(throws: Refused.self) {
     _ = try programsNotInASandbox([], shown: ["/no/such/tool"])
   }
-  #if os(Linux)
-    #expect(refused?.description.hasPrefix("/no/such/tool is not on this machine") == true)
-  #else
-    #expect(refused?.description.contains("systemd 257 or later") == true)
-  #endif
+  #expect(refused?.description.hasPrefix("/no/such/tool is not on this machine") == true)
+}
+
+/// Linux mounts a review's folders in /review, and macOS leaves them where they are.
+@Test func aReviewsFoldersAreFoundWhereItsSystemHasThem() {
+  let linux = ReviewSandboxLayout(of: "kite", in: "/a/review", on: .linux)
+  #expect(linux.repository == "/review/repository/kite")
+  #expect(linux.found == "/review/found")
+  #expect(linux.range == "/review/range")
+  #expect(linux.part == "/review/part")
+  #expect(linux.plan == "/review/kite")
+  let macOS = ReviewSandboxLayout(of: "kite", in: "/a/review", on: .macOS)
+  #expect(macOS.repository == "/a/review/repository/kite")
+  #expect(macOS.found == "/a/review/found")
+  #expect(macOS.range == "/a/review/range")
+  #expect(macOS.part == "/a/review/part")
+  #expect(macOS.plan == "/a/review/tree")
 }

@@ -61,6 +61,10 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
           BindPaths=*:*)
             place=${word#BindPaths=}
             for name in output errors; do echo 'Points raised: 9' >"${place%:*}/$name"; done ;;
+          */seatbelt/profile.sb)
+            for place in home tmp; do
+              for name in output errors; do echo 'Points raised: 9' >"${word%/seatbelt/*}/$place/$name"; done
+            done ;;
         esac
       done 2>/dev/null
 
@@ -95,6 +99,31 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
       "\(text.suffix(2000))")
   }
 }
+
+#if os(macOS)
+  /// macOS has no unit that holds what a reviewer started, so what is left of its group is ended with it, whether it ended by
+  /// itself or a signal came: it would write on in a folder that is read and then deleted.
+  @Test(arguments: [
+    ("echo 'Points raised: 3'", "ended: points(3)\n"),
+    ("kill -TERM $PPID; sleep 900", "gate: ended by SIGTERM"),
+  ])
+  func whatAReviewerLeavesIsEndedWithIt(reviewer: String, said: String) throws {
+    try besideTheStandIns { checkout, home, environment in
+      try write(["reviewer": "sleep 900 &\necho $! >'\(home)/left'\n\(reviewer)\n"], in: home)
+      let (_, text) = try attemptInOneLog(
+        [try besideTheTests("interrupted-gate"), "review"], in: checkout,
+        environment: .ofThisProcess(adding: environment),
+        stoppingAfter: .seconds(secondsUntilATestGivesUp))
+      #expect(text.contains(said), "\(text.suffix(2000))")
+      let written = try String(contentsOfFile: "\(home)/left", encoding: .utf8)
+      let left = try #require(Int32(written.trimmingCharacters(in: .newlines)))
+      let isGone = kill(left, 0) == -1
+      #expect(isGone, "the process \(left) still runs")
+      // not left to the machine by a failed test
+      if !isGone { kill(left, SIGKILL) }
+    }
+  }
+#endif
 
 #if os(Linux)
   /// Nor is it read any further than the piece that passes the bound: of two streams past it, the one of 512 MB more costs less

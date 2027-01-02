@@ -73,16 +73,21 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "595c820fa5dac960f08d0b43a406e471b3665d8d1fa6f8c55c45f7815f5343ec"
+package let hashOfWhatRunsAStep = "a33849b8daff9a6a575f8fdceef2f14ae127b0cdeee894065a9dea7d050aadeb"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "595c820f: "
+  "a33849b8: "
   + "the run of an \"xcodebuild-test\"'s tests is given -test-timeouts-enabled YES, as a \"run\"'s xcodebuild is asked to "
   + "give, so a test past xcodebuild's allowance fails where it passed, which raises the count of \"xcodebuild-test\" alone, "
   + "as no other kind's words are changed: the build and the listing are started as before; and since the hash before that, "
+  + "16814a3b: "
+  + "attemptTellingItsEnd takes endingWhatItLeft, by which what a program left in its group is ended before its end is told. It is "
+  + "false where it is not given, and then the program is started and waited for as before; the function is called for the "
+  + "reviewer of a review alone, by one-gate review, and by no step, so no step that passed before could fail now nor runs "
+  + "otherwise; and since the hash before that, "
   + "e2ada76d: "
   + "a swift-test held to the silence of its tests is given no temporary folder of its call's own: it has the run's, by "
   + "TMPDIR and, on macOS, the variable of the system's folders, unless its entry names a TMPDIR, and each product's stream "
