@@ -41,13 +41,11 @@ package let countsOfSteps = CountsOfSteps(
         sha256: "f58e7c41")
     case .swiftTest:
       StepCount(
-        7,
-        "a swift-test held to the silence of its tests is given the temporary folder `tmp` of its call's own again, by "
-          + "TMPDIR, and each product's stream is read there, where it had the run's temporary folder as every program of a "
-          + "step has it, which did not hold on macOS: there the stream of each product was not found and a test that hung was "
-          + "not ended by the silence; and such a record too long to be held is passed over wherever its end comes and "
-          + "counted once",
-        sha256: "abadf86d")
+        8,
+        "a swift-test held to the silence of its tests has the run's temporary folder as every program of a step has it, "
+          + "with the variable of the system's folders on macOS, where it had a folder of its call's own by TMPDIR: its "
+          + "tests are answered with the run's folders, and what they leave in TMPDIR is said of",
+        sha256: "bc5ae188")
     case .xcodebuildTest:
       StepCount(
         7,
@@ -76,13 +74,19 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "ed144064f36e3a5a0a4eb5f748a81919e08502b3c6b54b58094b81a9f2e2c7a6"
+package let hashOfWhatRunsAStep = "e2ada76d95e015a4361151d28db0041792e2226f77770e424b87582d278e5aba"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "ed144064: "
+  "e2ada76d: "
+  + "a swift-test held to the silence of its tests is given no temporary folder of its call's own: it has the run's, by "
+  + "TMPDIR and, on macOS, the variable of the system's folders, unless its entry names a TMPDIR, and each product's stream "
+  + "is read in the folder TMPDIR names, where a folder of SwiftPM's that stood there before is passed over; the step is "
+  + "run otherwise, which raises the count of \"swift-test\" alone, as no other kind's step reads a stream or was given a "
+  + "folder of its own; and since the hash before that, "
+  + "ed144064: "
   + "a \"swift-test\" that attemptInOneLog ends by the silence of its tests or by a record of their stream that was not read "
   + "tells the warnings its tests recorded, or that there was none, as any other end of the step does: what the program "
   + "printed is given to tellingWarningsOf before the refusal, as nothing of it comes back to the entry then, and the "

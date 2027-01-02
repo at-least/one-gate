@@ -641,8 +641,8 @@ is `true` is left out where it is not so.
     SwiftPM runs the test products one after the other, each in a process of its own, their streams are joined into the
     file given only once the last ended: the step reads the stream of each product where SwiftPM keeps it meanwhile, in the
     temporary folder `swift test` has by `TMPDIR` as every program of a step does (`EventStreamsOfARunFollowed`, in that
-    file); a folder of SwiftPM's that stood there before is another swift test's, and is not read. What is kept of the tests under way is one entry for each, gone as it
-    ends. A record that begins as one does and is not whole, torn as a process ended within it and another's follows on
+    file); a folder of SwiftPM's that stood there before is another swift test's, and is not read. What is kept of the
+    tests under way is one entry for each, gone as it ends. A record that begins as one does and is not whole, torn as a process ended within it and another's follows on
     the same line or cut within it, and one too long to be held, ends the step, as from then whether a test ended is not
     known, whatever kind the torn one seems to hold; one of a case's start too long to be held, as a case's argument of
     over a megabyte makes, is read as far as its kind, as nothing else is taken of a case. This version takes a `"swift-test"` without the key, as the version before it, installed on the machines, refuses the key on a

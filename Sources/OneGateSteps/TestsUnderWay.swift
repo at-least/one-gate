@@ -193,7 +193,8 @@ let nameOfEachProductsStream = "event-stream-"
 /// The streams of the run of a `swift test`, read as they grow: the file it was given, which a run of one test product
 /// writes as it goes, and where there are several, the one of each product under the temporary folder `temporary` the swift
 /// test was given, the run's or the one its entry names: SwiftPM makes its folder there. A folder of SwiftPM's that stood
-/// there before is another swift test's, which was ended before it removed its own, and is not this run's. Once a product's is seen the file given is left alone, as what it holds from then is their join, which
+/// there before is another swift test's, which was ended before it removed its own, and is not this run's.
+/// Once a product's is seen the file given is left alone, as what it holds from then is their join, which
 /// `EventStreamOfARun` reads after the run. A product's stream that is gone by the time it is opened is passed over at that
 /// look: swift test ended between the listing and the opening, and SwiftPM joined the streams into the file given and deleted
 /// the folder, so what it held is read from the join after the run.
