@@ -176,35 +176,45 @@ func reviewABranch(
           .passed(
             "one-gate review: the branch \(asked.branch) of \(repository) is reviewed as the range \(range.words), "
               + "\(count) commit\(count == 1 ? "" : "s")"))
+        let its = try systemsToReview(at: range.tip, in: clone)
+        if let system = asked.system,
+          let why = its.whyNotAsked(
+            for: system, of: "the branch does not have as of \(range.tip.prefix(12))")
+        {
+          throw Refused(why)
+        }
         hasAsked = true
-        let (systems, areBoth) = try systemsOfTheBranch(
-          range, asked: asked.system, in: clone, say: say)
+        let areBoth = its.systems.count > 1
+        let systems = try asked.system.map { [$0] } ?? its.changed(by: range, in: clone, say: say)
         func review(on system: GateSystem) throws -> EndOfABranchsReview {
           var review = ReviewOfABranch(
             branch: asked.branch, range: range, system: system, task: task, clone: clone,
             repository: repository,
             shown: machine.shown, findings: findings, home: home, times: times, ofTheFile: given)
           if let end = try review.endOnOrigin(afterAFetch: false, say: say) { return end }
-          var those = try ReviewersAsked(asked.reviewer, of: machine)
-          if !given.allSatisfy(\.writers.mayHaveAll) {
-            those = try those.only(
-              thoseThatMayReview: "the branch \(asked.branch)",
-              attributed(commitsInOrder(of: range, in: clone), in: clone),
-              instead: {
-                "one-gate review branch \(typedInAShell([asked.branch])) \(byAReviewer) \($0) < <the task>"
-              }, say: say)
-          }
-          let named = those.inOrder.map(\.name).joined(separator: ", ")
-          those = those.only { $0.canReview(on: system) }
+          let named = try ReviewersAsked(asked.reviewer, of: machine)
+          var those = named.only { $0.canReview(on: system) }
           guard !those.inOrder.isEmpty else {
+            let why =
+              given.contains { $0.canReview(on: system) }
+              ? named.whyNoneOfThemReviews(on: system)
+              : whyNoneReviews(on: system, by: machine.path)
             say(
               .failed(
-                "one-gate review: nobody reviews the branch \(asked.branch) on \(system.rawValue), asked was \(named), as "
-                  + whyNoneReviews(on: system, by: machine.path)
+                "one-gate review: nobody reviews the branch \(asked.branch) on \(system.rawValue), as \(why)"
                   + (areBoth
                     ? "; \(onSystem) \(system.other.reviewName) has it reviewed for \(system.other.rawValue) alone"
                     : "")))
             return .noReviewerStarted
+          }
+          if !given.allSatisfy(\.writers.mayHaveAll) {
+            those = try those.only(
+              thoseThatMayReview: "the branch \(asked.branch)",
+              attributed(commitsInOrder(of: range, in: clone), in: clone), on: system,
+              instead: {
+                "one-gate review branch \(typedInAShell([asked.branch])) \(byAReviewer) \($0)"
+                  + (areBoth ? " \(onSystem) \(system.reviewName)" : "") + " < <the task>"
+              }, say: say)
           }
           let reviewers = those.inOrder
           try refuseWhatIsMissing(for: reviewers, shown: machine.shown, home: home)
@@ -214,6 +224,8 @@ func reviewABranch(
         }
         var first: EndOfABranchsReview?
         for system in systems {
+          // what the one before came to is that one's, and is on origin as its line says
+          stage = .beforeTheReviewer
           let end = try review(on: system)
           if systems.count > 1 {
             say(
@@ -233,35 +245,25 @@ func reviewABranch(
   }
 }
 
-/// The systems for which the range of a branch is reviewed: the one `asked` for, which is refused where the gate does not
-/// run on it, or else each whose files it changes, and Linux where it changes none that is reviewed, as a review there notes
-/// that. `areBoth` is whether the gate runs on both.
-private func systemsOfTheBranch(
-  _ named: NamedRange, asked: GateSystem?, in clone: String, say: (Line) -> Void
-) throws -> (systems: [GateSystem], areBoth: Bool) {
-  let its = try systemsToReview(at: named.tip, in: clone)
-  let areBoth = its.systems.count > 1
-  if let asked {
-    guard its.systems.contains(asked) else {
-      throw Refused(
-        "\(onSystem) \(asked.reviewName) asks for what the gate of the branch does not have as of \(named.tip.prefix(12)): it "
-          + "runs on \(its.systems.map(\.rawValue).joined(separator: " and ")) alone"
-          + (its.whyNotDivided.map { ", as far as is known: \($0)" } ?? ""))
+extension SystemsToReview {
+  /// Those for which the range of a branch is reviewed where none is asked for: each whose files it changes, and Linux where
+  /// it changes none that is reviewed, as a review there notes that; of a gate that runs on one system that one.
+  fileprivate func changed(by named: NamedRange, in clone: String, say: (Line) -> Void) throws
+    -> [GateSystem]
+  {
+    guard systems.count > 1 else { return systems }
+    let range = try theWhole(of: named, in: clone)
+    let division = try rangeDivision(
+      range, notReviewed: RangeNotReviewed(range, of: clone).counting, in: clone)
+    let changed = systems.filter(division.hasFiles)
+    for system in systems where !changed.contains(system) {
+      say(
+        .passed(
+          "one-gate review: the branch changes no file that is \(system.rawValue)'s to review"
+            + (changed.isEmpty ? "" : ", so it has no review there")))
     }
-    return ([asked], areBoth)
+    return changed.isEmpty ? [.linux] : changed
   }
-  guard areBoth else { return (its.systems, areBoth) }
-  let range = try theWhole(of: named, in: clone)
-  let division = try rangeDivision(
-    range, notReviewed: RangeNotReviewed(range, of: clone).counting, in: clone)
-  let changed = its.systems.filter(division.hasFiles)
-  for system in its.systems where !changed.contains(system) {
-    say(
-      .passed(
-        "one-gate review: the branch changes no file that is \(system.rawValue)'s to review"
-          + (changed.isEmpty ? "" : ", so it has no review there")))
-  }
-  return (changed.isEmpty ? [.linux] : changed, areBoth)
 }
 
 extension EndOfABranchsReview {

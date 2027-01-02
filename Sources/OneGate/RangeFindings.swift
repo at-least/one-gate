@@ -530,7 +530,7 @@ let minutesOfTheBound = "bound-minutes"
 /// whose commits the clone does not hold any more, or the branch of `range` does not reach, had none of them.
 func titlesKept(
   ofReviewsOfCommitsIn range: ReviewRange, among written: [Finding], in clone: String,
-  for system: GateSystem = .linux
+  for system: GateSystem
 ) throws -> [String] {
   var had: [String: Bool] = [:]
   return try written.filter { finding in
@@ -651,7 +651,7 @@ func saidOfARangeNotDivided(why: String) -> String {
 /// The id of the finding of a range's failed review on `system`: `<repository>/failed-range-<B12>-<reviewer>`, and `-macos`
 /// after that where it was macOS, as the same range may fail on both.
 func failedRangeFindingId(
-  repository: String, tip: String, reviewer: String, system: GateSystem = .linux
+  repository: String, tip: String, reviewer: String, system: GateSystem
 ) -> String {
   "\(repository)/\(nameOfAFailedRange(tip: tip, reviewer: reviewer, system: system))"
 }

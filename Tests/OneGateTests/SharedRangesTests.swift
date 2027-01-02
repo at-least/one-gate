@@ -313,17 +313,18 @@ private func setTheBranch(to commit: String, in clone: String) throws {
     }
     try eachEndsAt(commits[4], "once with fake")
     let named = NamedRange(excluded: [commits[0]], tip: commits[8])
-    #expect(try WhereRangesBegin(in: clone).whatFollowsTheBound(of: named) == .smallerRanges)
+    #expect(
+      try WhereRangesBegin(in: clone, for: .linux).whatFollowsTheBound(of: named) == .smallerRanges)
     try noted(atTheBound(commits[0], commits[8], at: days.second), on: commits[8], in: clone)
     try eachEndsAt(commits[4], "twice with fake")
     try noted(
       atTheBound(commits[0], commits[8], by: "other", at: days.second), on: commits[8], in: clone)
     try eachEndsAt(commits[4], "with other too")
-    #expect(try WhereRangesBegin(in: clone).passedOver == [])
+    #expect(try WhereRangesBegin(in: clone, for: .linux).passedOver == [])
     try noted(
       atTheBound(commits[0], commits[4], by: "other", at: days.second), on: commits[4], in: clone)
     try eachEndsAt(commits[2], "the half with other")
-    #expect(try WhereRangesBegin(in: clone).passedOver == [])
+    #expect(try WhereRangesBegin(in: clone, for: .linux).passedOver == [])
   }
 }
 
@@ -349,13 +350,14 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
     try setTheBranch(to: tip, in: clone)
     try noted("fake m start \(begin)", on: begin, in: clone)
     let named = NamedRange(excluded: [begin], tip: tip)
-    #expect(try WhereRangesBegin(in: clone).whatFollowsTheBound(of: named) == .theSameRange)
+    #expect(
+      try WhereRangesBegin(in: clone, for: .linux).whatFollowsTheBound(of: named) == .theSameRange)
     try noted(atTheBound(begin, tip, at: days.first), on: tip, in: clone)
     #expect(try theRange(foundIn: clone).named == named)
-    guard case .toBeMade = try rangeNamed(named, in: clone, by: "fake") else {
+    guard case .toBeMade = try rangeNamed(named, in: clone, by: "fake", for: .linux) else {
       throw Refused("the range that cannot be cut is not to be made once more")
     }
-    #expect(try WhereRangesBegin(in: clone).whatFollowsTheBound(of: named) == .nobody)
+    #expect(try WhereRangesBegin(in: clone, for: .linux).whatFollowsTheBound(of: named) == .nobody)
     try noted(atTheBound(begin, tip, by: "other", at: days.second), on: tip, in: clone)
     let (found, said) = try rangeToReview(in: clone, by: "third", commitsAtMost: 50)
     #expect(found == .passedOver(tip: tip))
@@ -380,7 +382,8 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
     try noted(atTheBound(commits[0], commits[3], at: days.first), on: commits[3], in: clone)
     func named(_ last: Int, by reviewer: String) throws -> RangeNamed {
       try rangeNamed(
-        NamedRange(excluded: [commits[0]], tip: commits[last]), in: clone, by: reviewer)
+        NamedRange(excluded: [commits[0]], tip: commits[last]), in: clone, by: reviewer, for: .linux
+      )
     }
     for (last, reviewer) in [(2, "fake"), (3, "fake"), (3, "other")] {
       guard case .noLonger(let why) = try named(last, by: reviewer) else {
@@ -392,7 +395,7 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
       let range = NamedRange(excluded: [commits[0]], tip: commits[last])
       #expect(
         try whyNoLongerWritten(
-          range, in: clone, by: reviewer, since: Set(linesNoted(in: clone))) == nil)
+          range, in: clone, by: reviewer, since: Set(linesNoted(in: clone)), for: .linux) == nil)
     }
     for reviewer in ["fake", "other"] {
       guard case .toBeMade = try named(1, by: reviewer) else {
@@ -409,22 +412,25 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
     try noted("fake m start \(commits[0])", on: commits[0], in: clone)
     let named = NamedRange(excluded: [commits[0]], tip: commits[1])
     let before = Set(try linesNoted(in: clone))
-    guard case .toBeMade = try rangeNamed(named, in: clone, by: "other") else {
+    guard case .toBeMade = try rangeNamed(named, in: clone, by: "other", for: .linux) else {
       throw Refused("the range is not to be made")
     }
-    #expect(try whyNoLongerWritten(named, in: clone, by: "other", since: before) == nil)
+    #expect(
+      try whyNoLongerWritten(named, in: clone, by: "other", since: before, for: .linux) == nil)
     let failed = "fake m range \(named.words) failed at \(days.first): it broke"
     try noted(failed, on: commits[1], in: clone)
     #expect(
-      try whyNoLongerWritten(named, in: clone, by: "other", since: before)
+      try whyNoLongerWritten(named, in: clone, by: "other", since: before, for: .linux)
         == "another machine noted it meanwhile: \(failed)")
     // begun after that failure it is another try
     #expect(
-      try whyNoLongerWritten(named, in: clone, by: "other", since: Set(linesNoted(in: clone)))
+      try whyNoLongerWritten(
+        named, in: clone, by: "other", since: Set(linesNoted(in: clone)), for: .linux)
         == nil
     )
     try noted("fake m range \(named.words) 0", on: commits[1], in: clone)
-    guard case .noLonger(let why) = try rangeNamed(named, in: clone, by: "other") else {
+    guard case .noLonger(let why) = try rangeNamed(named, in: clone, by: "other", for: .linux)
+    else {
       throw Refused("the range is to be made")
     }
     #expect(
@@ -443,18 +449,19 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
     let named = NamedRange(excluded: [commits[0]], tip: commits[2])
     let before = Set(try linesNoted(in: clone))
     try noted("other m range \(commits[0])..\(commits[1]) 0", on: commits[1], in: clone)
-    #expect(try whyNoLongerWritten(named, in: clone, by: "fake", since: before) == nil)
+    #expect(try whyNoLongerWritten(named, in: clone, by: "fake", since: before, for: .linux) == nil)
     // as one that is not begun yet it is another by now
     #expect(
-      try rangeNamed(named, in: clone, by: "fake")
+      try rangeNamed(named, in: clone, by: "fake", for: .linux)
         == .noLonger(why: "the ranges begin after \(commits[1].prefix(12)) now"))
     let behindAGap = NamedRange(excluded: [commits[2]], tip: commits[3])
     #expect(
-      try whyNoLongerWritten(behindAGap, in: clone, by: "fake", since: before)
+      try whyNoLongerWritten(behindAGap, in: clone, by: "fake", since: before, for: .linux)
         == "the ranges begin after \(commits[1].prefix(12)) now")
     try noted("fake m range \(named.words) 0", on: commits[2], in: clone)
     #expect(try theRange(foundIn: clone).excluded == [commits[2]])
-    let why = try #require(try whyNoLongerWritten(named, in: clone, by: "other", since: before))
+    let why = try #require(
+      try whyNoLongerWritten(named, in: clone, by: "other", since: before, for: .linux))
     #expect(
       why.hasPrefix(
         "its last commit, \(commits[2].prefix(12)), is reviewed: fake reviewed it, in the range \(named.words) of its "
@@ -485,7 +492,7 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
     try git(["push", "--quiet", "origin", ref], in: clone)
     func begins() throws -> WhereRangesBegin {
       try fetchReviewNotes(repository: clone, bound: .seconds(60)) { _ in }
-      return try WhereRangesBegin(in: clone)
+      return try WhereRangesBegin(in: clone, for: .linux)
     }
     let before = try begins()
     try #require(Set(before.excluded) == [commits[2], side])
@@ -528,7 +535,7 @@ func theOneThatFinishedARangeIsNamedWithThePointsOfAllItsParts(lines: [String], 
     for line in ["fake m range-part-1-of-2 RANGE 3"] + lines {
       try noted(line.replacing("RANGE", with: range), on: commits[1], in: clone)
     }
-    let said = try #require(try WhereRangesBegin(in: clone).reviewThatRead(commits[1]))
+    let said = try #require(try WhereRangesBegin(in: clone, for: .linux).reviewThatRead(commits[1]))
     #expect(
       said.hasPrefix(
         "other reviewed it, in the range \(range) of its notes, with \(points), noted at "),

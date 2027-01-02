@@ -464,7 +464,7 @@ private enum LookForEnds: Equatable {
 /// name and of their count, and of `notedSystem`, which a range's line names.
 func endsThatStand(
   of repository: String, by reviewer: Reviewer, among all: [Finding], lines: [String],
-  for system: GateSystem = .linux, notedSystem: GateSystem? = nil
+  for system: GateSystem, notedSystem: GateSystem? = nil
 ) -> [EndThatStands] {
   let written = all.filter { $0.systemOfItsReview == system }
   let read = lines.compactMap { RangeLine($0) }

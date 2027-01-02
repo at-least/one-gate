@@ -61,7 +61,7 @@ private let reviewer = Reviewer(
     "fake m plan \(b)^..\(b) 3",
   ]
   #expect(
-    rangesFinished(lines: lines, passedOver: [])
+    rangesFinished(lines: lines, for: .linux, passedOver: [])
       == [
         NamedRange(excluded: [a], tip: b), NamedRange(excluded: [a], tip: c),
         NamedRange(excluded: [b], tip: f),
@@ -117,7 +117,7 @@ let days = (first: "2026-12-22T07:00:00+0800", second: "2026-12-23T08:00:00+0800
 @Test func aRangeThatCameToItsBoundTwiceAndCannotBeCutIsPassedOver() {
   let first = atTheBound(a, b, at: days.first)
   func passedOver(_ lines: [String], canBeCut: Bool = false) -> [RangePassedOver] {
-    rangesPassedOver(lines: lines) { _ in canBeCut }
+    rangesPassedOver(lines: lines, for: .linux) { _ in canBeCut }
   }
   for once in [
     [first], [first, first], [first, atTheBound(c, b, at: days.second)],
@@ -125,14 +125,14 @@ let days = (first: "2026-12-22T07:00:00+0800", second: "2026-12-23T08:00:00+0800
     [first, "fake m range \(a)..\(b) failed at \(days.second): it broke"],
   ] {
     #expect(passedOver(once) == [], "\(once)")
-    #expect(rangesFinished(lines: once, passedOver: []) == [], "\(once)")
+    #expect(rangesFinished(lines: once, for: .linux, passedOver: []) == [], "\(once)")
   }
   for (second, reviewers) in [("fake", ["fake"]), ("other", ["fake", "other"])] {
     let twice = [first, atTheBound(a, b, by: second, at: days.second)]
     let range = NamedRange(excluded: [a], tip: b)
     let given = [RangePassedOver(range: range, reviewers: reviewers)]
     #expect(passedOver(twice) == given)
-    #expect(rangesFinished(lines: twice, passedOver: given) == [range])
+    #expect(rangesFinished(lines: twice, for: .linux, passedOver: given) == [range])
     #expect(passedOver(twice + twice, canBeCut: true) == [])
   }
 }
@@ -177,7 +177,9 @@ let days = (first: "2026-12-22T07:00:00+0800", second: "2026-12-23T08:00:00+0800
   }
   let range = "fake m range \(a)..\(b) 0"
   #expect(
-    rangesFinished(lines: [range] + beside, passedOver: []) == [NamedRange(excluded: [a], tip: b)])
+    rangesFinished(lines: [range] + beside, for: .linux, passedOver: []) == [
+      NamedRange(excluded: [a], tip: b)
+    ])
 }
 
 /// A range is due a day after the older of its first commit's and its tip's committer times, and one whose tip has a

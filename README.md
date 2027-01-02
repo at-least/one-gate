@@ -297,6 +297,9 @@ below).
     that reviews on this machine is named before one whose reviews are given to a command (`NotItsToReview` in
     Sources/OneGate/WritersOfCommits.swift), and where there is none but such a one, `one-gate review one` names it with the
     machine where it reviews, as on this one it would give the review on for ever.
+  - Of a range or a branch both keys are weighed among the entries that can have a review made on its system ("The review of
+    each system", below): an entry that stands by has what of macOS no other entry may review that has reviews made there,
+    and the command that has another make a review names none that cannot have it made on that system.
   - Of the ranges and parts of one repository there is one review at a time on a machine, whoever makes it. A plan has
     one reader at a time, and waits for no range.
 - `one-gate review plan <commit> [--reviewer <name>]`, in a checkout, reviews the plan a pushed commit of documents alone
@@ -2191,10 +2194,18 @@ one-gate review one --reviewer <name> branch <A>..<B> [--system linux|macos] < <
 It runs in a clone of the repository, for which one with no files checked out (`git clone --no-checkout <address>`) is
 enough, on a machine as `one-gate review range` needs it. Each commit is given by its whole hash. It fetches origin and
 the notes, looks whether exactly this review is still to be made, makes it as the others do, and ends. It takes no other in
-its place, and judges no time: whoever names a review has seen that it is due. `--system` says for which system the review of
-a range or a branch is ("The review of each system", below): one for another than this machine's ends with 77 before any
-reviewer is started, and the lines before say which system it needs and which this machine has. So does one without the
-flag, which is Linux's, or macOS's where the gate of the repository runs there alone.
+its place, and judges no time: whoever names a review has seen that it is due.
+
+It makes a review for this machine's own system alone ("The review of each system", below). One that is another's ends
+with 77 before any reviewer is started, and the lines before say which system it needs, why, and which this machine has:
+
+- `--system` says for which system the review of a range or a branch is, and one that names the other than this machine's
+  ends so. One that the gate of the repository does not run on, by the last commit of the range, is refused on every
+  machine: that ends with 1, and nothing is noted.
+- Without the flag a range or a branch is this machine's system's where the gate runs on both, and where it runs on one
+  alone it is that one's, and ends so on a machine of the other.
+- A part is macOS's where the gate runs there alone, by the last commit of the default branch, and Linux's else, and ends
+  so on a machine of the other. A plan is made on either.
 
 - A range is still to be made while the next range of the repository begins after exactly the commits before the `..`, by
   the notes of every reviewer, and origin's default branch holds the last commit, which nobody has reviewed. That the branch moved on past it

@@ -381,9 +381,12 @@ private let range = ReviewRange(
   commits: ["3ed36bb0bf64470f4d70035c627361ee76b38ff2"], due: Date(timeIntervalSince1970: 0),
   failedOnTip: [:],
   behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
+
+/// A review on `system`, whichever this machine runs, as what is written of one names its system.
 private func aReview(
   ofCommits commits: [String],
-  stands: WhereARangeStands = .onTheDefaultBranch(followsTheBound: .theSameRange)
+  stands: WhereARangeStands = .onTheDefaultBranch(followsTheBound: .theSameRange),
+  on system: GateSystem = .linux
 )
   -> RangeReviewed
 {
@@ -397,7 +400,7 @@ private func aReview(
     form: .history, commits: commits, machine: "a-machine",
     answer: "/home/u/.cache/one-gate/reviews/tool/3ed36bb0bf64-range-fake.txt",
     raised: "2026-12-22T07:00:00+0800",
-    stands: stands)
+    stands: stands, system: system)
 }
 private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
 
@@ -696,8 +699,8 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
 
 /// The review of one range on `system`, as `reviewed` is that of Linux's.
 private func reviewed(on system: GateSystem) -> RangeReviewed {
-  var review = reviewed
-  (review.system, review.notedSystem) = (system, system)
+  var review = aReview(ofCommits: reviewed.commits, on: system)
+  review.notedSystem = system
   return review
 }
 
@@ -811,4 +814,31 @@ private let onePoint = FoundAnswer(
   #expect(try !file().contains("was not divided"))
   review.whyNotDivided = why
   #expect(try file().contains(saidOfARangeNotDivided(why: why)))
+}
+
+/// A reviewer is told the points kept of reviews on its own system alone: what the other's raised is no point of its files.
+@Test func theTitlesKeptOfAReviewAtItsBoundAreThoseOfItsSystem() throws {
+  try cloneWithCommits(["two"]) { clone, commits in
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    let range = try theRange(foundIn: clone)
+    func kept(_ number: Int, _ title: String, _ header: String) throws -> Finding {
+      try #require(
+        Finding(
+          id: "tool/bound-range-\(range.tip.prefix(12))-fake-\(number)",
+          file: "---\nstate: open\nkind: range\nreviewer: fake\n\(header)"
+            + "reviewed: \(range.named.words)\n---\n# \(title)\n\nIt does.\n"))
+    }
+    let bound = "bound-minutes: 90\n"
+    let written = [
+      try kept(1, "Of no system's line", bound),
+      try kept(2, "Of Linux", "\(bound)system: linux\n"),
+      try kept(3, "Of macOS", "\(bound)system: macos\n"),
+      try kept(4, "Of a review that was finished", "system: macos\n"),
+    ]
+    func titles(for system: GateSystem) throws -> [String] {
+      try titlesKept(ofReviewsOfCommitsIn: range, among: written, in: clone, for: system)
+    }
+    #expect(try titles(for: .linux) == ["Of no system's line", "Of Linux"])
+    #expect(try titles(for: .macOS) == ["Of macOS"])
+  }
 }

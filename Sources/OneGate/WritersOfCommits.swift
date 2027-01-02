@@ -16,6 +16,8 @@ struct WritersOfAReviewer: Equatable {
 struct EntryItStandsByFor: Equatable {
   let name: String
   let neverReviewed: [String]
+  /// Those that it can have a review made on (`Reviewer.canReview`).
+  let systems: [GateSystem]
 }
 
 /// A commit with the attribution lines of its message (`attributed`).
@@ -145,15 +147,24 @@ extension Reviewer {
   /// Whether it is given only what no other entry of the machine's file may review.
   var standsBy: Bool { writers.standsByFor != nil }
 
-  /// Why it may not have `commits` as one whole, nil where it may.
-  func whyNotIts(_ commits: [AttributedCommit]) -> WhyNotItsToReview? {
+  /// Whether a review on `system` can be given to it, or a plan, which is no system's and has nil for one: a machine of
+  /// either reads it.
+  fileprivate func canReview(onThatOf system: GateSystem?) -> Bool {
+    system.map { canReview(on: $0) } ?? true
+  }
+
+  /// Why it may not have `commits` as one whole for their review on `system`, nil where it may; of a plan, which is no
+  /// system's, `system` is nil. One that stands by does so for the entries alone that can have that review made: what none of
+  /// them can is its.
+  func whyNotIts(_ commits: [AttributedCommit], on system: GateSystem?) -> WhyNotItsToReview? {
     for one in commits {
       if let line = one.line(ofAWriterIn: writers.neverReviewed) {
         return .writtenBy(commit: one.commit, line: line)
       }
     }
     let another = writers.standsByFor?.first { entry in
-      !commits.contains { $0.line(ofAWriterIn: entry.neverReviewed) != nil }
+      (system.map(entry.systems.contains) ?? true)
+        && !commits.contains { $0.line(ofAWriterIn: entry.neverReviewed) != nil }
     }
     return another.map { .standsBy(another: $0.name) }
   }
@@ -170,20 +181,24 @@ func withoutThoseThatStandBy(_ reviewers: [Reviewer]) -> [Reviewer] {
 struct NotItsToReview: Error, CustomStringConvertible {
   let description: String
 
-  /// Of `what` by `reviewer`. `instead` is the command that has it made by another, for the name of that one. Of those that
-  /// may, one that reviews here is named before one whose reviews are given to a command, and where there is none but such a
-  /// one and `whereGivenTo` is given, that says, for its name, where its command is to run, which stands before the command:
-  /// `one-gate review one` gives such a review on for ever where it is started (`reviewOne`), so that is a machine where the
-  /// other reviews.
+  /// Of `what` by `reviewer` on `system`, nil for a plan. `instead` is the command that has it made by another, for the name
+  /// of that one, which is one that can have a review made on that system. Of those that may, one that reviews here is named
+  /// before one whose reviews are given to a command, and where there is none but such a one and `whereGivenTo` is given,
+  /// that says, for its name, where its command is to run, which stands before the command: `one-gate review one` gives such
+  /// a review on for ever where it is started (`reviewOne`), so that is a machine where the other reviews.
   init(
     _ what: String, by reviewer: Reviewer, _ why: WhyNotItsToReview, _ commits: [AttributedCommit],
-    among all: [Reviewer], instead: (_ another: String) -> String,
+    among all: [Reviewer], on system: GateSystem?, instead: (_ another: String) -> String,
     whereGivenTo: ((_ another: String) -> String)? = nil
   ) {
     let refused = "\(reviewer.name) does not review \(what), as \(why.said)"
-    let may = all.filter { $0.whyNotIts(commits) == nil }
+    let able = all.filter { $0.canReview(onThatOf: system) }
+    let may = able.filter { $0.whyNotIts(commits, on: system) == nil }
     guard let another = may.first(where: { $0.agent != nil }) ?? may.first else {
-      description = "\(refused), nor may another entry: \(mendOfWhatNobodyMayReview)"
+      let left = able.count < all.count ? system : nil
+      description =
+        "\(refused), nor may another entry\(left.map { " that has a review made on \($0.rawValue)" } ?? ""): "
+        + mendOfWhatNobodyMayReview(on: left)
       return
     }
     if another.agent == nil, let whereGivenTo {
@@ -195,28 +210,30 @@ struct NotItsToReview: Error, CustomStringConvertible {
     }
   }
 
-  /// Of `what`, which none of `all` may have.
-  init(_ what: String, byNoneOf all: [Reviewer], _ commits: [AttributedCommit]) {
-    description = whyNobodyMayReview(what, among: all, commits)
+  /// Of `what`, which none of `all` may have on `system`, nil for a plan.
+  init(
+    _ what: String, byNoneOf all: [Reviewer], _ commits: [AttributedCommit], on system: GateSystem?
+  ) {
+    description = whyNobodyMayReview(what, among: all, commits, on: system)
   }
 }
 
 extension ReviewersAsked {
-  /// Those of them that may have `commits` as one whole, each other said with why. Refused where none may: the one that
-  /// `--reviewer` names with the command, `instead`, that has another make the review, which it gives for the name of that one.
+  /// Those of them that may have `commits` as one whole on `system`, nil for a plan, each other said with why. Refused where
+  /// none may: the one that `--reviewer` names with the command, `instead`, that has another make the review, which it gives
+  /// for the name of that one.
   func only(
-    thoseThatMayReview what: String, _ commits: [AttributedCommit],
+    thoseThatMayReview what: String, _ commits: [AttributedCommit], on system: GateSystem?,
     instead: (_ another: String) -> String, say: (Line) -> Void
   ) throws -> ReviewersAsked {
-    let theirs = only { $0.whyNotIts(commits) == nil }
+    let theirs = only { $0.whyNotIts(commits, on: system) == nil }
     guard !theirs.inOrder.isEmpty else {
-      guard isOfOneName, let one = inOrder.first, let why = one.whyNotIts(commits) else {
-        throw NotItsToReview(what, byNoneOf: all, commits)
-      }
-      throw NotItsToReview(what, by: one, why, commits, among: all, instead: instead)
+      guard isOfOneName, let one = inOrder.first, let why = one.whyNotIts(commits, on: system)
+      else { throw NotItsToReview(what, byNoneOf: all, commits, on: system) }
+      throw NotItsToReview(what, by: one, why, commits, among: all, on: system, instead: instead)
     }
     for one in inOrder {
-      guard let why = one.whyNotIts(commits) else { continue }
+      guard let why = one.whyNotIts(commits, on: system) else { continue }
       say(
         .passed("one-gate review: \(one.name) is not asked to review \(what), as \(why.said)"))
     }
@@ -224,27 +241,36 @@ extension ReviewersAsked {
   }
 }
 
-/// What to write into the machine's file where no entry may have a review.
-let mendOfWhatNobodyMayReview =
-  "write into \"reviewers\" of the machine's file \(reviewFileInHome) an entry of a reviewer that is none of its writers, with "
-  + "\"\(Reviewer.standsBy)\": true where it is to have such commits alone"
+/// What to write into the machine's file where no entry may have a review. `system` is that of the review where entries are
+/// kept from it by that alone, as the new one is to reach it.
+private func mendOfWhatNobodyMayReview(on system: GateSystem?) -> String {
+  "write into \"reviewers\" of the machine's file \(reviewFileInHome) an entry of a reviewer that is none of its writers"
+    + (system.map { " and has its reviews made on \($0.rawValue)" } ?? "")
+    + ", with \"\(Reviewer.standsBy)\": true where it is to have such commits alone"
+}
 
-/// That no entry of `all` may have `what`, with each one's reason and the mend.
+/// That no entry of `all` may have `what` on `system`, nil for a plan, with each one's reason and the mend.
 func whyNobodyMayReview(
-  _ what: String, among all: [Reviewer], _ commits: [AttributedCommit]
+  _ what: String, among all: [Reviewer], _ commits: [AttributedCommit], on system: GateSystem?
 ) -> String {
+  let left = all.contains { !$0.canReview(onThatOf: system) } ? system : nil
   let whys = all.compactMap { one in
-    one.whyNotIts(commits).map { "\(one.name) does not, as \($0.said)" }
+    if let left, !one.canReview(on: left) {
+      return "\(one.name) has no review made on \(left.rawValue)"
+    }
+    return one.whyNotIts(commits, on: system).map { "\(one.name) does not, as \($0.said)" }
   }
   return
-    "no reviewer may review \(what): \(whys.joined(separator: "; ")): \(mendOfWhatNobodyMayReview)"
+    "no reviewer may review \(what): \(whys.joined(separator: "; ")): \(mendOfWhatNobodyMayReview(on: left))"
 }
 
 /// `reviewers`, all entries of the machine's file `path`, where each that stands by knows those it stands by for. Refused where
 /// each one stands by, as none is left that has the ranges, the plans and the parts that anybody may review.
 func standingByForEachOther(_ reviewers: [Reviewer], in path: String) throws -> [Reviewer] {
   let others = reviewers.filter { $0.writers.standsByFor == nil }.map {
-    EntryItStandsByFor(name: $0.name, neverReviewed: $0.writers.neverReviewed)
+    EntryItStandsByFor(
+      name: $0.name, neverReviewed: $0.writers.neverReviewed,
+      systems: GateSystem.allCases.filter($0.canReview))
   }
   guard !others.isEmpty else {
     throw Refused(

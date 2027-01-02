@@ -12,7 +12,7 @@ enum BranchNamed: Equatable {
 /// The line of `lines` by which a reviewer finished the very range `named` for `system`, whoever it was and on whatever it
 /// stood then.
 func lineOfAFinishedReview(
-  of named: NamedRange, among lines: [String], for system: GateSystem = .linux
+  of named: NamedRange, among lines: [String], for system: GateSystem
 ) -> String? {
   lines.first { line in
     guard let read = RangeLine(line), read.part == nil, read.applies(to: system),
@@ -43,7 +43,7 @@ func commitsInOrder(of range: NamedRange, in clone: String) throws -> [String] {
 /// were fetched into `clone`: it is to be made while a branch of origin ends at its last commit, the default branch does not
 /// hold that, and the one it begins after is the commit from which the branch left the default one. A branch that was
 /// rebased or got another commit since ends elsewhere, so that nothing is said of it by a review of what it was.
-func branchNamed(_ named: NamedRange, in clone: String, for system: GateSystem = .linux) throws
+func branchNamed(_ named: NamedRange, in clone: String, for system: GateSystem) throws
   -> BranchNamed
 {
   if let line = lineOfAFinishedReview(of: named, among: try linesNoted(in: clone), for: system) {

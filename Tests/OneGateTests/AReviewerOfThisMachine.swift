@@ -25,10 +25,11 @@ private func reviewer(named name: String, commitsAtMost: Int = rangeCommitsBound
     name: name, model: "m", atOnce: 1, rangeCommits: commitsAtMost, madeBy: .command(["true"]))
 }
 
+/// The next range of Linux, whose notes the plain `range` and `start` lines are.
 func rangeToReview(in clone: String, by name: String, commitsAtMost: Int) throws -> (
   found: RangeFound, said: [String]
 ) {
-  try rangeToReview(in: clone, by: reviewer(named: name, commitsAtMost: commitsAtMost))
+  try rangeToReview(in: clone, by: reviewer(named: name, commitsAtMost: commitsAtMost), for: .linux)
 }
 
 func partDueLongest(_ reads: [PathBeingRead], _ asked: PartsAsked, for name: String) -> (

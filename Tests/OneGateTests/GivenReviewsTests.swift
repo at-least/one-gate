@@ -107,3 +107,34 @@ private let (one, other) = (String(repeating: "1", count: 40), String(repeating:
   #expect(here.canReview(on: .current))
   #expect(!here.canReview(on: GateSystem.current.other))
 }
+
+/// The two flags of a review by hand are read in either order, each once: anything else beside them is no such words.
+@Test func theReviewerAndTheSystemAreReadInEitherOrder() throws {
+  func read(_ words: String...) throws -> [String?]? {
+    try ReviewerAndSystem(words).map { [$0.reviewer, $0.system?.reviewName] }
+  }
+  #expect(try read() == [nil, nil])
+  #expect(try read("--reviewer", "fake") == ["fake", nil])
+  #expect(try read("--system", "linux") == [nil, "linux"])
+  #expect(try read("--reviewer", "fake", "--system", "macos") == ["fake", "macos"])
+  #expect(try read("--system", "macos", "--reviewer", "fake") == ["fake", "macos"])
+  #expect(try read("--reviewer", "fake", "--reviewer", "other") == nil)
+  #expect(try read("--system", "linux", "--system", "macos") == nil)
+  #expect(try read("--reviewer") == nil)
+  #expect(try read("--system", "linux", "--reviewer") == nil)
+  #expect(try read("fake") == nil)
+  #expect(try read("--reviewer", "fake", "--system", "linux", "more") == nil)
+}
+
+@Test(arguments: [
+  (["--system"], "nothing"), (["--reviewer", "fake", "--system"], "nothing"),
+  (["--system", ""], "an empty word"), (["--system", "macOS"], "macOS"),
+  (["--system", "windows", "--reviewer", "fake"], "windows"),
+])
+func aSystemThatIsNoneIsSaidToBeNone(words: [String], given: String) {
+  let refused = #expect(throws: Refused.self) { try ReviewerAndSystem(words) }
+  #expect(
+    "\(String(describing: refused))".contains(
+      "--system takes linux or macos, and was given \(given)"),
+    "\(String(describing: refused))")
+}

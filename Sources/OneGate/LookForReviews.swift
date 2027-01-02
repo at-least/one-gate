@@ -153,14 +153,14 @@ private func plansThatWait(
   }
   var said: [String] = []
   let waiting = try zip(plans, attributed(plans.map(\.commit), in: clone)).compactMap { plan, its in
-    if !machine.reviewers.contains(where: { $0.whyNotIts([its]) == nil }) {
+    if !machine.reviewers.contains(where: { $0.whyNotIts([its], on: nil) == nil }) {
       said.append(
         "\(clone): "
           + whyNobodyMayReview(
-            "the plan of \(plan.commit.prefix(12))", among: machine.reviewers, [its]))
+            "the plan of \(plan.commit.prefix(12))", among: machine.reviewers, [its], on: nil))
     }
     let by = plan.by.filter { name in
-      reviewers.contains { $0.name == name && $0.whyNotIts([its]) == nil }
+      reviewers.contains { $0.name == name && $0.whyNotIts([its], on: nil) == nil }
     }
     return by.isEmpty ? nil : PlanThatWaits(commit: plan.commit, by: by)
   }
@@ -218,8 +218,8 @@ private func rangesThatWait(
 
 /// The range of a clone that waits for the system of `begin` as each reviewer that can review there would have it, how many
 /// commits do, and what is to be said of it, with when it is due: none where the tip is reviewed, or ends a range that is
-/// given to nobody any more. Where no entry of the file of `machine` may have what waits first, that is said as what holds
-/// the ranges up.
+/// given to nobody any more. Where no entry of the file of `machine` that can review there may have what waits first, that
+/// is said as what holds the ranges up.
 ///
 /// Where none of `reviewers` can review there, that is said and the range waits, but for one that asks nobody anything, which
 /// any of them notes.
@@ -259,10 +259,12 @@ private func rangesThatWait(
       )
     case .notIts(let step, let commits):
       behind = commits
-      if !machine.reviewers.contains(where: { $0.whyNotIts(step.commits) == nil }) {
+      if !machine.reviewers.contains(where: {
+        $0.canReview(on: system) && $0.whyNotIts(step.commits, on: system) == nil
+      }) {
         let first = step.firstNotGiven.prefix(12)
         let nobody = whyNobodyMayReview(
-          "what waits there first", among: machine.reviewers, step.commits)
+          "what waits there first", among: machine.reviewers, step.commits, on: system)
         return (
           [:], behind,
           said + [

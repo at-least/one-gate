@@ -5,39 +5,49 @@ import Testing
 
 // Reviews that the machine's file gives to a command, which is a stand-in here: the home's program `give`.
 
+extension ReviewedRepository {
+  /// The machine's file with the reviews of `name` given to `give`, whose `script` finds the words after its own as they
+  /// are, the repository's name in `$of`, the reviewer's in `$who` and the home in `$home`. What it was given is in the file
+  /// `given`, a line each time.
+  func give(_ name: String = "fake", atOnce: Int = 1, to script: String) throws {
+    try change { machine in
+      var reviewers = try #require(machine["reviewers"] as? [[String: Any]])
+      reviewers.removeAll { $0["name"] as? String == name }
+      reviewers.append([
+        "name": name, "model": "a-model", "at-once": atOnce,
+        "given-to": ["\(home)/give", "{repository}"],
+      ])
+      machine["reviewers"] = reviewers
+      // which nothing but a review made here needs
+      if reviewers.allSatisfy({ $0["program"] == nil }) {
+        machine["shown"] = nil
+        machine["memory"] = nil
+      }
+    }
+    try write(
+      [
+        "give": """
+        #!/bin/sh
+        home=${0%/*}; of=$1; shift; who=$5
+        echo "$of $*" >>"$home/given"
+        \(script)
+
+        """
+      ], in: home)
+    try makeExecutable("\(home)/give")
+  }
+
+  func change(theMachinesFile change: (inout [String: Any]) throws -> Void) throws {
+    let file = URL(fileURLWithPath: "\(home)/\(machineFile)")
+    var machine = try #require(
+      try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+    try change(&machine)
+    try JSONSerialization.data(withJSONObject: machine).write(to: file)
+  }
+}
+
 #if os(Linux)
   extension ReviewedRepository {
-    /// The machine's file with the reviews of `name` given to `give`, whose `script` finds the words after its own as they
-    /// are, the repository's name in `$of`, the reviewer's in `$who` and the home in `$home`. What it was given is in the file
-    /// `given`, a line each time.
-    func give(_ name: String = "fake", atOnce: Int = 1, to script: String) throws {
-      try change { machine in
-        var reviewers = try #require(machine["reviewers"] as? [[String: Any]])
-        reviewers.removeAll { $0["name"] as? String == name }
-        reviewers.append([
-          "name": name, "model": "a-model", "at-once": atOnce,
-          "given-to": ["\(home)/give", "{repository}"],
-        ])
-        machine["reviewers"] = reviewers
-        // which nothing but a review made here needs
-        if reviewers.allSatisfy({ $0["program"] == nil }) {
-          machine["shown"] = nil
-          machine["memory"] = nil
-        }
-      }
-      try write(
-        [
-          "give": """
-          #!/bin/sh
-          home=${0%/*}; of=$1; shift; who=$5
-          echo "$of $*" >>"$home/given"
-          \(script)
-
-          """
-        ], in: home)
-      try makeExecutable("\(home)/give")
-    }
-
     /// The reviews of `fake` given to this program itself, on a machine whose file is this one's as it stands.
     func giveToThisProgram() throws {
       try write(
@@ -50,14 +60,6 @@ import Testing
           shift
           HOME="$home/there" CFFIXED_USER_HOME="$home/there" exec "\(try besideTheTests("one-gate"))" "$@"
           """)
-    }
-
-    func change(theMachinesFile change: (inout [String: Any]) throws -> Void) throws {
-      let file = URL(fileURLWithPath: "\(home)/\(machineFile)")
-      var machine = try #require(
-        try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-      try change(&machine)
-      try JSONSerialization.data(withJSONObject: machine).write(to: file)
     }
 
     /// Has each program by which a sandbox is started or bounded here write its name in the file `asked`.

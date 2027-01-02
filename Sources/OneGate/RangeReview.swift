@@ -153,7 +153,7 @@ private func ends(atTheBoundOf range: NamedRange, in lines: [String]) -> Set<Str
 /// place of such a range, so the ranges go on after it, though nobody has read it whole at any time. The count says nothing
 /// alone, as two reviewers, or two machines at once, may each have come to the bound once with one that holds many commits.
 func rangesPassedOver(
-  lines all: [String], for system: GateSystem = .linux, canBeCut: (NamedRange) throws -> Bool
+  lines all: [String], for system: GateSystem, canBeCut: (NamedRange) throws -> Bool
 ) rethrows -> [RangePassedOver] {
   let lines = lines(all, thatBearOn: system)
   var tried: [(range: NamedRange, reviewers: [String])] = []
@@ -191,7 +191,7 @@ private func linesThatFinishARange(with index: Int, of read: [RangeLine]) -> [In
 /// one whose reviewer's quota was spent, so its commits are in the next range. Whether it counts is told by the commits it
 /// begins after (`CountedCommits`).
 func rangesFinished(
-  lines all: [String], for system: GateSystem = .linux, passedOver: [RangePassedOver]
+  lines all: [String], for system: GateSystem, passedOver: [RangePassedOver]
 ) -> [NamedRange] {
   let read = lines(all, thatBearOn: system).compactMap { RangeLine($0) }
   var finished: [NamedRange] = []
@@ -533,7 +533,7 @@ struct CountedCommits: Equatable {
   /// Of the clone that has `tip` as the last commit of `branch`, for the reviews of `system`.
   init(
     lines all: [String], in clone: String, branch: String, tip: String,
-    for system: GateSystem = .linux
+    for system: GateSystem
   ) throws {
     let lines = OneGate.lines(all, thatBearOn: system)
     var said: [String] = []
@@ -713,7 +713,7 @@ struct WhereRangesBegin {
   let counted: CountedCommits
 
   /// By the notes fetched into `reviewNotesFetched`.
-  init(in clone: String, for system: GateSystem = .linux) throws {
+  init(in clone: String, for system: GateSystem) throws {
     try self.init(
       in: clone, for: system, by: OneGate.lines(try linesNoted(in: clone), thatBearOn: system))
   }
@@ -783,7 +783,7 @@ struct WhereRangesBegin {
     for (index, step) in steps.enumerated() {
       let commits = Array(written[place..<place + step.count])
       place += step.count
-      if let why = reviewer.whyNotIts(commits) {
+      if let why = reviewer.whyNotIts(commits, on: system) {
         return (index, StepNotGiven(commits: commits, why: why))
       }
     }
@@ -1050,7 +1050,7 @@ func notedAt(_ line: String, in clone: String) throws -> String {
 /// commits than a range does since one came to its bound, whoever had that (`WhereRangesBegin.mostCommits`), and can be cut:
 /// the smaller one is due in its place. How many commits it holds is not asked else: it was cut by the machine that names it.
 func rangeNamed(
-  _ named: NamedRange, in clone: String, by reviewer: String, for system: GateSystem = .linux
+  _ named: NamedRange, in clone: String, by reviewer: String, for system: GateSystem
 ) throws -> RangeNamed {
   try WhereRangesBegin(in: clone, for: system).named(named, for: reviewer)
 }
@@ -1062,7 +1062,7 @@ func rangeNamed(
 /// asked, as the review is made.
 func whyNoLongerWritten(
   _ named: NamedRange, in clone: String, by reviewer: String, since before: Set<String>,
-  for system: GateSystem = .linux
+  for system: GateSystem
 ) throws -> String? {
   let begin = try WhereRangesBegin(in: clone, for: system)
   if case .noLonger(let why) = try begin.stillWaiting(
@@ -1081,7 +1081,7 @@ func whyNoLongerWritten(
 /// `reviewNotesFetched` (the caller fetches origin and its notes first), as `reviewer` has it, and what was passed over, each
 /// said as a line. It holds the reviewer's own number of commits at the most (`Reviewer.rangeCommits`), and fewer after a
 /// range with which any reviewer came to its bound (`mostCommits`), or where the reviewer may not have what follows.
-func rangeToReview(in clone: String, by reviewer: Reviewer, for system: GateSystem = .linux) throws
+func rangeToReview(in clone: String, by reviewer: Reviewer, for system: GateSystem) throws
   -> (found: RangeFound, said: [String])
 {
   let begin = try WhereRangesBegin(in: clone, for: system)

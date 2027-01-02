@@ -252,7 +252,8 @@ private func blocks(of language: String, in text: String) throws -> [String] {
       + "did not take its note.",
     "and so with `--unattended`: it ends with \(couldNotRun), notes nothing",
     "A Linux machine with no `strace` ends it with \(notJudged) and nothing noted",
-    "one for another than this machine's ends with \(EndOfOneReview.noReviewerStarted.status) before any reviewer is started",
+    "One that is another's ends with \(EndOfOneReview.noReviewerStarted.status) before any reviewer is started, and the lines before say which system it needs, why,",
+    "is refused on every machine: that ends with \(EndOfOneReview.refused.status), and nothing is noted",
     "A system for which no reviewer can have one has it end with \(EndOfABranchsReview.noReviewerStarted.status), once the other's is made",
   ] {
     #expect(text.contains(sentence), "README.md is to say: \(sentence)")

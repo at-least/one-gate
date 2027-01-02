@@ -83,7 +83,9 @@ private func division(
 func aDescriptionThatDoesNotReadLeavesTheRangeToLinuxAndIsTold(text: String, told: String) throws {
   let given = try division(before: ["a": "1"], files: ["a": "2", "one-gate.json": text])
   guard case .singleSystem(.linux, let why?) = given else {
-    Issue.record("\(given)")
+    Issue.record(
+      "of the one-gate.json \(text) the division was \(given), and is to be .singleSystem(.linux, whyNotDivided:) with why it does not read"
+    )
     return
   }
   #expect(why.contains(told), "\(why)")
@@ -287,4 +289,22 @@ func aDeletedFileIsItsSystemsOfTheTipWhereTheBeginningDoesNotTell(start: String?
   for none in ["macOS", "Linux", "", "bogus"] {
     #expect(GateSystem(reviewName: none) == nil, "\(none)")
   }
+}
+
+/// Why a part is one system's is so of the gate it is told of: one that runs on both is not said to run on one alone.
+@Test func whyThePartsAreOfOneSystemIsToldByWhatTheGateRunsOn() {
+  let commit = String(repeating: "1", count: 40)
+  func told(_ systems: [GateSystem], _ why: String? = nil) -> String {
+    SystemsToReview(systems: systems, whyNotDivided: why).whyThePartsAreOfOne(asOf: commit)
+  }
+  let alone = "its gate runs on no other system as of 111111111111"
+  #expect(told([.linux]) == alone)
+  #expect(told([.macOS]) == alone)
+  #expect(
+    told([.linux, .macOS])
+      == "Linux reads the parts of a repository whose gate runs on Linux and macOS, as its gate does as of 111111111111"
+  )
+  #expect(
+    told([.linux], "one-gate.json of 1 does not read")
+      == "what its gate runs on is not known: one-gate.json of 1 does not read")
 }

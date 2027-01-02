@@ -31,6 +31,14 @@ struct ReviewersAsked {
   /// names it (`partDueLongest`).
   var ofParts: ReviewersAsked { isOfOneName ? self : only { !$0.standsBy } }
 
+  /// Why what is `system`'s to review is made by none of them, where none has a review made there, whichever other entry of
+  /// the file has.
+  func whyNoneOfThemReviews(on system: GateSystem) -> String {
+    "none of the reviewers asked, \(inOrder.map(\.name).joined(separator: ", ")), has a review made on \(system.rawValue): "
+      + "\"\(Reviewer.systemWord)\" in the \"given-to\" of one in \(reviewFileInHome) has its command make it there, and else "
+      + "it is made on a machine that runs \(system.rawValue)"
+  }
+
   /// The refusal of a name that the file of `machine` does not give, but those of `all`.
   static func unknown(_ name: String, among all: [Reviewer], of machine: ReviewMachineFile)
     -> Refused
@@ -133,32 +141,34 @@ func reviewRangeOfACheckout(
 }
 
 extension SystemsToReview {
+  /// Why `--system` is refused that names `system`, which the gate does not run on: nil where it does. `gate` says whose gate
+  /// that is, up to where what it runs on is told.
+  func whyNotAsked(for system: GateSystem, of gate: String) -> String? {
+    guard !systems.contains(system) else { return nil }
+    return "\(onSystem) \(system.reviewName) asks for what the gate of \(gate): it runs on "
+      + "\(systems.map(\.rawValue).joined(separator: " and ")) alone"
+      + (whyNotDivided.map { ", as far as is known: \($0)" } ?? "")
+  }
+
   /// Those of the repository's systems that a review by hand of `clone` is made for: `system`, or where none is named each
   /// that one of the reviewers asked can review on, where one that none can is said. Refused where none is left.
   func asked(
     _ system: GateSystem?, of reviewers: ReviewersAsked, in clone: String, say: (Line) -> Void
   ) throws -> [GateSystem] {
-    let named = reviewers.inOrder.map(\.name).joined(separator: ", ")
-    func whyNone(on system: GateSystem) -> String {
-      "none of the reviewers asked, \(named), has a review made on \(system.rawValue): \"\(Reviewer.systemWord)\" in the "
-        + "\"given-to\" of one in \(reviewFileInHome) has its command make it there, and else it is made on a machine that runs "
-        + "\(system.rawValue)"
-    }
-    if let system, !systems.contains(system) {
-      throw Refused(
-        "\(onSystem) \(system.reviewName) asks for what the gate of \(clone) does not have: it runs on "
-          + "\(systems.map(\.rawValue).joined(separator: " and ")) alone"
-          + (whyNotDivided.map { ", as far as is known: \($0)" } ?? ""))
+    if let system, let why = whyNotAsked(for: system, of: "\(clone) does not have") {
+      throw Refused(why)
     }
     let wanted = system.map { [$0] } ?? systems
     let able = wanted.filter { one in reviewers.inOrder.contains { $0.canReview(on: one) } }
     guard !able.isEmpty else {
-      throw Refused("nothing is reviewed, as \(wanted.map(whyNone).joined(separator: "; "))")
+      throw Refused(
+        "nothing is reviewed, as \(wanted.map(reviewers.whyNoneOfThemReviews).joined(separator: "; "))"
+      )
     }
     for left in wanted where !able.contains(left) {
       say(
         .passed(
-          "one-gate review: what is \(left.rawValue)'s to review is left as it is, as \(whyNone(on: left))"
+          "one-gate review: what is \(left.rawValue)'s to review is left as it is, as \(reviewers.whyNoneOfThemReviews(on: left))"
         ))
     }
     return able
@@ -187,7 +197,7 @@ private func reviewWhatWaits(
   var asked = asked
   if isARange, !asked.all.allSatisfy(\.writers.mayHaveAll), let first = try begin.steps().first {
     asked = try asked.only(
-      thoseThatMayReview: "what waits first in \(root)", attributed(first, in: root),
+      thoseThatMayReview: "what waits first in \(root)", attributed(first, in: root), on: system,
       instead: { "one-gate review range \(byAReviewer) \($0) \(onSystem) \(system.reviewName)" },
       say: say)
   }
@@ -268,7 +278,7 @@ func reviewPlan(
   var asked = asked
   if !written.isEmpty {
     asked = try asked.only(
-      thoseThatMayReview: "the plan of \(plan.commit.prefix(12))", written,
+      thoseThatMayReview: "the plan of \(plan.commit.prefix(12))", written, on: nil,
       instead: { "one-gate review plan \(plan.commit) \(byAReviewer) \($0)" }, say: say)
   }
   let held = try reviewersWithAHostClosed(asked.all, in: root)
@@ -303,12 +313,14 @@ func reviewPlan(
   if !isFinished {
     try fetchReviewNotes(repository: root, bound: networkBound, say: say)
     let lines = try reviewLines(of: plan.commit, repository: root)
-    unasked = asked.all.filter { written.isEmpty || $0.whyNotIts(written) == nil }.map(\.name)
-      .filter {
-        name in
-        held[name] == nil && !answers.contains { $0.reviewer.name == name }
-          && !lines.contains { isOfAPlan($0, by: name) }
-      }
+    unasked = asked.all.filter { written.isEmpty || $0.whyNotIts(written, on: nil) == nil }.map(
+      \.name
+    )
+    .filter {
+      name in
+      held[name] == nil && !answers.contains { $0.reviewer.name == name }
+        && !lines.contains { isOfAPlan($0, by: name) }
+    }
   }
   let ends = try noteWhatDidNotFinish(of: plan, answers, unasked: unasked, home: home, say: say)
   try sayWhatTheGateDoes(with: plan, by: asked.all, say: say)

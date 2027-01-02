@@ -5,6 +5,33 @@ import Testing
 
 // The one review of a branch that `one-gate review one` is given, by the stand-ins of ReviewedRepository.
 
+extension ReviewedRepository {
+  /// A program with its words in the checkout, with `task` on its standard input.
+  func started(withTheTask task: Data, _ command: [String], by script: String) throws -> (
+    end: End, text: String
+  ) {
+    try task.write(to: URL(fileURLWithPath: "\(home)/task-given"))
+    return try started(
+      ["sh", "-c", "exec \"$@\" <\"$HOME/task-given\"", "sh"] + command, by: script)
+  }
+
+  /// `files` committed on the branch `name`, made from the checkout's HEAD where it is not there, and pushed: the commit. The
+  /// checkout is on main again after.
+  @discardableResult
+  func pushed(_ files: [String: String], onTheBranch name: String, daysAgo: Int = 0) throws
+    -> String
+  {
+    let isThere =
+      try gitAttempt(["show-ref", "--verify", "refs/heads/\(name)"], in: checkout).end
+      == .exited(0)
+    try git(["switch", "--quiet"] + (isThere ? [] : ["--create"]) + [name], in: checkout)
+    let commit = try committed(files, "On \(name)", daysAgo: daysAgo)
+    try git(["push", "--quiet", "origin", name], in: checkout)
+    try git(["switch", "--quiet", "main"], in: checkout)
+    return commit
+  }
+}
+
 #if os(Linux)
   /// The branch `kites` of kite, pushed, whose one commit adds a kite on the start of the ranges.
   struct BranchToBeReviewed {
@@ -28,33 +55,6 @@ import Testing
 
     /// Whatever stands of notes of reviews on origin's commit `tip`, by `fake`.
     func noted() throws -> [String] { try reviewed.noted(on: tip) }
-  }
-
-  extension ReviewedRepository {
-    /// A program with its words in the checkout, with `task` on its standard input.
-    func started(withTheTask task: Data, _ command: [String], by script: String) throws -> (
-      end: End, text: String
-    ) {
-      try task.write(to: URL(fileURLWithPath: "\(home)/task-given"))
-      return try started(
-        ["sh", "-c", "exec \"$@\" <\"$HOME/task-given\"", "sh"] + command, by: script)
-    }
-
-    /// `files` committed on the branch `name`, made from the checkout's HEAD where it is not there, and pushed: the commit. The
-    /// checkout is on main again after.
-    @discardableResult
-    func pushed(_ files: [String: String], onTheBranch name: String, daysAgo: Int = 0) throws
-      -> String
-    {
-      let isThere =
-        try gitAttempt(["show-ref", "--verify", "refs/heads/\(name)"], in: checkout).end
-        == .exited(0)
-      try git(["switch", "--quiet"] + (isThere ? [] : ["--create"]) + [name], in: checkout)
-      let commit = try committed(files, "On \(name)", daysAgo: daysAgo)
-      try git(["push", "--quiet", "origin", name], in: checkout)
-      try git(["switch", "--quiet", "main"], in: checkout)
-      return commit
-    }
   }
 
   func withABranch(

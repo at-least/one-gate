@@ -226,6 +226,19 @@ extension SystemsToReview {
   /// The system whose reviewer reads the parts of the repository's paths, each once: Linux's but where the gate runs on
   /// macOS alone.
   var ofTheParts: GateSystem { systems.contains(.linux) ? .linux : .macOS }
+
+  /// Why `ofTheParts` is that, as of `commit`, as what follows `is to be reviewed on Linux, as `.
+  func whyThePartsAreOfOne(asOf commit: String) -> String {
+    guard systems.count > 1 else { return whyOfOneAlone(asOf: commit) }
+    return "\(ofTheParts.rawValue) reads the parts of a repository whose gate runs on "
+      + "\(systems.map(\.rawValue).joined(separator: " and ")), as its gate does as of \(commit.prefix(12))"
+  }
+
+  /// Why all that is reviewed is the one system's that there is, as of `commit`.
+  func whyOfOneAlone(asOf commit: String) -> String {
+    whyNotDivided.map { "what its gate runs on is not known: \($0)" }
+      ?? "its gate runs on no other system as of \(commit.prefix(12))"
+  }
 }
 
 /// The system for which the parts of the paths of `clone` are read, by the last commit of its default branch as it was fetched.

@@ -38,7 +38,8 @@ private func withASide(_ work: (_ clone: String, _ base: String, _ tip: String) 
     let named = try rangeOfTheBranch("side", in: clone)
     #expect(named == NamedRange(excluded: [base], tip: tip))
     func isToBeMade() throws -> Bool {
-      guard case .toBeMade(let range, let branches) = try branchNamed(named, in: clone) else {
+      guard case .toBeMade(let range, let branches) = try branchNamed(named, in: clone, for: .linux)
+      else {
         return false
       }
       #expect(range.commits == [tip])
@@ -51,7 +52,7 @@ private func withASide(_ work: (_ clone: String, _ base: String, _ tip: String) 
     #expect(try isToBeMade())
     let line = "other m range \(named.words) 3"
     try noted(line, on: tip, in: clone)
-    #expect(try branchNamed(named, in: clone) == .reviewed(line: line))
+    #expect(try branchNamed(named, in: clone, for: .linux) == .reviewed(line: line))
   }
 }
 
@@ -68,7 +69,9 @@ private func withASide(_ work: (_ clone: String, _ base: String, _ tip: String) 
     let range = try rangeOfTheBranch("side", in: clone)
     #expect([main, side].contains(range.excluded[0]))
     for base in [main, side] {
-      guard case .toBeMade = try branchNamed(NamedRange(excluded: [base], tip: tip), in: clone)
+      guard
+        case .toBeMade = try branchNamed(
+          NamedRange(excluded: [base], tip: tip), in: clone, for: .linux)
       else { throw Refused("the range from \(base) is not to be made") }
     }
   }

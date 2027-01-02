@@ -350,9 +350,17 @@ func reviewOne(_ words: [String], in folder: String, home: String, say: (Line) -
       })
   } catch let refused as NotItsToReview {
     return ended(.refused, as: refused)
+  } catch let refused as NoSystemOfTheGate {
+    return ended(.refused, as: refused)
   } catch {
     return ended(EndOfOneReview(stage.end(by: error)), as: error)
   }
+}
+
+/// The refusal of a review whose `--system` the gate of its repository does not run on: no machine can make it, and its line
+/// would say that a system reviewed what it has no part in.
+private struct NoSystemOfTheGate: Error, CustomStringConvertible {
+  let description: String
 }
 
 extension NamedReview {
@@ -381,13 +389,12 @@ extension NamedReview {
       turn = .range(
         .named(range), for: system, findings: try machine.findingsOrigin(), startsAReviewer: true)
     case .part(let part):
-      try fetchForReviews(clone, say: say)
-      turn = .part(
-        .named(part), for: try systemOfTheParts(of: clone), findings: try machine.findingsOrigin())
+      turn = .part(.named(part), for: system, findings: try machine.findingsOrigin())
     case .branch(let range):
       turn = .branch(range, for: system, task: task, findings: try machine.findingsOrigin())
     }
-    try refuseWhatIsNotItsToReview(by: reviewer, among: machine.reviewers, in: clone, say: say)
+    try refuseWhatIsNotItsToReview(
+      by: reviewer, among: machine.reviewers, on: system, in: clone, say: say)
     let had = try turnHad(
       turn, of: clone, by: reviewer, among: machine.reviewers, shown: shown, home: home,
       reaches: reaches,
@@ -400,7 +407,9 @@ extension NamedReview {
 extension NamedReview {
   /// The system that the review is for, which is this machine's: refused, before any reviewer starts, where it is the other,
   /// by its words or, where they name none, as the gate of the repository runs on the other alone by the last commit of the
-  /// range.
+  /// range, and of a part as that system reads the parts by the last commit of the default branch. Words that name a system
+  /// that the gate does not run on are refused first, whatever this machine runs, as no machine could make that review
+  /// (`NoSystemOfTheGate`) and whoever sent it here would send it on to the next.
   private func systemOfThisMachine(in clone: String, say: (Line) -> Void) throws -> GateSystem {
     let here = GateSystem.current
     func refuse(_ wanted: GateSystem, as why: String) throws {
@@ -409,41 +418,56 @@ extension NamedReview {
         "the \(itsWords.joined(separator: " ")) is to be reviewed on \(wanted.rawValue), as \(why), and this machine runs "
           + "\(here.rawValue): send it to a machine that runs \(wanted.rawValue)")
     }
-    if let system {
-      try refuse(system, as: "\(onSystem) \(system.reviewName) asks")
-      return here
+    func refuseTheOtherThatIsAskedFor() throws {
+      if let system { try refuse(system, as: "\(onSystem) \(system.reviewName) asks") }
     }
     let tip: String
     switch kind {
-    case .plan, .part: return here
+    case .plan: return here
+    case .part:
+      try fetchForReviews(clone, say: say)
+      let last = try defaultBranch(of: clone).tip
+      let its = try systemsToReview(at: last, in: clone)
+      try refuse(its.ofTheParts, as: its.whyThePartsAreOfOne(asOf: last))
+      return here
     case .range(let range), .branch(let range): tip = range.tip
     }
     try fetchForReviews(clone, say: say)
     // one that origin has no more is no longer to be made, which the look at the range says
     let asked = "whether \(tip.prefix(12)), the last commit of the range, is a commit"
-    guard try commitNamed(tip, whichTells: asked, in: clone) != nil else { return here }
+    guard try commitNamed(tip, whichTells: asked, in: clone) != nil else {
+      try refuseTheOtherThatIsAskedFor()
+      return here
+    }
     let its = try systemsToReview(at: tip, in: clone)
-    if its.systems.count == 1 {
-      let why =
-        its.whyNotDivided.map { "what its gate runs on is not known: \($0)" }
-        ?? "its gate runs on no other system as of \(tip.prefix(12))"
-      try refuse(its.systems[0], as: why)
+    if let system {
+      let gate = "the repository does not have as of \(tip.prefix(12))"
+      if let why = its.whyNotAsked(for: system, of: gate) {
+        throw NoSystemOfTheGate(description: why)
+      }
+      try refuseTheOtherThatIsAskedFor()
+    } else if its.systems.count == 1 {
+      try refuse(its.systems[0], as: its.whyOfOneAlone(asOf: tip))
     }
     return here
   }
 
-  /// Refuses a review that the machine's file does not let `reviewer` make, by the writers of its commits, which are the same
-  /// whatever became of the branch since. A part is of files and of no writer. Of commits that origin does not have any more
-  /// it says nothing, as the review is to be made no longer. The command it gives for another names a machine where that one
-  /// reviews where its reviews are given to a command, as this command would give the review on for ever here.
+  /// Refuses a review on `here` that the machine's file does not let `reviewer` make, by the writers of its commits, which
+  /// are the same whatever became of the branch since. A part is of files and of no writer. Of commits that origin does not
+  /// have any more it says nothing, as the review is to be made no longer. The command it gives for another names a machine
+  /// where that one reviews where its reviews are given to a command, as this command would give the review on for ever
+  /// here.
   private func refuseWhatIsNotItsToReview(
-    by reviewer: Reviewer, among all: [Reviewer], in clone: String, say: (Line) -> Void
+    by reviewer: Reviewer, among all: [Reviewer], on here: GateSystem, in clone: String,
+    say: (Line) -> Void
   ) throws {
     guard !reviewer.writers.mayHaveAll else { return }
     let commits: [String]
+    // a plan is no system's
+    var ofThis: GateSystem? = here
     switch kind {
     case .part: return
-    case .plan(let commit): commits = [commit]
+    case .plan(let commit): (commits, ofThis) = ([commit], nil)
     case .range(let range), .branch(let range):
       try fetchForReviews(clone, say: say)
       for given in range.excluded + [range.tip] {
@@ -453,9 +477,9 @@ extension NamedReview {
       commits = try commitsInOrder(of: range, in: clone)
     }
     let written = try attributed(commits, in: clone)
-    guard !written.isEmpty, let why = reviewer.whyNotIts(written) else { return }
+    guard !written.isEmpty, let why = reviewer.whyNotIts(written, on: ofThis) else { return }
     throw NotItsToReview(
-      "the \(itsWords.joined(separator: " "))", by: reviewer, why, written, among: all,
+      "the \(itsWords.joined(separator: " "))", by: reviewer, why, written, among: all, on: ofThis,
       instead: {
         NamedReview(reviewer: $0, kind: kind, system: system).command
           + (isOfABranch ? " < <the task>" : "")

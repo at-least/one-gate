@@ -37,9 +37,9 @@ private func newLines() throws -> [String] {
   }
   let range = "fake a-model range \(commit)..\(commit) 0"
   #expect(
-    rangesFinished(lines: try newLines() + [range], passedOver: [])
+    rangesFinished(lines: try newLines() + [range], for: .linux, passedOver: [])
       == [NamedRange(excluded: [commit], tip: commit)])
-  #expect(rangesFinished(lines: try newLines(), passedOver: []) == [])
+  #expect(rangesFinished(lines: try newLines(), for: .linux, passedOver: []) == [])
 }
 
 @Test func aPartsLineIsReadBackAsItWasWritten() throws {
@@ -268,14 +268,24 @@ private let day: TimeInterval = 24 * 60 * 60
 
 /// Two reviewers' ranges may overlap so that neither begins where an entry stands and ends where it is gone, by which no line says
 /// that it went: what the one passed over is read all the same, as it stands at the first reviewed commit without the entry.
-@Test func anEntryThatWentBetweenTwoReviewersRangesIsReadThoughNoLineSaysSo() throws {
+///
+/// Where the gate runs on macOS alone its ranges are those of macOS's lines.
+@Test(arguments: [("linux", "range"), ("macOS", "range-macos")])
+func anEntryThatWentBetweenTwoReviewersRangesIsReadThoughNoLineSaysSo(
+  system: String, range: String
+) throws {
   try inRepository(["port/a": "0\n"]) { folder in
     func made(_ value: String, isReviewed: Bool) throws -> String {
       let entry = #"{ "path": "port/", "why": "the port stands still" }"#
       try write(
         [
           "port/a": "\(value)\n",
-          "one-gate.json": "{ \"not-reviewed\": [\(isReviewed ? "" : entry)], \"parts\": [] }\n",
+          "one-gate.json": """
+          {"systems": ["\(system)"],\(isReviewed ? "" : " \"not-reviewed\": [\(entry)],")
+           "parts": [{"part": "app", "steps": [
+             {"step": "unit", "run": ["true"], "always-runs": true, "fix": "mend it"}]}]}
+
+          """,
         ], in: folder)
       try OneGateFixtures.commit(value, in: folder)
       let made = try gitAnswer(["rev-parse", "HEAD"], in: folder)
@@ -289,10 +299,11 @@ private let day: TimeInterval = 24 * 60 * 60
     let closed = try made("3", isReviewed: false)
     let again = try made("4", isReviewed: true)
     try noted("fake m start \(start)", on: start, in: folder)
-    try noted("fake m range \(start)..\(closed) 0", on: closed, in: folder)
+    try noted("fake m \(range) \(start)..\(closed) 0", on: closed, in: folder)
     try noted("fake m not-reviewed \(start)..\(closed) 2 port/", on: closed, in: folder)
     #expect(try pathsBeingRead(in: folder).reads.map(\.path) == [])
-    try noted("other m range \(opened)..\(again) 0", on: again, in: folder)
+    #expect(try systemsToReview(at: again, in: folder).whyNotDivided == nil)
+    try noted("other m \(range) \(opened)..\(again) 0", on: again, in: folder)
     let reads = try pathsBeingRead(in: folder).reads
     #expect(reads.map(\.path) == ["port/"])
     #expect(reads.map(\.commit) == [again])

@@ -254,7 +254,7 @@ private struct WhereEntriesStand {
 
   /// `changes` are the lines of every reviewer that tell of entries, and `commits` others that are asked about.
   init(in clone: String, _ changes: [NotReviewedLine], and commits: [String] = []) throws {
-    let begin = try WhereRangesBegin(in: clone)
+    let begin = try WhereRangesBegin(in: clone, for: try systemOfTheParts(of: clone))
     self.begin = begin
     entries = try begin.excluded.map { ($0, try pathsNotReviewed(at: $0, in: clone).entries) }
     ancestry = try Ancestry(

@@ -89,7 +89,9 @@ func anAttributionLineNamesAWriterByTheWholeWordsItsNameBeginsWith(
         tell: ["true"], atOnce: 1)
     }
     var standby = reviewer("standby")
-    standby.writers.standsByFor = [EntryItStandsByFor(name: "fake", neverReviewed: [])]
+    standby.writers.standsByFor = [
+      EntryItStandsByFor(name: "fake", neverReviewed: [], systems: [.linux])
+    ]
     let fake = reviewer("fake")
     /// The lines `reviewer` noted on `commit`, as origin has them.
     func notedOnOrigin(by reviewer: String, on commit: String) throws -> [String] {
@@ -137,8 +139,8 @@ private func machineFile(_ entries: [String]) -> Data {
     file.reviewers.map(\.writers) == [
       WritersOfAReviewer(), WritersOfAReviewer(neverReviewed: ["agy", "Gemini"]),
       WritersOfAReviewer(standsByFor: [
-        EntryItStandsByFor(name: "r0", neverReviewed: []),
-        EntryItStandsByFor(name: "r1", neverReviewed: ["agy", "Gemini"]),
+        EntryItStandsByFor(name: "r0", neverReviewed: [], systems: [.linux]),
+        EntryItStandsByFor(name: "r1", neverReviewed: ["agy", "Gemini"], systems: [.linux]),
       ]),
     ])
 }
@@ -182,26 +184,55 @@ let byAgy = "Co-Authored-By: agy (gemini-4-neon high)"
       WritersOfAReviewer(
         neverReviewed: ["Gemini"],
         standsByFor: [
-          EntryItStandsByFor(name: "r0", neverReviewed: ["Claude"])
+          EntryItStandsByFor(name: "r0", neverReviewed: ["Claude"], systems: [.linux])
         ]),
     ])
   func commit(_ lines: [String]) -> [AttributedCommit] {
     [AttributedCommit(commit: "c", lines: lines)]
   }
   // its own words keep it from a commit, whoever else may not have it
-  #expect(both.whyNotIts(commit([byGemini])) == .writtenBy(commit: "c", line: byGemini))
+  #expect(both.whyNotIts(commit([byGemini]), on: .linux) == .writtenBy(commit: "c", line: byGemini))
   #expect(
-    both.whyNotIts(commit([byClaude, byGemini])) == .writtenBy(commit: "c", line: byGemini))
+    both.whyNotIts(commit([byClaude, byGemini]), on: .linux)
+      == .writtenBy(commit: "c", line: byGemini))
   #expect(
-    claude.whyNotIts(commit([byClaude, byGemini])) == .writtenBy(commit: "c", line: byClaude))
+    claude.whyNotIts(commit([byClaude, byGemini]), on: .linux)
+      == .writtenBy(commit: "c", line: byClaude))
   // what another entry may have is that one's
-  #expect(both.whyNotIts(commit([byAgy])) == .standsBy(another: "r0"))
-  #expect(both.whyNotIts(commit([byClaude, byAgy])) == nil)
+  #expect(both.whyNotIts(commit([byAgy]), on: .linux) == .standsBy(another: "r0"))
+  #expect(both.whyNotIts(commit([byClaude, byAgy]), on: .linux) == nil)
   // what no other entry may have, and its own words name not, is its
-  #expect(both.whyNotIts(commit([byClaude])) == nil)
-  #expect(claude.whyNotIts(commit([byClaude])) == .writtenBy(commit: "c", line: byClaude))
+  #expect(both.whyNotIts(commit([byClaude]), on: .linux) == nil)
+  #expect(
+    claude.whyNotIts(commit([byClaude]), on: .linux) == .writtenBy(commit: "c", line: byClaude))
   #expect(
     WhyNotItsToReview.standsBy(another: "r0").said.contains(
       "it stands by, by \"stands-by-for-commits-no-other-entry-may-review\" of its entry in the machine's file, for what no "
         + "other entry may review, and r0 may review this"))
+}
+
+/// An entry stands by for those that have a review made on the system of this one: one that has Linux's made alone may
+/// review nothing of macOS's, so what waits there is not left to it. A plan is no system's.
+@Test func anEntryStandsByForThoseThatHaveReviewsMadeOnTheSystem() throws {
+  func standby(besides command: String) throws -> Reviewer {
+    try ReviewMachineFile(
+      Data(
+        """
+        {"findings": "/f.git", "reviewers": [
+          {"name": "primary", "model": "m", "at-once": 1, "given-to": [\(command)]},
+          {"name": "standby", "model": "m", "at-once": 1, "given-to": ["send", "{system}"],
+           "stands-by-for-commits-no-other-entry-may-review": true}]}
+        """.utf8), at: "/review.json"
+    ).reviewers[1]
+  }
+  let commits = [AttributedCommit(commit: "c", lines: [byAgy])]
+  let isThePrimarys = WhyNotItsToReview.standsBy(another: "primary")
+  let besideLinuxs = try standby(besides: #""send""#)
+  #expect(besideLinuxs.whyNotIts(commits, on: .macOS) == nil)
+  #expect(besideLinuxs.whyNotIts(commits, on: .linux) == isThePrimarys)
+  #expect(besideLinuxs.whyNotIts(commits, on: nil) == isThePrimarys)
+  let besideBoths = try standby(besides: #""send", "{system}""#)
+  for system in GateSystem.allCases {
+    #expect(besideBoths.whyNotIts(commits, on: system) == isThePrimarys, "\(system)")
+  }
 }
