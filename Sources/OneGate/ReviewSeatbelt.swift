@@ -316,14 +316,17 @@ private func makeTheKeychain(ofHome home: String, temporary: String) throws {
 func leavingUnreadWhatMayStillBeWritten<Read>(
   telling endOfItsProgram: inout End?, _ run: (_ ended: (End) throws -> Void) throws -> Read
 ) throws -> Read {
+  var unread: EndedUnread?
   func refuse(_ end: End, _ left: MayStillRun?) throws {
     endOfItsProgram = end
     guard let left else { return }
-    throw EndedUnread(
+    let refusal = EndedUnread(
       isAtTheBound: end.isAtABound,
       description:
         "the reviewer's program ended with \(end.whatHappened), and what it had started may still write, so nothing it wrote is "
         + "read: \(left)")
+    unread = refusal
+    throw refusal
   }
   do {
     return try run { end in
@@ -333,9 +336,13 @@ func leavingUnreadWhatMayStillBeWritten<Read>(
         }
       try refuse(end, left)
     }
-  } catch let refused as Refused {
-    if let end = refused.end, let left = refused.mayStillRun { try refuse(end, left) }
-    throw refused
+  } catch {
+    // the folder of the two streams that cannot be removed is thrown in its place, as words with no end
+    if let unread { throw EndedUnread(isAtTheBound: unread.isAtTheBound, description: "\(error)") }
+    if let refused = error as? Refused, let end = refused.end, let left = refused.mayStillRun {
+      try refuse(end, left)
+    }
+    throw error
   }
 }
 

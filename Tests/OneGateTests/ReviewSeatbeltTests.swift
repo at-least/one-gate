@@ -43,8 +43,8 @@ private func place(
   #expect(allowed == 3)
 }
 
-/// The home and the other volumes are followed by name, and neither read nor written, and neither docker's socket nor that of the user's
-/// ssh-agent is reached.
+/// The home and the other volumes are followed by name, and neither read nor written, and neither docker's socket nor that of
+/// the user's ssh-agent is reached.
 @Test func aSeatbeltHidesTheHomeAndTheSocketsOfTheUsersDaemons() throws {
   let text = try walls().profileText()
   let hidden = #"(subpath "/Users/kite") (subpath "/Volumes")"#
@@ -316,6 +316,22 @@ func whatMayStillBeWrittenIsNotRead(end: End, isAtTheBound: Bool) throws {
     unread?.description.contains("may still write, so nothing it wrote is read: \(left)") == true)
 }
 
+/// It is read no more where the folder of the two streams could not be removed after that, which is thrown in place of what was
+/// refused, with no end.
+@Test func whatMayStillBeWrittenIsNotReadWhereItsFolderStaysToo() throws {
+  let end = End.stoppedByThisProcess(
+    Stop(after: .seconds(60), isKilled: true, mayStillRun: left))
+  var told: End?
+  let unread = #expect(throws: EndedUnread.self) {
+    try leavingUnreadWhatMayStillBeWritten(telling: &told) { ended in
+      do { try ended(end) } catch { throw Refused("\(error); and /a cannot be removed") }
+    }
+  }
+  #expect(unread?.isAtTheBound == true)
+  #expect(unread?.description.hasSuffix("; and /a cannot be removed") == true)
+  #expect(told == end)
+}
+
 /// Every other end and refusal is as it was.
 @Test func whatNothingWritesAnyMoreIsRead() throws {
   let atTheBound = End.stoppedByThisProcess(Stop(after: .seconds(60), isKilled: true))
@@ -345,14 +361,22 @@ func whatMayStillBeWrittenIsNotRead(end: End, isAtTheBound: Bool) throws {
     tell: ["true", "{repository}", "{message}"], atOnce: 1)
   let agent = try #require(reviewer.agent)
   let atTheBound = End.stoppedByThisProcess(Stop(after: .seconds(60), isKilled: true))
-  func answer(_ error: any Error) throws -> ReviewersAnswer {
+  func answer(
+    _ error: any Error, refusingAtAnEnd refuse: (End) throws -> Void = { _ in }
+  ) throws -> ReviewersAnswer {
     try reviewersAnswer(
       .failure(error), end: atTheBound, by: "fake", as: agent, givenValues: [:], pointsAre: .files,
-      say: { _ in })
+      refusingAtAnEnd: refuse, say: { _ in })
   }
   #expect(try answer(Refused("no stream")).isAtTheBound)
   #expect(throws: EndedUnread.self) {
     try answer(EndedUnread(isAtTheBound: true, description: "it may still write"))
+  }
+  // what the wait threw in its place, as of a folder that stays, hides it no more
+  #expect(throws: EndedUnread.self) {
+    try answer(Refused("/a cannot be removed")) { end in
+      throw EndedUnread(isAtTheBound: end.isAtABound, description: "it may still write")
+    }
   }
 }
 

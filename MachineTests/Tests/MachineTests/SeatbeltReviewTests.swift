@@ -133,8 +133,8 @@
     #expect(wrong == nil)
   }
 
-  /// It reads and writes nothing else of the home, reads no other review, writes nothing that it may read alone, moves none of its folders out of
-  /// its place, and has neither launchd nor a daemon of the user's do it for it.
+  /// It reads and writes nothing else of the home, reads no other review, writes nothing that it may read alone, moves none of
+  /// its folders out of its place, and has neither launchd nor a daemon of the user's do it for it.
   @Test(.enabled(whereItRuns) { try startsASeatbelt() })
   func aReviewInASeatbeltReachesNothingElseOfTheHome() throws {
     var listens: String?

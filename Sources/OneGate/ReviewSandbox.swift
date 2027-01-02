@@ -464,7 +464,8 @@ struct EndedUnread: Error, CustomStringConvertible {
 /// reviewer that was ended at the bound has come to it all the same, whatever failed after that, and its points can be read. Nothing
 /// that it wrote is looked at here, nor to be read by the caller, unless the sandbox's unit runs no more (`EndedUnread`): it is
 /// stopped once, as the program has ended, however it did. macOS has no unit, and there the program's own group is ended
-/// (`runInSeatbelt`). Where either is past `reviewersStreamBound` the review failed, and nothing of the two is kept. One that says it is not signed in gave no answer: `NotSignedIn` is thrown.
+/// (`runInSeatbelt`). Where either is past `reviewersStreamBound` the review failed, and nothing of the two is kept. One that
+/// says it is not signed in gave no answer: `NotSignedIn` is thrown.
 func runReviewer(
   _ reviewer: String, as agent: Agent, prompt: String, shown: [String], closed: ClosedHosts?,
   mounts: [Mount], workdir: String,
@@ -568,16 +569,18 @@ func runReviewer(
     try refuseIfInterrupted()
     return try reviewersAnswer(
       ran, end: endOfItsProgram, by: reviewer, as: agent, givenValues: values, pointsAre: place,
-      say: say)
+      refusingAtAnEnd: refuseWhereItMayRunOn, say: say)
   #endif
 }
 
 /// What `ran`, the wait for the reviewer's program, gives of its review, by the rules of `runReviewer`: `endOfItsProgram` is its
-/// end, where there was one. An `EndedUnread` of the wait is thrown on, also of a reviewer that came to its bound.
+/// end, where there was one, and `refusingAtAnEnd` refuses what is to be read of one that may run on, also where the wait threw
+/// something else. An `EndedUnread` of the wait is thrown on, also of a reviewer that came to its bound.
 func reviewersAnswer(
   _ ran: Result<(end: End, output: String, errors: String), any Error>, end endOfItsProgram: End?,
   by reviewer: String, as agent: Agent, givenValues values: [String: String],
   pointsAre place: PointsOfAReview,
+  refusingAtAnEnd refuseWhereItMayRunOn: (End) throws -> Void = { _ in },
   say: (Line) -> Void
 ) throws -> ReviewersAnswer {
   let (ended, output, errors): (End, String, String)
@@ -589,7 +592,9 @@ func reviewersAnswer(
     throw unread
   } catch {
     // whatever became of the folder of its streams after that
-    guard let end = endOfItsProgram, end.isAtABound else { throw error }
+    guard let end = endOfItsProgram else { throw error }
+    try refuseWhereItMayRunOn(end)
+    guard end.isAtABound else { throw error }
     let why = "nothing that it printed is kept, as \(said(of: error, withoutValuesOf: values))"
     say(.failed("one-gate review: \(reviewer) came to the bound of its review, and \(why)"))
     return ReviewersAnswer(end, keepingNothingAs: why)
